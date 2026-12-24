@@ -1,0 +1,806 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import L from 'leaflet'
+import 'leaflet/dist/leaflet.css'
+import { Lock, Unlock } from '@element-plus/icons-vue'
+import type { CityStat, ProvinceStat } from '@/types/api'
+
+const props = withDefaults(
+  defineProps<{
+    provinceStats: ProvinceStat[]
+    cityStats: CityStat[]
+    height?: string
+    initialTheme?: 'light' | 'dark'
+    activeProvince?: string
+    userLocation?: { city: string; lng: number; lat: number } | null
+  }>(),
+  {
+    height: '580px',
+    initialTheme: 'light',
+    activeProvince: '',
+    userLocation: null
+  }
+)
+
+const emit = defineEmits<{
+  (e: 'select-province', province: string): void
+  (e: 'select-city', city: string): void
+  (e: 'back-national'): void
+}>()
+
+const mapEl = ref<HTMLElement | null>(null)
+const baseStyle = ref<'road' | 'dark' | 'satellite'>(props.initialTheme === 'dark' ? 'dark' : 'road')
+const currentProvince = ref<string>(props.activeProvince || '')
+const loadingGeo = ref(false)
+const wheelUnlocked = ref(false)
+const wheelHintVisible = ref(false)
+const showHeatmapTint = ref(true)
+
+let wheelHintTimer = 0
+let map: L.Map | null = null
+let tileLayer: L.TileLayer | null = null
+let geoLayer: L.GeoJSON | null = null
+let cityMarkersLayer: L.LayerGroup | null = null
+let userMarkerLayer: L.LayerGroup | null = null
+let chinaGeoCache: any = null
+const provinceLayers = new Map<string, L.Layer>()
+
+const CHINA_BOUNDS: L.LatLngBoundsExpression = [
+  [16.5, 72.0],
+  [54.2, 136.0]
+]
+
+const TILE_CONFIGS = {
+  road: {
+    url: 'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}',
+    options: { subdomains: ['1', '2', '3', '4'], maxZoom: 18, minZoom: 3, attribution: '© 高德路网' }
+  },
+  dark: {
+    url: 'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}',
+    options: { subdomains: ['1', '2', '3', '4'], maxZoom: 18, minZoom: 3, attribution: '© 高德暗夜路网' }
+  },
+  satellite: {
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    options: { maxZoom: 18, minZoom: 3, attribution: '© Esri Satellite' }
+  }
+}
+
+const HEAT_BUCKETS = [
+  { max: 0, label: '0', light: '#EAE6DC', dark: '#272A32' },
+  { max: 30, label: '1–30', light: '#E9D8C2', dark: '#54463C' },
+  { max: 120, label: '31–120', light: '#E6B88D', dark: '#7D4E3B' },
+  { max: 400, label: '121–400', light: '#DC8C5E', dark: '#A85437' },
+  { max: 1000, label: '401–1K', light: '#C96442', dark: '#C96442' },
+  { max: Infinity, label: '1K+', light: '#8C351B', dark: '#E99669' }
+]
+
+function bucketColor(count: number): string {
+  const isDark = baseStyle.value === 'dark'
+  for (const b of HEAT_BUCKETS) {
+    if (count <= b.max) return isDark ? b.dark : b.light
+  }
+  return isDark ? '#E99669' : '#8C351B'
+}
+
+const provinceMapByName = computed(() => {
+  const m = new Map<string, ProvinceStat>()
+  for (const p of props.provinceStats) {
+    m.set(p.province, p)
+    if (p.shortName) m.set(p.shortName, p)
+  }
+  return m
+})
+
+const currentProvinceStat = computed(() => {
+  if (!currentProvince.value) return null
+  return provinceMapByName.value.get(currentProvince.value) || null
+})
+
+const currentProvinceCities = computed(() => {
+  if (!currentProvince.value) return []
+  return props.cityStats.filter((c) => c.province === currentProvince.value)
+})
+
+const externalGoogleMapUrl = computed(() => {
+  const target = currentProvince.value || props.userLocation?.city || '中国'
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(target)}`
+})
+
+const externalAmapUrl = computed(() => {
+  const target = currentProvince.value || props.userLocation?.city || '北京'
+  return `https://ditu.amap.com/search?query=${encodeURIComponent(target)}`
+})
+
+function findProvinceStatByFeatureName(name: string): ProvinceStat | undefined {
+  if (!name) return undefined
+  const direct = provinceMapByName.value.get(name)
+  if (direct) return direct
+  const short = name.replace(/省|市|自治区|回族|维吾尔|壮族|特别行政区/g, '')
+  return provinceMapByName.value.get(short)
+}
+
+function buildTooltipHtml(stat: ProvinceStat | undefined, rawName: string): string {
+  const isDark = baseStyle.value === 'dark'
+  const fg = isDark ? '#FAF9F5' : '#141413'
+  const muted = isDark ? '#A8A7A1' : '#5E5D59'
+  const soft = isDark ? 'rgba(255,255,255,0.08)' : '#FAF9F5'
+  if (!stat || stat.jobCount === 0) {
+    return `<div style="min-width:150px;color:${fg};font-family:'Inter','PingFang SC',sans-serif;">
+      <div style="font-weight:600;font-size:13px;">${rawName}</div>
+      <div style="font-size:11.5px;color:${muted};margin-top:2px;">当前筛选暂无在招岗位</div>
+    </div>`
+  }
+  const avgSal = stat.avgSalary ? `¥${(stat.avgSalary / 1000).toFixed(1)}K` : '面议为主'
+  const cities = (stat.topCities || [])
+    .slice(0, 3)
+    .map(
+      (c) =>
+        `<span style="display:inline-block;padding:1px 6px;border-radius:4px;background:${isDark ? 'rgba(201,100,66,0.22)' : '#F5ECE6'};color:${isDark ? '#F4B084' : '#9A3412'};font-size:10.5px;margin:2px 4px 0 0;">${c.city} ${c.count}</span>`
+    )
+    .join('')
+  return `<div style="min-width:205px;color:${fg};font-family:'Inter','PingFang SC',sans-serif;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:7px;">
+      <strong style="font-size:13.5px;font-weight:600;">${stat.province}</strong>
+      <span style="font-size:10.5px;padding:1px 7px;border-radius:4px;background:#141413;color:#FAF9F5;font-weight:600;">${stat.jobCount} 岗</span>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px;font-size:11.5px;">
+      <div style="padding:5px 7px;border-radius:6px;background:${soft};"><div style="color:${muted};font-size:10px;">招聘单位</div><strong>${stat.companyCount} 家</strong></div>
+      <div style="padding:5px 7px;border-radius:6px;background:${soft};"><div style="color:${muted};font-size:10px;">参考均薪</div><strong style="color:#C96442;">${avgSal}</strong></div>
+    </div>
+    ${cities ? `<div style="margin-bottom:5px;">${cities}</div>` : ''}
+    <div style="font-size:10.5px;color:#C96442;font-weight:500;">点击放大至真实路网与城市分布 →</div>
+  </div>`
+}
+
+function getFeatureStyle(feature: any): L.PathOptions {
+  const name = feature?.properties?.name || ''
+  const stat = findProvinceStatByFeatureName(name)
+  const count = stat?.jobCount || 0
+  const isSelected = Boolean(currentProvince.value && stat?.province === currentProvince.value)
+  const isDimmed = Boolean(currentProvince.value && stat?.province !== currentProvince.value)
+  const isSat = baseStyle.value === 'satellite'
+  const isDark = baseStyle.value === 'dark'
+
+  let fillOpacity = 0
+  if (showHeatmapTint.value) {
+    if (isSelected) fillOpacity = 0.14
+    else if (isDimmed) fillOpacity = isSat ? 0.08 : 0.18
+    else fillOpacity = count > 0 ? (isSat ? 0.34 : isDark ? 0.44 : 0.4) : (isSat ? 0.05 : 0.12)
+  }
+
+  return {
+    fillColor: bucketColor(count),
+    fillOpacity,
+    color: isSelected
+      ? '#C96442'
+      : isSat
+        ? 'rgba(255,255,255,0.68)'
+        : isDark
+          ? 'rgba(255,255,255,0.22)'
+          : 'rgba(20,20,19,0.28)',
+    weight: isSelected ? 2.4 : 1,
+    opacity: isDimmed ? 0.45 : 0.9
+  }
+}
+
+async function ensureChinaGeo() {
+  if (chinaGeoCache) return chinaGeoCache
+  loadingGeo.value = true
+  try {
+    const resp = await fetch('/geo/china.json')
+    if (resp.ok) {
+      chinaGeoCache = await resp.json()
+    }
+  } finally {
+    loadingGeo.value = false
+  }
+  return chinaGeoCache
+}
+
+function applyTileLayer() {
+  if (!map) return
+  if (tileLayer) {
+    map.removeLayer(tileLayer)
+  }
+  const cfg = TILE_CONFIGS[baseStyle.value]
+  tileLayer = L.tileLayer(cfg.url, cfg.options).addTo(map)
+}
+
+async function renderGeoOverlay() {
+  if (!map) return
+  const geo = await ensureChinaGeo()
+  if (!geo) return
+
+  if (geoLayer) {
+    map.removeLayer(geoLayer)
+    provinceLayers.clear()
+  }
+
+  geoLayer = L.geoJSON(geo, {
+    style: (feature) => getFeatureStyle(feature),
+    onEachFeature: (feature, layer) => {
+      const name = String(feature?.properties?.name || '')
+      const stat = findProvinceStatByFeatureName(name)
+      if (stat?.province) {
+        provinceLayers.set(stat.province, layer)
+      }
+      layer.bindTooltip(() => buildTooltipHtml(findProvinceStatByFeatureName(name), name), {
+        sticky: true,
+        direction: 'top',
+        offset: [0, -8],
+        className: `ji-leaflet-tip ${baseStyle.value === 'dark' ? 'is-dark' : ''}`
+      })
+
+      layer.on({
+        mouseover: (e: L.LeafletMouseEvent) => {
+          const target = e.target as L.Path
+          if (stat?.province !== currentProvince.value) {
+            target.setStyle({
+              weight: 2.2,
+              color: '#141413',
+              fillOpacity: showHeatmapTint.value ? 0.56 : 0.14
+            })
+          }
+          if (target.bringToFront && !currentProvince.value) {
+            target.bringToFront()
+          }
+        },
+        mouseout: (e: L.LeafletMouseEvent) => {
+          geoLayer?.resetStyle(e.target)
+        },
+        click: () => {
+          const provName = stat?.province || name
+          if (provName) {
+            void drillDownProvince(provName)
+          }
+        }
+      })
+    }
+  }).addTo(map)
+}
+
+function renderCityMarkers() {
+  if (!map) return
+  if (cityMarkersLayer) {
+    cityMarkersLayer.clearLayers()
+  } else {
+    cityMarkersLayer = L.layerGroup().addTo(map)
+  }
+
+  const list = currentProvince.value
+    ? currentProvinceCities.value
+    : props.cityStats.slice(0, 14)
+
+  const isDark = baseStyle.value === 'dark'
+
+  for (const c of list) {
+    if (c.lat == null || c.lng == null) continue
+    const size = currentProvince.value
+      ? Math.max(22, Math.min(38, 18 + Math.log2(c.jobCount + 1) * 4))
+      : Math.max(18, Math.min(28, 14 + Math.log2(c.jobCount + 1) * 2.2))
+
+    const html = `<div class="ji-city-pin ${currentProvince.value ? 'is-drill' : ''}" style="width:${size}px;height:${size}px;">
+      <span>${currentProvince.value ? c.jobCount : ''}</span>
+    </div>`
+
+    const marker = L.marker([c.lat, c.lng], {
+      icon: L.divIcon({
+        className: 'ji-city-div-icon',
+        html,
+        iconSize: [size, size],
+        iconAnchor: [size / 2, size / 2]
+      })
+    })
+
+    const salText = c.avgSalary ? `¥${(c.avgSalary / 1000).toFixed(1)}K/月` : '面议为主'
+    marker.bindTooltip(
+      `<div style="font-family:'Inter','PingFang SC',sans-serif;min-width:140px;color:${isDark ? '#FAF9F5' : '#141413'};">
+        <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">
+          <strong>${c.city}</strong>
+          <span style="font-size:11px;font-weight:600;color:#C96442;">${c.jobCount} 岗</span>
+        </div>
+        <div style="font-size:11px;color:${isDark ? '#A8A7A1' : '#5E5D59'};margin-top:2px;">${c.companyCount} 家单位 · ${salText}</div>
+      </div>`,
+      {
+        direction: 'top',
+        offset: [0, -size / 2],
+        className: `ji-leaflet-tip ${isDark ? 'is-dark' : ''}`
+      }
+    )
+
+    marker.on('click', () => {
+      const cityName = String(c.city || '').replace(/市$/, '')
+      if (currentProvince.value) {
+        map?.flyTo([c.lat, c.lng], Math.max(map.getZoom(), 9), { duration: 0.5 })
+      }
+      emit('select-city', cityName)
+    })
+
+    cityMarkersLayer.addLayer(marker)
+  }
+}
+
+function renderUserMarker() {
+  if (!map) return
+  if (userMarkerLayer) {
+    userMarkerLayer.clearLayers()
+  } else {
+    userMarkerLayer = L.layerGroup().addTo(map)
+  }
+  const u = props.userLocation
+  if (!u || u.lng == null || u.lat == null) return
+  const inChina = u.lng >= 72 && u.lng <= 136 && u.lat >= 17 && u.lat <= 55
+  if (!inChina) return
+
+  const m = L.marker([u.lat, u.lng], {
+    icon: L.divIcon({
+      className: 'ji-user-div-icon',
+      html: `<div class="ji-user-pin"></div>`,
+      iconSize: [14, 14],
+      iconAnchor: [7, 7]
+    })
+  })
+  m.bindTooltip(`我的位置 · ${u.city}`, { direction: 'top', offset: [0, -8] })
+  userMarkerLayer.addLayer(m)
+}
+
+function refreshOverlays() {
+  if (!geoLayer) return
+  geoLayer.setStyle((feature) => getFeatureStyle(feature))
+  renderCityMarkers()
+  renderUserMarker()
+}
+
+async function drillDownProvince(provinceName: string) {
+  currentProvince.value = provinceName
+  emit('select-province', provinceName)
+  refreshOverlays()
+  const layer = provinceLayers.get(provinceName) as any
+  if (map && layer?.getBounds) {
+    map.flyToBounds(layer.getBounds(), { padding: [44, 44], maxZoom: 8, duration: 0.65 })
+  }
+}
+
+async function backToNational() {
+  currentProvince.value = ''
+  emit('back-national')
+  refreshOverlays()
+  if (map) {
+    map.flyToBounds(CHINA_BOUNDS, { padding: [12, 12], duration: 0.55 })
+  }
+}
+
+function highlightProvince(provinceName: string) {
+  if (!geoLayer || currentProvince.value) return
+  geoLayer.eachLayer((l: any) => geoLayer?.resetStyle(l))
+  if (provinceName) {
+    const target = provinceLayers.get(provinceName) as L.Path | undefined
+    if (target) {
+      target.setStyle({ weight: 2.5, color: '#141413', fillOpacity: showHeatmapTint.value ? 0.6 : 0.16 })
+      target.bringToFront?.()
+    }
+  }
+}
+
+function setStyleMode(mode: 'road' | 'dark' | 'satellite') {
+  baseStyle.value = mode
+  applyTileLayer()
+  refreshOverlays()
+}
+
+function toggleHeatmapTint() {
+  showHeatmapTint.value = !showHeatmapTint.value
+  refreshOverlays()
+}
+
+function toggleWheelLock() {
+  wheelUnlocked.value = !wheelUnlocked.value
+  wheelHintVisible.value = false
+  if (map) {
+    if (wheelUnlocked.value) map.scrollWheelZoom.enable()
+    else map.scrollWheelZoom.disable()
+  }
+}
+
+function adjustZoom(delta: number) {
+  if (!map) return
+  if (delta > 0) map.zoomIn()
+  else map.zoomOut()
+}
+
+function resetViewport() {
+  if (!map) return
+  if (currentProvince.value) {
+    const layer = provinceLayers.get(currentProvince.value) as any
+    if (layer?.getBounds) {
+      map.flyToBounds(layer.getBounds(), { padding: [44, 44], maxZoom: 8, duration: 0.5 })
+      return
+    }
+  }
+  map.flyToBounds(CHINA_BOUNDS, { padding: [12, 12], duration: 0.5 })
+}
+
+function onShellWheel(e: WheelEvent) {
+  if (wheelUnlocked.value) return
+  if (e.ctrlKey || e.metaKey) {
+    e.preventDefault()
+    adjustZoom(e.deltaY < 0 ? 1 : -1)
+    return
+  }
+  wheelHintVisible.value = true
+  window.clearTimeout(wheelHintTimer)
+  wheelHintTimer = window.setTimeout(() => {
+    wheelHintVisible.value = false
+  }, 1600)
+}
+
+watch(
+  () => [props.provinceStats, props.cityStats, props.userLocation],
+  () => {
+    refreshOverlays()
+  },
+  { deep: true }
+)
+
+watch(
+  () => props.activeProvince,
+  (val) => {
+    if ((val || '') !== currentProvince.value) {
+      if (val) {
+        void drillDownProvince(val)
+      } else {
+        void backToNational()
+      }
+    }
+  }
+)
+
+onMounted(async () => {
+  await nextTick()
+  if (!mapEl.value) return
+
+  map = L.map(mapEl.value, {
+    center: [35.6, 105.0],
+    zoom: 4,
+    minZoom: 3,
+    maxZoom: 18,
+    zoomControl: false,
+    scrollWheelZoom: false,
+    attributionControl: true
+  })
+
+  applyTileLayer()
+  await renderGeoOverlay()
+  renderCityMarkers()
+  renderUserMarker()
+  map.fitBounds(CHINA_BOUNDS, { padding: [8, 8] })
+})
+
+onUnmounted(() => {
+  map?.remove()
+  map = null
+})
+
+defineExpose({ drillDownProvince, backToNational, highlightProvince })
+</script>
+
+<template>
+  <div class="heatmap-shell" :class="{ dark: baseStyle === 'dark' }" @wheel.passive="onShellWheel">
+    <!-- 左上角简洁导航控件 -->
+    <div class="heatmap-hud-left">
+      <div class="breadcrumb-bar">
+        <button type="button" class="crumb-btn" :class="{ active: !currentProvince }" @click="backToNational">
+          全国路网
+        </button>
+        <template v-if="currentProvince">
+          <span class="crumb-sep">/</span>
+          <span class="crumb-current">{{ currentProvince }}</span>
+          <span v-if="currentProvinceStat" class="crumb-count">{{ currentProvinceStat.jobCount }} 岗</span>
+        </template>
+      </div>
+
+      <el-select
+        v-if="!currentProvince"
+        :model-value="currentProvince"
+        placeholder="跳转省份"
+        filterable
+        clearable
+        size="small"
+        style="width: 130px"
+        class="prov-jump-select"
+        @change="(v: string) => v && drillDownProvince(v)"
+      >
+        <el-option v-for="p in provinceStats" :key="p.province" :label="`${p.shortName || p.province} (${p.jobCount})`" :value="p.province" />
+      </el-select>
+
+      <button v-if="currentProvince" type="button" class="back-btn" @click="backToNational">
+        ← 返回全国
+      </button>
+    </div>
+
+    <!-- 右上角底图样式与热力蒙层开关 -->
+    <div class="heatmap-hud-right">
+      <button type="button" class="hud-btn" :class="{ active: showHeatmapTint }" @click="toggleHeatmapTint">
+        热力着色
+      </button>
+      <a :href="externalGoogleMapUrl" target="_blank" rel="noopener noreferrer" class="hud-btn ext-map-link">
+        Google ↗
+      </a>
+      <a :href="externalAmapUrl" target="_blank" rel="noopener noreferrer" class="hud-btn ext-map-link">
+        高德 ↗
+      </a>
+      <button type="button" class="hud-btn" :class="{ active: wheelUnlocked }" @click="toggleWheelLock">
+        <el-icon><Unlock v-if="wheelUnlocked" /><Lock v-else /></el-icon>
+        <span>{{ wheelUnlocked ? '滚轮开启' : '防误触' }}</span>
+      </button>
+      <div class="theme-group">
+        <button type="button" class="theme-btn" :class="{ active: baseStyle === 'road' }" @click="setStyleMode('road')">
+          标准路网
+        </button>
+        <button type="button" class="theme-btn" :class="{ active: baseStyle === 'dark' }" @click="setStyleMode('dark')">
+          暗夜
+        </button>
+        <button type="button" class="theme-btn" :class="{ active: baseStyle === 'satellite' }" @click="setStyleMode('satellite')">
+          卫星
+        </button>
+      </div>
+    </div>
+
+    <div v-if="wheelHintVisible && !wheelUnlocked" class="wheel-toast">
+      按住 Ctrl + 滚轮缩放，或使用右下角 + / − 按钮浏览街道与路网
+    </div>
+
+    <!-- 左下角分级热力图例 -->
+    <div class="heat-legend">
+      <span v-for="b in HEAT_BUCKETS" :key="b.label" class="hl-item">
+        <i :style="{ background: baseStyle === 'dark' ? b.dark : b.light }" />
+        {{ b.label }}
+      </span>
+    </div>
+
+    <!-- 右下角缩放控件 -->
+    <div class="zoom-controls">
+      <button type="button" class="zm-btn" title="放大" @click="adjustZoom(1)">+</button>
+      <button type="button" class="zm-btn" title="缩小" @click="adjustZoom(-1)">−</button>
+      <button type="button" class="zm-btn reset" title="重置视角" @click="resetViewport">⌖</button>
+    </div>
+
+    <div ref="mapEl" class="leaflet-canvas" :style="{ height }" />
+
+    <div v-if="loadingGeo" class="geo-loading">正在加载真实路网与行政边界…</div>
+  </div>
+</template>
+
+<style scoped>
+.heatmap-shell {
+  position: relative;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #f2f0ea;
+  border: 1px solid rgba(20, 20, 19, 0.09);
+  isolation: isolate;
+}
+.heatmap-shell.dark :deep(.leaflet-tile-pane) {
+  filter: invert(93%) hue-rotate(180deg) brightness(0.92) contrast(0.96) saturate(0.6);
+}
+.heatmap-shell.dark {
+  background: #14161a;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+.leaflet-canvas {
+  width: 100%;
+  z-index: 1;
+}
+
+.heatmap-hud-left {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 500;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.breadcrumb-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(20, 20, 19, 0.1);
+  font-size: 12px;
+  box-shadow: 0 2px 8px rgba(20, 20, 19, 0.06);
+}
+.heatmap-shell.dark .breadcrumb-bar {
+  background: rgba(20, 21, 25, 0.9);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #e2e0d9;
+}
+.crumb-btn { border: 0; background: transparent; color: #5e5d59; font-weight: 500; cursor: pointer; padding: 0; }
+.crumb-btn.active { color: #141413; font-weight: 600; }
+.heatmap-shell.dark .crumb-btn.active { color: #faf9f5; }
+.crumb-sep { color: #a8a7a1; }
+.crumb-current { font-weight: 600; color: #c96442; }
+.crumb-count { font-size: 11px; color: #5e5d59; font-variant-numeric: tabular-nums; }
+.back-btn {
+  height: 30px; padding: 0 11px; border-radius: 8px; border: 0;
+  background: #141413; color: #faf9f5; font-size: 12px; font-weight: 500; cursor: pointer;
+}
+.back-btn:hover { background: #c96442; }
+:deep(.prov-jump-select .el-select__wrapper) {
+  height: 30px; min-height: 30px; border-radius: 8px !important;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 0 0 1px rgba(20, 20, 19, 0.1) inset;
+}
+
+.heatmap-hud-right {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 500;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.hud-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(20, 20, 19, 0.1);
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(10px);
+  color: #5e5d59;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  text-decoration: none;
+  box-shadow: 0 2px 8px rgba(20, 20, 19, 0.06);
+}
+.hud-btn:hover { color: #141413; border-color: rgba(20, 20, 19, 0.25); }
+.hud-btn.active { background: #141413; color: #faf9f5; border-color: #141413; }
+.heatmap-shell.dark .hud-btn { background: rgba(20, 21, 25, 0.9); color: #d6d4cd; border-color: rgba(255, 255, 255, 0.14); }
+
+.theme-group {
+  display: inline-flex;
+  padding: 2px;
+  height: 30px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(20, 20, 19, 0.1);
+  box-shadow: 0 2px 8px rgba(20, 20, 19, 0.06);
+}
+.heatmap-shell.dark .theme-group { background: rgba(20, 21, 25, 0.9); border-color: rgba(255, 255, 255, 0.14); }
+.theme-btn {
+  padding: 0 9px; border: 0; border-radius: 6px; background: transparent;
+  color: #5e5d59; font-size: 11.5px; font-weight: 500; cursor: pointer;
+}
+.theme-btn.active { background: #141413; color: #faf9f5; font-weight: 600; }
+.heatmap-shell.dark .theme-btn.active { background: #c96442; color: #faf9f5; }
+
+.wheel-toast {
+  position: absolute;
+  left: 50%;
+  top: 52px;
+  transform: translateX(-50%);
+  z-index: 600;
+  padding: 6px 14px;
+  border-radius: 8px;
+  background: rgba(20, 20, 19, 0.88);
+  color: #faf9f5;
+  font-size: 11.5px;
+  pointer-events: none;
+}
+
+.heat-legend {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 11px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(20, 20, 19, 0.09);
+  font-size: 11px;
+  color: #5e5d59;
+  box-shadow: 0 2px 8px rgba(20, 20, 19, 0.06);
+}
+.heatmap-shell.dark .heat-legend { background: rgba(20, 21, 25, 0.9); color: #d6d4cd; border-color: rgba(255, 255, 255, 0.14); }
+.hl-item { display: inline-flex; align-items: center; gap: 4px; }
+.hl-item i { display: inline-block; width: 12px; height: 9px; border-radius: 2px; border: 1px solid rgba(20,20,19,0.08); }
+
+.zoom-controls {
+  position: absolute;
+  right: 12px;
+  bottom: 28px;
+  z-index: 500;
+  display: flex;
+  flex-direction: column;
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(20, 20, 19, 0.1);
+  box-shadow: 0 2px 8px rgba(20, 20, 19, 0.08);
+}
+.heatmap-shell.dark .zoom-controls { background: rgba(20, 21, 25, 0.9); border-color: rgba(255, 255, 255, 0.14); }
+.zm-btn {
+  width: 32px; height: 30px; border: 0; background: transparent;
+  color: #141413; font-size: 15px; font-weight: 500; cursor: pointer; display: grid; place-items: center;
+}
+.heatmap-shell.dark .zm-btn { color: #faf9f5; }
+.zm-btn + .zm-btn { border-top: 1px solid rgba(20, 20, 19, 0.08); }
+.zm-btn:hover { background: rgba(20, 20, 19, 0.06); }
+
+.geo-loading {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  padding: 8px 16px; border-radius: 8px; background: rgba(20, 20, 19, 0.9);
+  color: #faf9f5; font-size: 12.5px; z-index: 600;
+}
+</style>
+
+<style>
+.ji-leaflet-tip {
+  background: rgba(255, 255, 255, 0.97) !important;
+  border: 1px solid rgba(20, 20, 19, 0.1) !important;
+  border-radius: 10px !important;
+  padding: 10px 12px !important;
+  box-shadow: 0 10px 26px rgba(20, 20, 19, 0.14) !important;
+}
+.ji-leaflet-tip.is-dark {
+  background: rgba(20, 21, 25, 0.96) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+.ji-leaflet-tip::before {
+  display: none !important;
+}
+.ji-city-div-icon,
+.ji-user-div-icon {
+  background: transparent !important;
+  border: 0 !important;
+}
+.ji-city-pin {
+  border-radius: 50%;
+  background: #141413;
+  color: #faf9f5;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 10px rgba(20, 20, 19, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.15s ease, background-color 0.15s ease;
+}
+.ji-city-pin.is-drill {
+  background: #c96442;
+}
+.ji-city-pin:hover {
+  transform: scale(1.18);
+  background: #c96442;
+}
+.ji-user-pin {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #2563eb;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 0 0 5px rgba(37, 99, 235, 0.25);
+}
+.leaflet-control-attribution {
+  font-size: 9.5px !important;
+  background: rgba(255, 255, 255, 0.72) !important;
+  padding: 1px 6px !important;
+}
+</style>

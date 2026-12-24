@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.jobinsight.mapper.JobMapper">
+
+    <select id="selectJobPage" resultType="com.jobinsight.vo.JobVO">
+        SELECT
+            j.id,
+            j.company_id AS companyId,
+            c.name AS companyName,
+            c.industry AS industry,
+            c.company_type AS companyType,
+            j.title,
+            j.category,
+            j.recruit_batch AS recruitBatch,
+            j.recruit_type AS recruitType,
+            j.target_grad_years AS targetGradYears,
+            j.province,
+            j.city,
+            j.raw_location AS rawLocation,
+            j.salary_raw AS salaryRaw,
+            j.salary_min AS salaryMin,
+            j.salary_max AS salaryMax,
+            j.salary_parse_status AS salaryParseStatus,
+            j.education_req AS educationReq,
+            j.major_req AS majorReq,
+            j.headcount,
+            j.publish_date AS publishDate,
+            j.deadline_raw AS deadlineRaw,
+            j.deadline_date AS deadlineDate,
+            j.referral_code AS referralCode,
+            j.apply_method AS applyMethod,
+            j.apply_url AS applyUrl,
+            j.announcement_url AS announcementUrl,
+            j.highlights,
+            j.link_parse_status AS linkParseStatus,
+            j.status,
+            j.audit_status AS auditStatus,
+            j.lng,
+            j.lat,
+            j.geo_status AS geoStatus,
+            j.is_demo AS isDemo,
+            j.last_verified_at AS lastVerifiedAt,
+            j.updated_at AS updatedAt
+        FROM job j
+        INNER JOIN company c ON j.company_id = c.id AND c.deleted = 0
+        WHERE j.deleted = 0
+        <if test="q.onlyPublic == true">
+            AND j.audit_status = 'APPROVED'
+        </if>
+        <if test="q.keyword != null and q.keyword != ''">
+            AND (
+                j.title LIKE CONCAT('%', #{q.keyword}, '%')
+                OR c.name LIKE CONCAT('%', #{q.keyword}, '%')
+                OR j.jd_clean LIKE CONCAT('%', #{q.keyword}, '%')
+                OR j.major_req LIKE CONCAT('%', #{q.keyword}, '%')
+                OR j.highlights LIKE CONCAT('%', #{q.keyword}, '%')
+                OR EXISTS (
+                    SELECT 1 FROM job_skill js
+                    WHERE js.job_id = j.id AND js.skill_name LIKE CONCAT('%', #{q.keyword}, '%')
+                )
+            )
+        </if>
+        <if test="q.companyName != null and q.companyName != ''">
+            AND c.name LIKE CONCAT('%', #{q.companyName}, '%')
+        </if>
+        <if test="q.province != null and q.province != ''">
+            AND j.province = #{q.province}
+        </if>
+        <if test="q.city != null and q.city != ''">
+            AND j.city = #{q.city}
+        </if>
+        <if test="q.industry != null and q.industry != ''">
+            AND c.industry = #{q.industry}
+        </if>
+        <if test="q.companyType != null and q.companyType != ''">
+            AND c.company_type = #{q.companyType}
+        </if>
+        <if test="q.category != null and q.category != ''">
+            AND j.category = #{q.category}
+        </if>
+        <if test="q.recruitType != null and q.recruitType != ''">
+            AND j.recruit_type = #{q.recruitType}
+        </if>
+        <if test="q.education != null and q.education != ''">
+            AND j.education_req = #{q.education}
+        </if>
+        <if test="q.recruitBatch != null and q.recruitBatch != ''">
+            AND j.recruit_batch = #{q.recruitBatch}
+        </if>
+        <if test="q.publishDateFrom != null and q.publishDateFrom != ''">
+            AND j.publish_date &gt;= #{q.publishDateFrom}
+        </if>
+        <if test="q.status != null and q.status != ''">
+            AND j.status = #{q.status}
+        </if>
+        <if test="q.auditStatus != null and q.auditStatus != ''">
+            AND j.audit_status = #{q.auditStatus}
+        </if>
+        <if test="q.salaryMin != null">
+            AND j.salary_parse_status = 'PARSED' AND j.salary_max &gt;= #{q.salaryMin}
+        </if>
+        <if test="q.salaryMax != null">
+            AND j.salary_parse_status = 'PARSED' AND j.salary_min &lt;= #{q.salaryMax}
+        </if>
+        <if test="q.skill != null and q.skill != ''">
+            AND EXISTS (
+                SELECT 1 FROM job_skill js2
+                WHERE js2.job_id = j.id AND LOWER(js2.skill_name) = LOWER(#{q.skill})
+            )
+        </if>
+        ORDER BY
+        <choose>
+            <when test="q.sortBy == 'salary_desc'">
+                (j.salary_max IS NULL) ASC, j.salary_max DESC, j.last_verified_at DESC
+            </when>
+            <when test="q.sortBy == 'salary_asc'">
+                (j.salary_min IS NULL) ASC, j.salary_min ASC, j.last_verified_at DESC
+            </when>
+            <when test="q.sortBy == 'publish_desc'">
+                (j.publish_date IS NULL) ASC, j.publish_date DESC, j.id DESC
+            </when>
+            <when test="q.sortBy == 'verified_desc'">
+                j.last_verified_at DESC, j.id DESC
+            </when>
+            <otherwise>
+                (j.publish_date IS NULL) ASC, j.publish_date DESC, j.updated_at DESC, j.id DESC
+            </otherwise>
+        </choose>
+    </select>
+
+</mapper>

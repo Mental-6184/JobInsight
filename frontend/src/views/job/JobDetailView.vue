@@ -1,0 +1,877 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import * as echarts from 'echarts'
+import { getJobDetailApi } from '@/api/job'
+import { addFavoriteApi, removeFavoriteApi, createApplicationApi } from '@/api/track'
+import { calculateMatchApi, streamSsePost } from '@/api/ai'
+import { useAuthStore } from '@/stores/auth'
+import { sanitizeHtml } from '@/utils/sanitize'
+import { formatDateTime, formatLocation } from '@/utils/format'
+import { getAmapKey, loadAmap } from '@/utils/amap'
+import { Search, Star, StarFilled, MagicStick, TopRight } from '@element-plus/icons-vue'
+import type { AiMatchVO, JobDetailVO } from '@/types/api'
+import { ElMessage, ElMessageBox } from 'element-plus'
+
+const route = useRoute()
+const router = useRouter()
+const authStore = useAuthStore()
+
+const loading = ref(true)
+const job = ref<JobDetailVO | null>(null)
+const matchResult = ref<AiMatchVO | null>(null)
+const diagText = ref('')
+const diagLoading = ref(false)
+const commuteOrigin = ref(localStorage.getItem('ji_commute_origin') || '')
+
+function openCommuteRoute(provider: 'amap' | 'google') {
+  if (!job.value) return
+  const from = commuteOrigin.value.trim() || job.value.city || '北京'
+  localStorage.setItem('ji_commute_origin', from)
+  const to = `${job.value.companyName || ''} ${job.value.city || ''}`.trim()
+  const url =
+    provider === 'amap'
+      ? `https://uri.amap.com/navigation?from=,,${encodeURIComponent(from)}&to=${job.value.lng || ''},${job.value.lat || ''},${encodeURIComponent(to)}&mode=bus&policy=1`
+      : `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(from)}&destination=${encodeURIComponent(to)}&travelmode=transit`
+  window.open(url, '_blank', 'noopener,noreferrer')
+}
+
+const miniMapEl = ref<HTMLElement | null>(null)
+let miniChart: echarts.ECharts | null = null
+let miniAmap: any = null
+
+const qichachaUrl = computed(() => {
+  if (!job.value?.companyName) return '#'
+  return `https://www.qichacha.com/web/search?key=${encodeURIComponent(job.value.companyName)}`
+})
+
+const amapWebUrl = computed(() => {
+  if (!job.value) return '#'
+  const q = `${job.value.companyName || ''} ${job.value.city || ''}`.trim()
+  return `https://ditu.amap.com/search?query=${encodeURIComponent(q)}`
+})
+
+async function renderCompanyMiniMap() {
+  await nextTick()
+  if (!miniMapEl.value || !job.value) return
+
+  miniChart?.dispose()
+  miniChart = null
+  miniAmap?.destroy?.()
+  miniAmap = null
+
+  const lng = Number(job.value.lng || 116.4074)
+  const lat = Number(job.value.lat || 39.9042)
+  const key = getAmapKey()
+
+  if (key) {
+    try {
+      const AMap = await loadAmap()
+      miniAmap = new AMap.Map(miniMapEl.value, {
+        zoom: 12,
+        center: [lng, lat],
+        mapStyle: 'amap://styles/whitesmoke',
+        scrollWheel: false
+      })
+      const marker = new AMap.Marker({
+        position: [lng, lat],
+        title: job.value.companyName
+      })
+      miniAmap.add(marker)
+      return
+    } catch {
+      // fallback to vector locator
+    }
+  }
+
+  try {
+    const resp = await fetch('/geo/china.json')
+    if (!resp.ok) return
+    const geoJson = await resp.json()
+    echarts.registerMap('china_mini_loc', geoJson)
+    miniChart = echarts.init(miniMapEl.value)
+    miniChart.setOption({
+      backgroundColor: '#eaf1f8',
+      geo: {
+        map: 'china_mini_loc',
+        roam: 'move',
+        zoom: 3.4,
+        center: [lng, lat],
+        itemStyle: {
+          areaColor: '#fcfbf8',
+          borderColor: '#cbd5e1',
+          borderWidth: 1
+        },
+        label: {
+          show: true,
+          fontSize: 9.5,
+          color: '#64748b',
+          formatter: (p: any) => String(p.name || '').replace(/省|市|自治区|回族|维吾尔|壮族|特别行政区/g, '')
+        },
+        emphasis: { disabled: true }
+      },
+      series: [
+        {
+          type: 'effectScatter',
+          coordinateSystem: 'geo',
+          rippleEffect: { brushType: 'stroke', scale: 4.5, period: 2.6 },
+          symbolSize: 14,
+          itemStyle: {
+            color: '#dc2626',
+            borderColor: '#ffffff',
+            borderWidth: 2,
+            shadowBlur: 12,
+            shadowColor: 'rgba(220, 38, 38, 0.5)'
+          },
+          label: {
+            show: true,
+            position: 'top',
+            distance: 8,
+            formatter: () => `${job.value?.city || '定位'} · ${job.value?.companyName?.slice(0, 12) || ''}`,
+            backgroundColor: '#1c1917',
+            color: '#fcfbf8',
+            padding: [4, 8],
+            borderRadius: 6,
+            fontSize: 11
+          },
+          data: [{ name: job.value.companyName, value: [lng, lat] }]
+        }
+      ]
+    })
+  } catch {
+    // ignore
+  }
+}
+
+async function loadDetail() {
+  loading.value = true
+  matchResult.value = null
+  diagText.value = ''
+  try {
+    job.value = await getJobDetailApi(String(route.params.id))
+    loading.value = false
+    await renderCompanyMiniMap()
+  } finally {
+    loading.value = false
+  }
+}
+
+async function toggleFavorite() {
+  if (!authStore.isAuthenticated) {
+    router.push({ path: '/login', query: { redirect: route.fullPath } })
+    return
+  }
+  if (!job.value) return
+  if (job.value.favorited) {
+    await removeFavoriteApi(job.value.id)
+    job.value.favorited = false
+    ElMessage.success('已取消收藏')
+  } else {
+    await addFavoriteApi(job.value.id)
+    job.value.favorited = true
+    ElMessage.success('已加入收藏')
+  }
+}
+
+async function addToBoard() {
+  if (!authStore.isAuthenticated) {
+    router.push({ path: '/login', query: { redirect: route.fullPath } })
+    return
+  }
+  if (!job.value) return
+  await createApplicationApi({ jobId: job.value.id, status: 'TO_APPLY' })
+  job.value.applicationStatus = 'TO_APPLY'
+  ElMessage.success('已加入「待投递」看板')
+}
+
+async function openExternalApply() {
+  if (!job.value?.applyUrl) {
+    ElMessage.info('该岗位暂未提供外部投递链接')
+    return
+  }
+  await ElMessageBox.confirm(
+    `即将跳转至第三方招聘页面：${job.value.applyUrl}，请注意甄别信息安全。`,
+    '第三方外链跳转提示',
+    { confirmButtonText: '确认前往', cancelButtonText: '取消', type: 'info' }
+  )
+  window.open(job.value.applyUrl, '_blank', 'noopener,noreferrer')
+}
+
+async function runAiMatch() {
+  if (!authStore.isAuthenticated) {
+    router.push({ path: '/login', query: { redirect: route.fullPath } })
+    return
+  }
+  if (!job.value) return
+  matchResult.value = await calculateMatchApi(job.value.id)
+  diagText.value = ''
+  diagLoading.value = true
+  try {
+    await streamSsePost(
+      `/ai/match/${job.value.id}/diagnose`,
+      {},
+      (chunk) => {
+        diagText.value += chunk
+      }
+    )
+  } finally {
+    diagLoading.value = false
+  }
+}
+
+function copyReferralCode(code?: string) {
+  if (!code) return
+  navigator.clipboard?.writeText(code)
+  ElMessage.success(`已复制内推码：${code}`)
+}
+
+function openAnnouncement() {
+  if (job.value?.announcementUrl) {
+    window.open(job.value.announcementUrl, '_blank', 'noopener,noreferrer')
+  }
+}
+
+function handleResize() {
+  miniChart?.resize()
+}
+
+watch(() => route.params.id, loadDetail)
+onMounted(() => {
+  window.addEventListener('resize', handleResize)
+  loadDetail()
+})
+onUnmounted(() => {
+  window.removeEventListener('resize', handleResize)
+  miniChart?.dispose()
+  miniAmap?.destroy?.()
+})
+</script>
+
+<template>
+  <div class="ji-container detail-wrap">
+    <div class="breadcrumb-back">
+      <button type="button" class="back-pill" @click="router.push('/jobs')">← 返回岗位聚合列表</button>
+    </div>
+
+    <el-skeleton v-if="loading" :rows="8" animated />
+    <template v-else-if="job">
+      <div class="detail-grid">
+        <!-- 左侧主内容区 -->
+        <div class="main-col">
+          <div class="surface-card hero-job-card">
+            <div class="top-badges">
+              <span class="badge-comp">{{ job.companyName }}</span>
+              <span class="badge-loc">{{ formatLocation(job.province, job.city) }}</span>
+              <span class="salary-pill">{{ job.salaryRaw || '薪资面议' }}</span>
+            </div>
+
+            <h1 class="job-title">{{ job.title }}</h1>
+
+            <div class="sub-meta">
+              <span>{{ job.educationReq || '本科' }}</span>
+              <span>·</span>
+              <span>{{ job.recruitBatch || '校招' }}</span>
+              <span v-if="job.targetGradYears">· {{ job.targetGradYears }}</span>
+              <span v-if="job.recruitType">· {{ job.recruitType }}</span>
+              <span v-if="job.category">· {{ job.category }}</span>
+            </div>
+
+            <div v-if="job.highlights" class="hl-wrap">
+              <span v-for="hl in job.highlights.split(/[,，]/).filter(Boolean)" :key="hl" class="hl-pill">
+                {{ hl }}
+              </span>
+            </div>
+
+            <div class="extra-meta-grid">
+              <div v-if="job.publishDate"><span>发布/收录日期</span><strong>{{ job.publishDate }}</strong></div>
+              <div v-if="job.deadlineRaw"><span>投递截止时间</span><strong class="deadline-val">{{ job.deadlineRaw }}</strong></div>
+              <div v-if="job.majorReq"><span>专业要求</span><strong>{{ job.majorReq }}</strong></div>
+              <div v-if="job.headcount"><span>招聘人数</span><strong>{{ job.headcount }}</strong></div>
+              <div v-if="job.referralCode">
+                <span>内推码</span>
+                <strong>
+                  {{ job.referralCode }}
+                  <el-button link type="primary" size="small" @click="copyReferralCode(job.referralCode)">复制</el-button>
+                </strong>
+              </div>
+              <div v-if="job.applyMethod"><span>投递方式</span><strong>{{ job.applyMethod }}</strong></div>
+            </div>
+
+            <div class="action-bar">
+              <button type="button" class="btn-primary-pill" @click="openExternalApply">前往官方/原表投递 ↗</button>
+              <button
+                v-if="job.announcementUrl && job.announcementUrl !== job.applyUrl"
+                type="button"
+                class="btn-soft-pill"
+                @click="openAnnouncement"
+              >
+                查看招聘公告原文 ↗
+              </button>
+              <button type="button" class="btn-soft-pill" :class="{ active: job.favorited }" @click="toggleFavorite">
+                <el-icon><StarFilled v-if="job.favorited" /><Star v-else /></el-icon>
+                <span>{{ job.favorited ? '已收藏' : '收藏岗位' }}</span>
+              </button>
+              <button type="button" class="btn-soft-pill" @click="addToBoard">
+                {{ job.applicationStatus ? `看板：${job.applicationStatus}` : '+ 加入投递看板' }}
+              </button>
+              <button type="button" class="btn-ai-pill" @click="runAiMatch">
+                <el-icon><MagicStick /></el-icon>
+                <span>AI 智能匹配诊断</span>
+              </button>
+            </div>
+          </div>
+
+          <div v-if="matchResult" class="surface-card match-card">
+            <div class="match-header">
+              <span>AI 智能匹配诊断（综合得分：{{ matchResult.totalScore }} / 100）</span>
+              <span class="match-mode-pill">{{ matchResult.aiAvailable ? 'LLM 增强' : '规则引擎' }}</span>
+            </div>
+            <div class="score-bars">
+              <div class="sb-item"><span>技能契合</span><strong>{{ matchResult.skillScore }} / 50</strong></div>
+              <div class="sb-item"><span>学历条件</span><strong>{{ matchResult.educationScore }} / 20</strong></div>
+              <div class="sb-item"><span>城市匹配</span><strong>{{ matchResult.cityScore }} / 15</strong></div>
+              <div class="sb-item"><span>薪资预期</span><strong>{{ matchResult.salaryScore }} / 15</strong></div>
+            </div>
+            <div v-if="diagText || diagLoading" class="diag-stream">
+              <pre class="diag-pre">{{ diagText }}<span v-if="diagLoading"> ▌</span></pre>
+            </div>
+            <div class="disclaimer">{{ matchResult.disclaimer }}</div>
+          </div>
+
+          <div class="surface-card jd-card">
+            <div class="section-block-head">
+              <h3>技能要求</h3>
+            </div>
+            <div class="skills-wrap">
+              <span v-for="sk in job.skills || []" :key="sk" class="skill-pill">{{ sk }}</span>
+              <span v-if="!job.skills?.length" class="muted">暂未提取到特定技能标签</span>
+            </div>
+
+            <div class="jd-divider" />
+
+            <div class="section-block-head">
+              <h3>岗位职责与要求（JD）</h3>
+            </div>
+            <div class="jd-content" v-html="sanitizeHtml((job.jdClean || '暂无详细描述').replace(/\n/g, '<br/>'))" />
+
+            <div class="source-box">
+              <div><strong>数据来源：</strong>{{ job.sourceName || job.sourceType || '平台导入' }}</div>
+              <div><strong>最近核验时间：</strong>{{ formatDateTime(job.lastVerifiedAt) }}</div>
+              <div v-if="job.lng && job.lat"><strong>高德地理坐标：</strong>{{ job.lng }}, {{ job.lat }}</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右侧栏：企业背景 + 企查查直达 + 公司位置地图 + 相关推荐 -->
+        <aside class="side-col">
+          <div class="surface-card side-card">
+            <div class="sc-eyebrow">EMPLOYER PROFILE</div>
+            <div class="comp-title">{{ job.companyName }}</div>
+            <div class="comp-tags">
+              <span>{{ job.industry || '综合行业' }}</span>
+              <span>{{ job.companyType || '校招单位' }}</span>
+              <span v-if="job.companyScale">{{ job.companyScale }}</span>
+            </div>
+
+            <div class="ext-links">
+              <a :href="qichachaUrl" target="_blank" rel="noopener noreferrer" class="qcc-btn">
+                <span style="display: inline-flex; align-items: center; gap: 6px"><el-icon><Search /></el-icon> 前往企查查查看工商/背景</span>
+                <el-icon><TopRight /></el-icon>
+              </a>
+              <button
+                type="button"
+                class="comp-jobs-btn"
+                @click="router.push({ path: '/jobs', query: { keyword: job.companyName } })"
+              >
+                查看该公司全部在招岗位 →
+              </button>
+            </div>
+          </div>
+
+          <!-- 公司位置地图卡片 -->
+          <div class="surface-card side-card">
+            <div class="map-card-head">
+              <div>
+                <div class="sc-eyebrow">LOCATION MAP</div>
+                <strong class="map-city-title">{{ job.rawLocation || job.city || '全国' }}</strong>
+              </div>
+              <a :href="amapWebUrl" target="_blank" rel="noopener noreferrer" class="amap-ext-link">高德查看 ↗</a>
+            </div>
+            <div ref="miniMapEl" class="mini-map-box" />
+            <div class="map-coords-foot">
+              <span>坐标：{{ job.lng && job.lat ? `${job.lng}, ${job.lat}` : '城市中心估算坐标' }}</span>
+            </div>
+            <div class="commute-box">
+              <label>通勤测算（输入学校/住址）</label>
+              <el-input v-model="commuteOrigin" size="small" placeholder="例如：五道口 / 浙江大学紫金港" />
+              <div class="commute-btns">
+                <button type="button" @click="openCommuteRoute('amap')">高德公交路线 ↗</button>
+                <button type="button" @click="openCommuteRoute('google')">Google 路线 ↗</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="surface-card side-card">
+            <div class="sc-eyebrow">RELATED OPPORTUNITIES</div>
+            <div class="rel-heading">相关岗位推荐</div>
+            <el-empty v-if="!job.relatedJobs?.length" description="暂无推荐" :image-size="56" />
+            <div
+              v-for="rj in job.relatedJobs || []"
+              :key="rj.id"
+              class="rel-item"
+              @click="router.push(`/jobs/${rj.id}`)"
+            >
+              <div class="rel-title">{{ rj.title }}</div>
+              <div class="rel-sub">{{ rj.companyName }} · {{ rj.city || '全国' }} · {{ rj.salaryRaw || '面议' }}</div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.detail-wrap {
+  padding-top: 22px;
+  padding-bottom: 64px;
+}
+.breadcrumb-back {
+  margin-bottom: 14px;
+}
+.back-pill {
+  padding: 7px 15px;
+  border-radius: 999px;
+  border: 1px solid var(--ji-border);
+  background: var(--ji-surface);
+  color: var(--ji-text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.back-pill:hover {
+  color: var(--ji-ink);
+  border-color: var(--ji-ink);
+}
+.detail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 350px;
+  gap: 20px;
+  align-items: start;
+}
+.main-col,
+.side-col {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.surface-card {
+  background: var(--ji-surface);
+  border-radius: 26px;
+  border: 1px solid var(--ji-border);
+  box-shadow: var(--ji-shadow-sm);
+  padding: 26px 28px;
+}
+.side-card {
+  padding: 22px 24px;
+}
+.top-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.badge-comp {
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--ji-surface-soft);
+  color: var(--ji-ink);
+}
+.badge-loc {
+  font-size: 12.5px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--ji-bg);
+  color: var(--ji-text-secondary);
+}
+.salary-pill {
+  margin-left: auto;
+  font-size: 16px;
+  font-weight: 700;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: #fff1f2;
+  color: #dc2626;
+}
+.job-title {
+  margin: 0 0 10px;
+  font-size: 24px;
+  line-height: 1.38;
+  color: var(--ji-ink);
+  word-break: break-word;
+}
+.sub-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13.5px;
+  color: var(--ji-text-secondary);
+}
+.hl-wrap {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.hl-pill {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  color: #0f766e;
+}
+.extra-meta-grid {
+  margin-top: 18px;
+  padding: 14px 18px;
+  border-radius: 18px;
+  background: var(--ji-bg);
+  border: 1px solid var(--ji-border);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px 16px;
+  font-size: 13px;
+}
+.extra-meta-grid span {
+  display: block;
+  font-size: 11.5px;
+  color: var(--ji-text-secondary);
+  margin-bottom: 3px;
+}
+.extra-meta-grid strong {
+  color: var(--ji-ink);
+  font-weight: 600;
+}
+.deadline-val {
+  color: #dc2626 !important;
+}
+.action-bar {
+  margin-top: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.btn-primary-pill {
+  height: 40px;
+  padding: 0 22px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--ji-ink);
+  color: #fcfbf8;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.btn-primary-pill:hover {
+  background: var(--ji-primary);
+}
+.btn-soft-pill {
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid var(--ji-border);
+  background: var(--ji-bg);
+  color: var(--ji-ink);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.btn-soft-pill.active,
+.btn-soft-pill:hover {
+  border-color: var(--ji-primary);
+  color: var(--ji-primary);
+  background: #eef2ff;
+}
+.btn-ai-pill {
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 0;
+  background: #eef2ff;
+  color: var(--ji-primary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.btn-ai-pill:hover {
+  background: var(--ji-primary);
+  color: #ffffff;
+}
+
+.section-block-head h3 {
+  margin: 0 0 12px;
+  font-size: 16.5px;
+  color: var(--ji-ink);
+}
+.skills-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.skill-pill {
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--ji-surface-soft);
+  color: var(--ji-ink);
+}
+.jd-divider {
+  height: 1px;
+  background: var(--ji-border);
+  margin: 22px 0;
+}
+.jd-content {
+  line-height: 1.85;
+  font-size: 14.5px;
+  color: var(--ji-ink);
+  word-break: break-word;
+}
+.source-box {
+  margin-top: 22px;
+  background: var(--ji-bg);
+  padding: 14px 18px;
+  border-radius: 16px;
+  font-size: 12.5px;
+  color: var(--ji-text-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.match-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 700;
+  font-size: 15.5px;
+  margin-bottom: 14px;
+}
+.match-mode-pill {
+  font-size: 11.5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: var(--ji-primary);
+}
+.score-bars {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.sb-item {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--ji-bg);
+  font-size: 12px;
+  color: var(--ji-text-secondary);
+}
+.sb-item strong {
+  display: block;
+  font-size: 14px;
+  color: var(--ji-ink);
+  margin-top: 3px;
+}
+.diag-stream {
+  background: var(--ji-bg);
+  border-radius: 16px;
+  padding: 14px;
+}
+.diag-pre {
+  margin: 0;
+  white-space: pre-wrap;
+  font-family: inherit;
+  font-size: 13.5px;
+  line-height: 1.7;
+}
+.disclaimer {
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--ji-text-secondary);
+}
+
+.sc-eyebrow {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--ji-primary);
+  margin-bottom: 6px;
+}
+.comp-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--ji-ink);
+  margin-bottom: 10px;
+}
+.comp-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+.comp-tags span {
+  font-size: 12px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--ji-surface-soft);
+  color: var(--ji-text-secondary);
+}
+.ext-links {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.qcc-btn {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 11px 14px;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: var(--ji-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+.qcc-btn:hover {
+  background: var(--ji-primary);
+  color: #ffffff;
+}
+.comp-jobs-btn {
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--ji-border);
+  background: var(--ji-bg);
+  color: var(--ji-ink);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.comp-jobs-btn:hover {
+  border-color: var(--ji-primary);
+  color: var(--ji-primary);
+}
+
+.map-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.map-city-title {
+  font-size: 15px;
+  color: var(--ji-ink);
+}
+.amap-ext-link {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ji-primary);
+  white-space: nowrap;
+}
+.mini-map-box {
+  position: relative;
+  z-index: 1;
+  isolation: isolate;
+  height: 210px;
+  width: 100%;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid var(--ji-border);
+}
+.map-coords-foot {
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: var(--ji-text-secondary);
+}
+.commute-box {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ji-border);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.commute-box label {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ji-text-secondary);
+}
+.commute-btns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.commute-btns button {
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid var(--ji-border);
+  background: var(--ji-bg);
+  color: var(--ji-ink);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.commute-btns button:hover {
+  border-color: #c96442;
+  color: #c96442;
+}
+
+.rel-heading {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ji-ink);
+  margin-bottom: 8px;
+}
+.rel-item {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--ji-border);
+  cursor: pointer;
+}
+.rel-item:last-child {
+  border-bottom: none;
+}
+.rel-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ji-ink);
+  margin-bottom: 4px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.rel-item:hover .rel-title {
+  color: var(--ji-primary);
+}
+.rel-sub {
+  font-size: 12px;
+  color: var(--ji-text-secondary);
+}
+.muted {
+  font-size: 13px;
+  color: var(--ji-text-secondary);
+}
+
+@media (max-width: 960px) {
+  .detail-grid,
+  .score-bars {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

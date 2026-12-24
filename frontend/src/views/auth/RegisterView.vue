@@ -1,0 +1,220 @@
+<script setup lang="ts">
+import { reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { registerApi } from '@/api/auth'
+import { ElMessage } from 'element-plus'
+import BrandLogo from '@/components/BrandLogo.vue'
+
+const router = useRouter()
+const loading = ref(false)
+const form = reactive({
+  username: '',
+  password: '',
+  nickname: '',
+  email: ''
+})
+
+async function handleRegister() {
+  if (!form.username || !form.password) {
+    ElMessage.warning('请填写用户名和密码')
+    return
+  }
+  loading.value = true
+  try {
+    await registerApi(form)
+    ElMessage.success('注册成功，请登录开启校招探索')
+    router.push('/login')
+  } finally {
+    loading.value = false
+  }
+}
+</script>
+
+<template>
+  <div class="g-auth-page">
+    <div class="g-auth-wrapper">
+      <div class="g-auth-card">
+        <div class="g-left-col">
+          <BrandLogo :size="46" />
+          <h1 class="g-title">创建 JobInsight 账号</h1>
+          <p class="g-subtitle">请输入您的基本信息，免费解锁全国校招岗位库、省市热力地图与 AI 简历匹配</p>
+          <div class="g-benefit-list">
+            <span>· 真实校招数据来源，清晰标注来源与核验日期</span>
+            <span>· 个人收藏、订阅预警与全流程投递看板</span>
+            <span>· 专职 AI Agent 智能匹配与薪资对比</span>
+          </div>
+        </div>
+
+        <div class="g-right-col">
+          <form class="g-form" @submit.prevent="handleRegister">
+            <div class="g-field-row">
+              <div class="g-field">
+                <label>用户名 *</label>
+                <el-input v-model="form.username" placeholder="如 zhangsan_2027" size="large" />
+              </div>
+              <div class="g-field">
+                <label>昵称</label>
+                <el-input v-model="form.nickname" placeholder="如 张三" size="large" />
+              </div>
+            </div>
+
+            <div class="g-field">
+              <label>邮箱（可选）</label>
+              <el-input v-model="form.email" placeholder="example@edu.cn" size="large" />
+            </div>
+
+            <div class="g-field">
+              <label>密码（至少 6 位）*</label>
+              <el-input v-model="form.password" type="password" show-password placeholder="请设置密码" size="large" />
+            </div>
+
+            <div class="g-actions">
+              <router-link to="/login" class="g-text-link">已有账号，去登录</router-link>
+              <el-button type="primary" class="g-next-btn" :loading="loading" native-type="submit">
+                下一步 · 完成注册
+              </el-button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="g-bottom-bar">
+        <span>简体中文 · JobInsight 2026</span>
+        <div class="g-bottom-links">
+          <router-link to="/">关于平台</router-link>
+          <span>隐私权政策</span>
+          <span>服务条款</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.g-auth-page {
+  min-height: calc(100vh - 132px);
+  background: #f6f4ef;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 20px;
+}
+.g-auth-wrapper {
+  width: 100%;
+  max-width: 940px;
+}
+.g-auth-card {
+  background: #fcfbf8;
+  border-radius: 28px;
+  border: 1px solid rgba(28, 25, 23, 0.08);
+  padding: 44px 48px;
+  display: grid;
+  grid-template-columns: 0.95fr 1.05fr;
+  gap: 52px;
+  align-items: center;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03), 0 18px 40px rgba(15, 23, 42, 0.05);
+}
+.g-left-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.g-title {
+  margin: 20px 0 10px;
+  font-size: 30px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  color: #1f1f1f;
+}
+.g-subtitle {
+  margin: 0 0 24px;
+  font-size: 14.5px;
+  line-height: 1.65;
+  color: #444746;
+}
+.g-benefit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13px;
+  color: #5f6368;
+}
+.g-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.g-field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.g-field label {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  color: #444746;
+  margin-bottom: 6px;
+}
+:deep(.g-field .el-input__wrapper) {
+  height: 48px;
+  border-radius: 12px !important;
+  box-shadow: 0 0 0 1px #747775 inset;
+}
+:deep(.g-field .el-input__wrapper.is-focus) {
+  box-shadow: 0 0 0 2px #0b57d0 inset !important;
+}
+.g-actions {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.g-text-link {
+  font-size: 14px;
+  font-weight: 600;
+  color: #0b57d0;
+  padding: 8px 12px;
+  margin-left: -12px;
+  border-radius: 999px;
+}
+.g-text-link:hover {
+  background: #e8f0fe;
+}
+.g-next-btn {
+  height: 42px;
+  padding: 0 26px;
+  border-radius: 999px;
+  background: #0b57d0;
+  border-color: #0b57d0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.g-next-btn:hover {
+  background: #0842a0;
+  border-color: #0842a0;
+}
+.g-bottom-bar {
+  margin-top: 18px;
+  padding: 0 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: #444746;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.g-bottom-links {
+  display: flex;
+  gap: 20px;
+}
+@media (max-width: 780px) {
+  .g-auth-card,
+  .g-field-row {
+    grid-template-columns: 1fr;
+    padding: 28px 22px;
+    gap: 20px;
+  }
+}
+</style>

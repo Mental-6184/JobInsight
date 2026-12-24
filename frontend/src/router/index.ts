@@ -1,0 +1,156 @@
+import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { useAuthStore } from '@/stores/auth'
+
+const routes: RouteRecordRaw[] = [
+  {
+    path: '/',
+    component: () => import('@/layouts/PortalLayout.vue'),
+    children: [
+      {
+        path: '',
+        name: 'LandingIntro',
+        component: () => import('@/views/home/LandingIntroView.vue'),
+        meta: { title: '关于我们 - JobInsight（职析）校招数据与就业分析平台' }
+      },
+      {
+        path: 'explore',
+        name: 'Home',
+        component: () => import('@/views/home/HomeView.vue'),
+        meta: { title: '求职工作台 - JobInsight（职析）', requiresAuth: true }
+      },
+      {
+        path: 'jobs',
+        name: 'JobList',
+        component: () => import('@/views/job/JobListView.vue'),
+        meta: { title: '岗位聚合 - JobInsight', requiresAuth: true }
+      },
+      {
+        path: 'jobs/:id',
+        name: 'JobDetail',
+        component: () => import('@/views/job/JobDetailView.vue'),
+        meta: { title: '岗位详情 - JobInsight', requiresAuth: true }
+      },
+      {
+        path: 'companies',
+        name: 'CompanyList',
+        component: () => import('@/views/job/CompanyListView.vue'),
+        meta: { title: '企业名录 - JobInsight', requiresAuth: true }
+      },
+      {
+        path: 'analysis',
+        name: 'Analysis',
+        component: () => import('@/views/analysis/AnalysisDashboardView.vue'),
+        meta: { title: '就业分析大屏 - JobInsight', requiresAuth: true }
+      },
+      {
+        path: 'map',
+        name: 'JobMap',
+        component: () => import('@/views/map/JobMapView.vue'),
+        meta: { title: '全国岗位热力地图 - JobInsight', requiresAuth: true }
+      },
+      {
+        path: 'calendar',
+        name: 'DeadlineCalendar',
+        component: () => import('@/views/job/DeadlineCalendarView.vue'),
+        meta: { title: '校招截止日历与内推 - JobInsight', requiresAuth: true }
+      },
+      {
+        path: 'ai',
+        name: 'AiAssistant',
+        component: () => import('@/views/ai/AiAssistantView.vue'),
+        meta: { title: 'AI 智能助手 - JobInsight', requiresAuth: true }
+      },
+      {
+        path: 'login',
+        name: 'Login',
+        component: () => import('@/views/auth/LoginView.vue'),
+        meta: { title: '登录 - JobInsight', guestOnly: true }
+      },
+      {
+        path: 'register',
+        name: 'Register',
+        component: () => import('@/views/auth/RegisterView.vue'),
+        meta: { title: '注册 - JobInsight', guestOnly: true }
+      },
+      {
+        path: 'user',
+        name: 'UserCenter',
+        component: () => import('@/views/user/UserCenterView.vue'),
+        meta: { title: '个人求职工作台 - JobInsight', requiresAuth: true }
+      }
+    ]
+  },
+  {
+    path: '/admin',
+    component: () => import('@/layouts/AdminLayout.vue'),
+    meta: { requiresAuth: true, requiresConsole: true },
+    children: [
+      { path: '', name: 'AdminDashboard', component: () => import('@/views/admin/AdminDashboardView.vue'), meta: { title: '后台概览 - JobInsight' } },
+      { path: 'jobs', name: 'AdminJobs', component: () => import('@/views/admin/AdminJobManageView.vue'), meta: { title: '招聘信息录入与管理 - JobInsight' } },
+      { path: 'sync', name: 'AdminSync', component: () => import('@/views/admin/AdminImportSyncView.vue'), meta: { title: '飞书同步与数据导入 - JobInsight' } },
+      { path: 'content', name: 'AdminContent', component: () => import('@/views/admin/AdminContentView.vue'), meta: { title: '敏感词与公告 - JobInsight', requiresOperator: true } },
+      {
+        path: 'users',
+        name: 'AdminUsers',
+        component: () => import('@/views/admin/AdminUsersView.vue'),
+        meta: { title: '用户与角色管理 - JobInsight', requiresAdmin: true }
+      },
+      {
+        path: 'ai',
+        name: 'AdminAi',
+        component: () => import('@/views/admin/AdminAiConfigView.vue'),
+        meta: { title: 'AI 模型与 Agent 权限 - JobInsight', requiresAdmin: true }
+      },
+      {
+        path: 'audit',
+        name: 'AdminAudit',
+        component: () => import('@/views/admin/AdminAuditConfigView.vue'),
+        meta: { title: '审计日志与参数 - JobInsight', requiresAdmin: true }
+      }
+    ]
+  }
+]
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes,
+  scrollBehavior() {
+    return { top: 0 }
+  }
+})
+
+router.beforeEach((to, _from, next) => {
+  if (to.meta.title) {
+    document.title = String(to.meta.title)
+  }
+  const authStore = useAuthStore()
+  if (to.path === '/' && authStore.isAuthenticated) {
+    next({ path: '/explore' })
+    return
+  }
+  if (to.meta.requiresAuth && !authStore.isAuthenticated) {
+    ElMessage.info('请先注册或登录后解锁完整校招数据与分析功能')
+    next({ path: '/login', query: { redirect: to.fullPath } })
+    return
+  }
+  if (to.meta.guestOnly && authStore.isAuthenticated) {
+    next({ path: '/explore' })
+    return
+  }
+  if (to.meta.requiresAdmin && !authStore.isAdmin) {
+    next({ path: '/admin' })
+    return
+  }
+  if (to.meta.requiresOperator && !authStore.isOperator) {
+    next({ path: '/admin' })
+    return
+  }
+  if (to.meta.requiresConsole && !authStore.canAccessConsole) {
+    next({ path: '/explore' })
+    return
+  }
+  next()
+})
+
+export default router

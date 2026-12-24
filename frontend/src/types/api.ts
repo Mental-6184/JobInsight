@@ -1,0 +1,377 @@
+export interface ApiResult<T = unknown> {
+  code: number
+  message: string
+  data: T
+  timestamp: number
+}
+
+export interface PageResult<T> {
+  records: T[]
+  total: number
+  page: number
+  size: number
+}
+
+export interface HealthStatus {
+  service: string
+  status: string
+  mysql: string
+  redis: string
+  capabilities: {
+    aiAvailable: boolean
+    amapAvailable: boolean
+    feishuAvailable: boolean
+  }
+}
+
+export interface LoginVO {
+  token: string
+  userId: number
+  username: string
+  nickname: string
+  avatar?: string
+  roles: string[]
+  permissions: string[]
+}
+
+export interface UserProfileVO {
+  userId: number
+  username: string
+  nickname: string
+  avatar?: string
+  email?: string
+  phone?: string
+  roles: string[]
+  realName?: string
+  school?: string
+  major?: string
+  graduationYear?: number
+  education?: string
+  skills: string[]
+  resumeFileName?: string
+  hasResumeText: boolean
+  targetCities?: string
+  targetCategories?: string
+  expectedSalaryMin?: number
+  expectedSalaryMax?: number
+  recruitBatch?: string
+}
+
+export interface JobVO {
+  id: number
+  companyId: number
+  companyName: string
+  industry?: string
+  companyType?: string
+  title: string
+  category?: string
+  recruitBatch?: string
+  recruitType?: string
+  targetGradYears?: string
+  province?: string
+  city?: string
+  rawLocation?: string
+  salaryRaw?: string
+  salaryMin?: number
+  salaryMax?: number
+  salaryParseStatus?: string
+  educationReq?: string
+  majorReq?: string
+  headcount?: string
+  publishDate?: string
+  deadlineRaw?: string
+  deadlineDate?: string
+  referralCode?: string
+  applyMethod?: string
+  applyUrl?: string
+  announcementUrl?: string
+  highlights?: string
+  linkParseStatus?: string
+  status: string
+  auditStatus: string
+  lng?: number
+  lat?: number
+  geoStatus?: string
+  isDemo?: number
+  lastVerifiedAt?: string
+  updatedAt?: string
+  skills?: string[]
+}
+
+export interface JobDetailVO extends JobVO {
+  district?: string
+  experienceReq?: string
+  jdRaw?: string
+  jdClean?: string
+  bonusPoints?: string
+  companyScale?: string
+  companyWebsite?: string
+  companyDescription?: string
+  sourceType?: string
+  sourceName?: string
+  sourceUrl?: string
+  firstSeenAt?: string
+  favorited?: boolean
+  applicationStatus?: string
+  relatedJobs?: JobVO[]
+}
+
+export interface JobSaveDTO {
+  companyName: string
+  industry?: string
+  companyType?: string
+  companyScale?: string
+  companyWebsite?: string
+  title: string
+  category?: string
+  recruitType?: string
+  recruitBatch?: string
+  targetGradYears?: string
+  province?: string
+  city?: string
+  district?: string
+  rawLocation?: string
+  salaryRaw?: string
+  educationReq?: string
+  experienceReq?: string
+  majorReq?: string
+  headcount?: string
+  publishDate?: string
+  deadlineRaw?: string
+  referralCode?: string
+  applyMethod?: string
+  applyUrl?: string
+  announcementUrl?: string
+  highlights?: string
+  bonusPoints?: string
+  jdClean?: string
+  status?: string
+  auditStatus?: string
+  linkParseStatus?: string
+  skills?: string[]
+}
+
+export interface ProvinceStat {
+  province: string
+  shortName: string
+  adcode: string
+  lng?: number
+  lat?: number
+  jobCount: number
+  companyCount: number
+  avgSalary?: number | null
+  topCities: Array<{ city: string; count: number }>
+  typeBreakdown: Record<string, number>
+}
+
+export interface CityStat {
+  province?: string
+  city: string
+  lng: number
+  lat: number
+  jobCount: number
+  companyCount: number
+  avgSalary?: number | null
+}
+
+export interface JobFilterOptionsVO {
+  cities: string[]
+  industries: string[]
+  categories: string[]
+  educations: string[]
+  recruitBatches: string[]
+  topSkills: string[]
+}
+
+export interface CompanyVO {
+  id: number
+  name: string
+  industry?: string
+  scale?: string
+  companyType?: string
+  website?: string
+  city?: string
+  description?: string
+  activeJobCount: number
+}
+
+export interface ApplicationVO {
+  id: number
+  jobId: number
+  jobTitle?: string
+  companyName?: string
+  city?: string
+  salaryRaw?: string
+  applyUrl?: string
+  status: string
+  notes?: string
+  appliedAt?: string
+  statusUpdatedAt?: string
+}
+
+export interface SubscriptionRule {
+  id?: number
+  ruleName: string
+  targetCities?: string
+  keywords?: string
+  jobCategory?: string
+  minSalary?: number
+  enabled: number
+  notifyChannel?: string
+  updatedAt?: string
+}
+
+export interface NotificationItem {
+  id: number
+  title: string
+  content: string
+  channel: string
+  sendStatus: string
+  isRead: number
+  createdAt: string
+}
+
+export interface StatsOverviewVO {
+  totalJobs: number
+  activeJobs: number
+  totalCompanies: number
+  totalCities: number
+  todayNewJobs: number
+  validGeoJobs: number
+  parsedSalaryJobs: number
+  dataUpdatedAt: string
+  sampleNote: string
+}
+
+export interface StatsDashboardVO {
+  overview: StatsOverviewVO
+  cityTop15: Array<{ name: string; value: number }>
+  citySalaryTop?: Array<{ name: string; jobCount: number; avgSalary?: number | null; parsedCount?: number }>
+  categoryDistribution: Array<{ name: string; value: number }>
+  companyTypeDistribution?: Array<{ name: string; value: number; avgSalary?: number | null }>
+  batchDistribution?: Array<{ name: string; value: number }>
+  educationDistribution: Array<{ name: string; value: number }>
+  salaryDistribution: Array<{ name: string; value: number }>
+  salaryUnparsedSummary: {
+    dailyCount: number
+    negotiableCount: number
+    unknownCount: number
+  }
+  skillWordCloud: Array<{ name: string; value: number }>
+  dailyTrend: Array<{ date: string; count: number }>
+  topIndustries: Array<{ name: string; value: number }>
+  topHighlights?: Array<{ name: string; value: number }>
+}
+
+export interface CompanyShowcaseItem {
+  companyId: number
+  companyName: string
+  companyType?: string
+  industry?: string
+  city: string
+  province?: string
+  lng: number
+  lat: number
+  activeJobCount: number
+}
+
+export interface AiModelConfigItem {
+  id?: number
+  name: string
+  provider: string
+  modelId: string
+  baseUrl?: string
+  apiKey?: string
+  temperature?: number
+  maxTokens?: number
+  isDefault?: number
+  enabled?: number
+  allowedRoles?: string
+  description?: string
+}
+
+export interface AiAgentPolicyItem {
+  id?: number
+  agentCode: string
+  agentName: string
+  description?: string
+  enabled: number
+  allowedRoles: string
+  allowedDatabases: string
+  systemPrompt?: string
+  dailyQuota: number
+  defaultModelId?: number | null
+}
+
+export interface AiWorkspaceInfo {
+  models: Array<{
+    id: number
+    name: string
+    provider: string
+    modelId: string
+    isDefault: boolean
+    externalReady: boolean
+    description?: string
+  }>
+  agents: Array<{
+    agentCode: string
+    agentName: string
+    description?: string
+    allowedDatabases: string[]
+    dailyQuota: number
+    defaultModelId?: number | null
+  }>
+  userContext: {
+    education?: string
+    major?: string
+    school?: string
+    skills: string[]
+    targetCities?: string
+    expectedSalaryMin?: number
+    applicationCount: number
+  }
+}
+
+export interface AiAgentTrace {
+  agentCode: string
+  agentName: string
+  modelName: string
+  authorizedDatabases: string[]
+  steps: string[]
+}
+
+export interface AiMatchVO {
+  jobId: number
+  jobTitle: string
+  companyName: string
+  totalScore: number
+  skillScore: number
+  educationScore: number
+  cityScore: number
+  salaryScore: number
+  matchedSkills: string[]
+  missingSkills: string[]
+  strengths: string[]
+  gaps: string[]
+  suggestions: string[]
+  aiAvailable: boolean
+  disclaimer: string
+}
+
+export interface SyncTaskLog {
+  id: number
+  sourceType: string
+  sourceName: string
+  triggerType: string
+  triggeredBy?: string
+  status: string
+  totalRead: number
+  insertedCount: number
+  updatedCount: number
+  invalidatedCount: number
+  failedCount: number
+  durationMs?: number
+  errorSummary?: string
+  startedAt: string
+  finishedAt?: string
+}

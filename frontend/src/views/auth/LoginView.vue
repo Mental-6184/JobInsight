@@ -1,0 +1,265 @@
+<script setup lang="ts">
+import { reactive, ref } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
+import { loginApi } from '@/api/auth'
+import { useAuthStore } from '@/stores/auth'
+import { ElMessage } from 'element-plus'
+import BrandLogo from '@/components/BrandLogo.vue'
+
+const router = useRouter()
+const route = useRoute()
+const authStore = useAuthStore()
+const loading = ref(false)
+const form = reactive({
+  username: '',
+  password: ''
+})
+
+function fillDemo(username: string, password: string) {
+  form.username = username
+  form.password = password
+}
+
+async function handleLogin() {
+  if (!form.username || !form.password) {
+    ElMessage.warning('请输入用户名和密码')
+    return
+  }
+  loading.value = true
+  try {
+    const res = await loginApi(form)
+    authStore.setAuth(res)
+    ElMessage.success('登录成功，欢迎回来')
+    const redirect = (route.query.redirect as string) || '/explore'
+    router.push(redirect)
+  } finally {
+    loading.value = false
+  }
+}
+</script>
+
+<template>
+  <div class="g-auth-page">
+    <div class="g-auth-wrapper">
+      <div class="g-auth-card">
+        <!-- 左侧：谷歌分屏品牌导语 -->
+        <div class="g-left-col">
+          <BrandLogo :size="46" />
+          <h1 class="g-title">登录 JobInsight</h1>
+          <p class="g-subtitle">使用您的职析账号继续访问校招岗位聚合、全国热力地图与 AI 匹配工作台</p>
+
+          <div class="g-demo-area">
+            <div class="g-demo-label">快速体验演示账号</div>
+            <div class="g-demo-chips">
+              <button type="button" class="g-chip" @click="fillDemo('student', 'Student@2026!')">应届生</button>
+              <button type="button" class="g-chip" @click="fillDemo('promoter', 'Promoter@2026!')">推广员</button>
+              <button type="button" class="g-chip" @click="fillDemo('admin', 'Admin@2026!')">管理员</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右侧：极简输入框与胶囊按钮 -->
+        <div class="g-right-col">
+          <form class="g-form" @submit.prevent="handleLogin">
+            <div class="g-field">
+              <label for="login-username">用户名</label>
+              <el-input
+                id="login-username"
+                v-model="form.username"
+                placeholder="请输入用户名"
+                size="large"
+                clearable
+              />
+            </div>
+
+            <div class="g-field">
+              <label for="login-password">密码</label>
+              <el-input
+                id="login-password"
+                v-model="form.password"
+                type="password"
+                show-password
+                placeholder="请输入您的密码"
+                size="large"
+              />
+            </div>
+
+            <div class="g-hint">
+              校招数据仅供高校求职交流参考，请勿使用弱口令。
+            </div>
+
+            <div class="g-actions">
+              <router-link to="/register" class="g-text-link">创建账号</router-link>
+              <el-button type="primary" class="g-next-btn" :loading="loading" native-type="submit">
+                下一步
+              </el-button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="g-bottom-bar">
+        <span>简体中文 · JobInsight 2026</span>
+        <div class="g-bottom-links">
+          <router-link to="/">关于平台</router-link>
+          <span>隐私权政策</span>
+          <span>服务条款</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.g-auth-page {
+  min-height: calc(100vh - 132px);
+  background: #f6f4ef;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 20px;
+}
+.g-auth-wrapper {
+  width: 100%;
+  max-width: 920px;
+}
+.g-auth-card {
+  background: #fcfbf8;
+  border-radius: 28px;
+  border: 1px solid rgba(28, 25, 23, 0.08);
+  padding: 44px 48px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 56px;
+  align-items: center;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03), 0 18px 40px rgba(15, 23, 42, 0.05);
+}
+.g-left-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.g-title {
+  margin: 20px 0 10px;
+  font-size: 32px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  color: #1f1f1f;
+}
+.g-subtitle {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.65;
+  color: #444746;
+}
+.g-demo-area {
+  margin-top: 32px;
+  padding-top: 20px;
+  border-top: 1px solid #eef2f6;
+  width: 100%;
+}
+.g-demo-label {
+  font-size: 12px;
+  color: #5f6368;
+  margin-bottom: 10px;
+}
+.g-demo-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.g-chip {
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid #dadce0;
+  background: #f8fafd;
+  color: #1f1f1f;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.g-chip:hover {
+  background: #e8f0fe;
+  border-color: #0b57d0;
+  color: #0b57d0;
+}
+.g-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.g-field label {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  color: #444746;
+  margin-bottom: 7px;
+}
+:deep(.g-field .el-input__wrapper) {
+  height: 50px;
+  border-radius: 12px !important;
+  box-shadow: 0 0 0 1px #747775 inset;
+}
+:deep(.g-field .el-input__wrapper.is-focus) {
+  box-shadow: 0 0 0 2px #0b57d0 inset !important;
+}
+.g-hint {
+  font-size: 12.5px;
+  color: #5f6368;
+  line-height: 1.5;
+}
+.g-actions {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.g-text-link {
+  font-size: 14px;
+  font-weight: 600;
+  color: #0b57d0;
+  padding: 8px 12px;
+  margin-left: -12px;
+  border-radius: 999px;
+  transition: background-color 0.18s ease;
+}
+.g-text-link:hover {
+  background: #e8f0fe;
+}
+.g-next-btn {
+  height: 42px;
+  padding: 0 28px;
+  border-radius: 999px;
+  background: #0b57d0;
+  border-color: #0b57d0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.g-next-btn:hover {
+  background: #0842a0;
+  border-color: #0842a0;
+}
+.g-bottom-bar {
+  margin-top: 18px;
+  padding: 0 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: #444746;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.g-bottom-links {
+  display: flex;
+  gap: 20px;
+}
+@media (max-width: 780px) {
+  .g-auth-card {
+    grid-template-columns: 1fr;
+    padding: 32px 24px;
+    gap: 28px;
+  }
+}
+</style>

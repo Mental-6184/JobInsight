@@ -1,0 +1,8 @@
+[languages.python]
+interpreter = "E:/software/Python/python.exe"
+
+[languages.java]
+jdtlsJdk = "E:/software/jdk"
+
+[languages.java.maven]
+home = "E:/software/Maven/apache-maven-3.10.3"
