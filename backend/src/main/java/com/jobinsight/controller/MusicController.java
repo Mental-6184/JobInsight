@@ -47,7 +47,7 @@ public class MusicController {
         long fileLength = Files.size(path);
         String rangeHeader = request.getHeader(HttpHeaders.RANGE);
         HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.parseMediaType("audio/mpeg"));
+        headers.setContentType(MediaType.parseMediaType(musicService.resolveContentType(fileName)));
         headers.set(HttpHeaders.ACCEPT_RANGES, "bytes");
         headers.setCacheControl("public, max-age=86400");
 

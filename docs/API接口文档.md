@@ -86,9 +86,9 @@
 
 ### 2.8 背景音乐与 MP3 上传管理 (`/api/v1/music`, `/api/v1/admin/music`)
 - `GET /api/v1/music/tracks` — 公开接口，获取前台启用的背景音乐曲目列表
-- `GET /api/v1/music/files/{fileName}` — 公开接口，安全流式播放已上传 MP3（文件名白名单防穿越，支持 HTTP `Range` 分片拖动进度）
+- `GET /api/v1/music/files/{fileName}` — 公开接口，安全流式播放已上传音频（白名单支持 `mp3/m4a/wav/ogg/flac/aac` 防穿越，按真实格式返回 `Content-Type`，支持 HTTP `Range` 分片拖动进度）
 - `GET /api/v1/admin/music/tracks` — 获取全部曲目（含待上传槽位与停用项，`OPERATOR`/`ADMIN`）
-- `POST /api/v1/admin/music/upload` — 上传本地 `.mp3` 文件（魔数校验 `ID3` / MPEG sync，≤ 15MB，UUID 命名落盘，`OPERATOR`/`ADMIN`）
+- `POST /api/v1/admin/music/upload` — 上传本地音频文件（魔数识别 `MP3 / M4A (MP4/AAC) / WAV / OGG / FLAC / AAC` 并按真实格式后缀落盘，兼容伪 `.mp3` 后缀的 M4A，≤ 15MB，UUID 命名，`OPERATOR`/`ADMIN`）
 - `POST /api/v1/admin/music/tracks` / `PUT /api/v1/admin/music/tracks/{id}` / `DELETE /api/v1/admin/music/tracks/{id}` — 曲目 CRUD 与绑定 MP3（`OPERATOR`/`ADMIN`）
 
 ### 2.9 每日一句与深夜树洞便签墙 (`/api/v1/tree-hole`, `/api/v1/admin/tree-hole`)

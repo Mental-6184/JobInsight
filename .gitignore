@@ -56,4 +56,6 @@ venv/
 # Runtime data
 deploy/mysql/data/
 deploy/redis/data/
+data/music/
+backend/data/music/
 logs/

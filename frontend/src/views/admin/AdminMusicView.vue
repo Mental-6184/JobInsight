@@ -131,12 +131,22 @@ function openEditDialog(row: MusicTrack) {
   dialogOpen.value = true
 }
 
+const AUDIO_EXT_RE = /\.(mp3|m4a|wav|ogg|flac|aac)$/i
+
+function isAllowedAudioFile(file: File): boolean {
+  return AUDIO_EXT_RE.test(file.name)
+}
+
+function stripAudioExt(name: string): string {
+  return name.replace(AUDIO_EXT_RE, '').trim()
+}
+
 async function handleDialogFileChange(e: Event) {
   const input = e.target as HTMLInputElement
   const file = input.files?.[0]
   if (!file) return
-  if (!file.name.toLowerCase().endsWith('.mp3')) {
-    ElMessage.warning('仅支持上传 .mp3 格式音频文件')
+  if (!isAllowedAudioFile(file)) {
+    ElMessage.warning('仅支持上传 MP3 / M4A / WAV / OGG / FLAC / AAC 格式音频')
     input.value = ''
     return
   }
@@ -147,7 +157,7 @@ async function handleDialogFileChange(e: Event) {
     form.fileUrl = uploaded.fileUrl
     form.durationSec = dur
     if (!form.title) {
-      const rawName = file.name.replace(/\.mp3$/i, '').trim()
+      const rawName = stripAudioExt(file.name)
       if (rawName.includes('-')) {
         const [partA, ...rest] = rawName.split('-')
         form.artist = form.artist || partA.trim()
@@ -156,7 +166,7 @@ async function handleDialogFileChange(e: Event) {
         form.title = rawName
       }
     }
-    ElMessage.success('MP3 上传成功，点击保存生效')
+    ElMessage.success('音频上传成功，点击保存生效')
   } finally {
     dialogUploading.value = false
     input.value = ''
@@ -191,8 +201,8 @@ async function handleRowFileSelected(e: Event) {
   const row = targetRowForUpload.value
   input.value = ''
   if (!file || !row) return
-  if (!file.name.toLowerCase().endsWith('.mp3')) {
-    ElMessage.warning('仅支持上传 .mp3 格式音频文件')
+  if (!isAllowedAudioFile(file)) {
+    ElMessage.warning('仅支持上传 MP3 / M4A / WAV / OGG / FLAC / AAC 格式音频')
     return
   }
   uploadingRowId.value = row.id
@@ -204,7 +214,7 @@ async function handleRowFileSelected(e: Event) {
       durationSec: dur || row.durationSec || 0,
       enabled: 1
     })
-    ElMessage.success(`《${row.title}》已绑定新 MP3`)
+    ElMessage.success(`《${row.title}》已绑定新音频`)
     await load()
     notifyPlayerRefresh()
   } finally {
@@ -215,10 +225,10 @@ async function handleRowFileSelected(e: Event) {
 
 async function handleBatchUpload(e: Event) {
   const input = e.target as HTMLInputElement
-  const files = Array.from(input.files || []).filter((f) => f.name.toLowerCase().endsWith('.mp3'))
+  const files = Array.from(input.files || []).filter(isAllowedAudioFile)
   input.value = ''
   if (!files.length) {
-    ElMessage.warning('请选择至少一个 .mp3 文件')
+    ElMessage.warning('请选择至少一个 MP3 / M4A / WAV / OGG / FLAC / AAC 文件')
     return
   }
   batchUploading.value = true
@@ -227,7 +237,7 @@ async function handleBatchUpload(e: Event) {
   try {
     for (const file of files) {
       const [uploaded, dur] = await Promise.all([uploadMusicMp3Api(file), readAudioDuration(file)])
-      const raw = file.name.replace(/\.mp3$/i, '').trim()
+      const raw = stripAudioExt(file.name)
       const cleanRaw = raw.replace(/\s+/g, '').toLowerCase()
       const hit = tracks.value.find((t) => {
         const key = t.title.replace(/\s+/g, '').toLowerCase()
@@ -301,7 +311,7 @@ onMounted(load)
     <div class="am-head">
       <div>
         <h2>背景音乐管理</h2>
-        <p>内置 3 首原创免版权温柔纯音，并预置邓紫棋 / 周杰伦 / Emo 温柔各 5 首经典槽位；可上传个人合法 `.mp3`（单文件 ≤ 15MB），保存后前台右下角播放器实时同步。</p>
+        <p>内置 3 首原创免版权温柔纯音，并预置邓紫棋 / 周杰伦 / Emo 温柔各 5 首经典槽位；支持上传本地 MP3 / M4A / WAV / OGG / FLAC / AAC（单文件 ≤ 15MB，自动识别真实格式），保存后前台播放器实时同步。</p>
       </div>
       <div class="am-head-btns">
         <el-button :icon="Upload" :loading="batchUploading" @click="batchFileInput?.click()">
@@ -383,7 +393,7 @@ onMounted(load)
     <input
       ref="batchFileInput"
       type="file"
-      accept=".mp3,audio/mpeg"
+      accept=".mp3,.m4a,.wav,.ogg,.flac,.aac,audio/*"
       multiple
       style="display: none"
       @change="handleBatchUpload"
@@ -392,19 +402,19 @@ onMounted(load)
     <input
       ref="hiddenFileInput"
       type="file"
-      accept=".mp3,audio/mpeg"
+      accept=".mp3,.m4a,.wav,.ogg,.flac,.aac,audio/*"
       style="display: none"
       @change="handleRowFileSelected"
     />
 
-    <el-dialog v-model="dialogOpen" :title="editingId ? '编辑曲目' : '新增曲目并上传 MP3'" width="520px">
+    <el-dialog v-model="dialogOpen" :title="editingId ? '编辑曲目' : '新增曲目并上传音频'" width="520px">
       <el-form label-width="92px">
-        <el-form-item label="MP3 文件">
+        <el-form-item label="音频文件">
           <div class="dlg-upload-row">
-            <input type="file" accept=".mp3,audio/mpeg" :disabled="dialogUploading" @change="handleDialogFileChange" />
+            <input type="file" accept=".mp3,.m4a,.wav,.ogg,.flac,.aac,audio/*" :disabled="dialogUploading" @change="handleDialogFileChange" />
             <small v-if="dialogUploading">正在上传校验...</small>
             <small v-else-if="form.fileUrl" class="ok">已绑定：{{ form.fileName || form.fileUrl }}（{{ fmtDur(form.durationSec) }}）</small>
-            <small v-else>支持拖拽或选择本地 `.mp3`（最大 15MB）</small>
+            <small v-else>支持 MP3 / M4A / WAV / OGG / FLAC / AAC（最大 15MB，自动识别伪后缀 .mp3）</small>
           </div>
         </el-form-item>
         <el-form-item label="曲目名称" required>
