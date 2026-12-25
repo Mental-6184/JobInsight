@@ -12,8 +12,12 @@ export interface UserInfo {
 }
 
 export const useAuthStore = defineStore('auth', () => {
-  const token = ref<string>(localStorage.getItem('ji_token') || '')
-  const savedUser = localStorage.getItem('ji_user')
+  // 清理早期版本遗留在 localStorage 的登录态；改为 sessionStorage 后关闭浏览器/标签页自动退出登录
+  localStorage.removeItem('ji_token')
+  localStorage.removeItem('ji_user')
+
+  const token = ref<string>(sessionStorage.getItem('ji_token') || '')
+  const savedUser = sessionStorage.getItem('ji_user')
   const parsedUser: UserInfo | null = savedUser ? JSON.parse(savedUser) : null
   if (parsedUser && !parsedUser.avatar) {
     parsedUser.avatar = getSavedAvatar(parsedUser.userId)
@@ -47,20 +51,22 @@ export const useAuthStore = defineStore('auth', () => {
       roles: loginVO.roles
     }
     saveLocalAvatar(loginVO.userId, avatarId)
-    localStorage.setItem('ji_token', loginVO.token)
-    localStorage.setItem('ji_user', JSON.stringify(user.value))
+    sessionStorage.setItem('ji_token', loginVO.token)
+    sessionStorage.setItem('ji_user', JSON.stringify(user.value))
   }
 
   function setAvatar(avatarId: string) {
     if (!user.value) return
     user.value = { ...user.value, avatar: avatarId }
     saveLocalAvatar(user.value.userId, avatarId)
-    localStorage.setItem('ji_user', JSON.stringify(user.value))
+    sessionStorage.setItem('ji_user', JSON.stringify(user.value))
   }
 
   function clearAuth() {
     token.value = ''
     user.value = null
+    sessionStorage.removeItem('ji_token')
+    sessionStorage.removeItem('ji_user')
     localStorage.removeItem('ji_token')
     localStorage.removeItem('ji_user')
   }

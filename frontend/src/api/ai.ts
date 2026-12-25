@@ -23,7 +23,7 @@ export async function streamSsePost(
   onTrace?: (trace: AiAgentTrace) => void,
   options?: StreamSseOptions
 ) {
-  const token = localStorage.getItem('ji_token')
+  const token = sessionStorage.getItem('ji_token')
   const resp = await fetch(`/api/v1${url}`, {
     method: 'POST',
     headers: {

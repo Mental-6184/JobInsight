@@ -2,6 +2,8 @@ package com.jobinsight.vo;
 
 import lombok.Data;
 
+import java.util.List;
+
 @Data
 public class CompanyVO {
     private Long id;
@@ -13,4 +15,5 @@ public class CompanyVO {
     private String city;
     private String description;
     private Long activeJobCount;
+    private List<JobVO> previewJobs;
 }

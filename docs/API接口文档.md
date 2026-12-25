@@ -28,7 +28,7 @@
 ## 2. 核心接口清单
 
 ### 2.1 系统与健康检查
-- `GET /api/v1/health` — 服务健康检查（数据库、Redis、AI 开关与高德配置状态）
+- `GET /api/v1/health` — 服务健康检查（数据库、Redis、AI 开关、高德配置状态，以及实例级 `bootId` 供前端在后端重启后自动重置登录态）
 - `GET /api/v1/notices/public` — 获取已发布的系统公告
 
 ### 2.2 认证与个人中心 (`/api/v1/auth`, `/api/v1/user`)
@@ -45,7 +45,7 @@
 - `GET /api/v1/jobs` — 多条件组合分页查询（keyword, city, industry, category, education, salaryMin, salaryMax, batch, skill, status, sortBy, page, size）
 - `GET /api/v1/jobs/{id}` — 岗位详情（含清洗后 JD、技能标签、来源信息、最近核验时间、微缩坐标、相关推荐）
 - `GET /api/v1/jobs/filters` — 获取热门城市、行业、岗位类别、校招批次及热门技能标签字典
-- `GET /api/v1/companies` / `GET /api/v1/companies/{id}` — 企业列表与企业详情（含在招岗位）
+- `GET /api/v1/companies` / `GET /api/v1/companies/{id}` — 企业列表与企业详情（内置 Redis 缓存 + 批量窗口 SQL 一次性返回 `activeJobCount` 与 `previewJobs` 预览岗位，消除 N+1 查询风暴）
 
 ### 2.4 个人求职管理 (`/api/v1/favorites`, `/api/v1/applications`, `/api/v1/subscriptions`, `/api/v1/notifications`)
 - `POST /api/v1/favorites/{jobId}` / `DELETE /api/v1/favorites/{jobId}` / `GET /api/v1/favorites` — 收藏管理

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { Search, User, Setting, MagicStick, SwitchButton, ArrowRight, Bell, ArrowDown } from '@element-plus/icons-vue'
+import { Search, User, Setting, MagicStick, SwitchButton, ArrowRight, Bell, ArrowDown, RefreshRight } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { logoutApi } from '@/api/auth'
 import { getPublicNoticesApi, searchJobsApi } from '@/api/job'
@@ -137,6 +137,85 @@ const quickLinks = [
   { label: 'AI 校招 Agent 工作台', hint: '岗位 RAG · 简历匹配 · 企业对比 · 冲刺规划', path: '/ai' }
 ]
 
+// 未登录首屏顶栏：纯文字城市遥控导航（无胶囊外框）+ 滑动底线 + 重播开场动画入口
+const remoteCities = ['全国', '北京', '上海', '深圳', '杭州', '成都']
+const activeRemoteCity = ref<string>('全国')
+const isGuestLanding = computed(() => !authStore.isAuthenticated && route.path === '/')
+const isAiRoute = computed(() => route.path === '/ai')
+const remoteNavRef = ref<HTMLElement | null>(null)
+const remoteLineStyle = ref<{ transform: string; width: string; opacity: number }>({
+  transform: 'translateX(0px)',
+  width: '0px',
+  opacity: 0
+})
+const isHoveringRemote = ref(false)
+
+function moveRemoteLineToEl(el: HTMLElement | null) {
+  const nav = remoteNavRef.value
+  if (!nav || !el) return
+  const navRect = nav.getBoundingClientRect()
+  const elRect = el.getBoundingClientRect()
+  const padX = 10
+  const left = elRect.left - navRect.left + padX
+  const width = Math.max(16, elRect.width - padX * 2)
+  remoteLineStyle.value = {
+    transform: `translateX(${left}px)`,
+    width: `${width}px`,
+    opacity: 1
+  }
+}
+
+function syncRemoteIndicator() {
+  nextTick(() => {
+    const nav = remoteNavRef.value
+    if (!nav) return
+    const activeEl = nav.querySelector<HTMLElement>('.nav-item.active')
+    if (activeEl) {
+      moveRemoteLineToEl(activeEl)
+    } else {
+      remoteLineStyle.value = { ...remoteLineStyle.value, opacity: 0 }
+    }
+  })
+}
+
+function onRemoteItemEnter(e: MouseEvent) {
+  isHoveringRemote.value = true
+  moveRemoteLineToEl(e.currentTarget as HTMLElement)
+}
+
+function onRemoteLeave() {
+  isHoveringRemote.value = false
+  syncRemoteIndicator()
+}
+
+function selectRemoteCity(city: string) {
+  activeRemoteCity.value = city
+  syncRemoteIndicator()
+  window.dispatchEvent(new CustomEvent('ji-hero-city-select', { detail: { city } }))
+}
+
+function replaySplashIntro() {
+  window.dispatchEvent(new Event('ji-replay-splash'))
+}
+
+function handleHeroCitySync(e: Event) {
+  const custom = e as CustomEvent<{ city?: string }>
+  const city = custom.detail?.city
+  if (!city) return
+  if (city === '全国') {
+    activeRemoteCity.value = '全国'
+    if (!isHoveringRemote.value) syncRemoteIndicator()
+    return
+  }
+  const matched = remoteCities.find((c) => c !== '全国' && city.includes(c))
+  activeRemoteCity.value = matched || ''
+  if (!isHoveringRemote.value) syncRemoteIndicator()
+}
+
+watch(isGuestLanding, (val) => {
+  if (val) syncRemoteIndicator()
+})
+
 async function fetchNotices() {
   try {
     notices.value = await getPublicNoticesApi()
@@ -208,15 +287,20 @@ onMounted(() => {
   handleScroll()
   fetchNotices()
   syncActiveIndicator()
+  syncRemoteIndicator()
   window.addEventListener('scroll', handleScroll, { passive: true })
   window.addEventListener('keydown', handleKeydown)
   window.addEventListener('resize', syncActiveIndicator, { passive: true })
+  window.addEventListener('resize', syncRemoteIndicator, { passive: true })
+  window.addEventListener('ji-hero-city-sync', handleHeroCitySync)
 })
 
 onUnmounted(() => {
   window.removeEventListener('scroll', handleScroll)
   window.removeEventListener('keydown', handleKeydown)
   window.removeEventListener('resize', syncActiveIndicator)
+  window.removeEventListener('resize', syncRemoteIndicator)
+  window.removeEventListener('ji-hero-city-sync', handleHeroCitySync)
 })
 
 async function handleLogout() {
@@ -266,6 +350,57 @@ async function handleLogout() {
             {{ item.label }}
           </router-link>
           <span class="nav-sliding-line" :style="indicatorStyle" aria-hidden="true" />
+        </nav>
+
+        <!-- 未登录首屏：右靠齐纯文字城市遥控条 + 滑动底线 + 重播开场（无胶囊外框） -->
+        <nav
+          v-else-if="isGuestLanding"
+          ref="remoteNavRef"
+          class="nav-links guest-nav-right"
+          aria-label="首页地图城市快速切换"
+          @mouseleave="onRemoteLeave"
+        >
+          <button
+            v-for="city in remoteCities"
+            :key="city"
+            type="button"
+            class="nav-item nav-item-btn"
+            :class="{ active: activeRemoteCity === city }"
+            @mouseenter="onRemoteItemEnter"
+            @click="selectRemoteCity(city)"
+          >
+            {{ city }}
+          </button>
+          <span class="nav-sliding-line" :style="remoteLineStyle" aria-hidden="true" />
+          <span class="guest-nav-sep" aria-hidden="true" />
+          <button
+            type="button"
+            class="guest-replay-link"
+            title="重播全屏极光开场动画"
+            @click="replaySplashIntro"
+          >
+            <el-icon class="grd-replay-ico"><RefreshRight /></el-icon>
+            <span>重播开场</span>
+          </button>
+        </nav>
+
+        <!-- 未登录非首页（登录/注册页）：右靠齐纯文字返回与重播 -->
+        <nav
+          v-else-if="!authStore.isAuthenticated"
+          class="nav-links guest-nav-right"
+          aria-label="快捷入口"
+        >
+          <router-link to="/" class="nav-item">返回首页</router-link>
+          <span class="guest-nav-sep" aria-hidden="true" />
+          <button
+            type="button"
+            class="guest-replay-link"
+            title="重播全屏极光开场动画"
+            @click="replaySplashIntro"
+          >
+            <el-icon class="grd-replay-ico"><RefreshRight /></el-icon>
+            <span>重播开场</span>
+          </button>
         </nav>
 
         <!-- 右区：平衡的工具栏（搜索 + 公告铃铛 + 控制台 + 无边框账号菜单） -->
@@ -421,8 +556,8 @@ async function handleLogout() {
       </router-view>
     </main>
 
-    <!-- 极简轻量单行页脚（参考 Linear / Vercel / Stripe，告别厚重大黑框） -->
-    <footer class="portal-footer">
+    <!-- 极简轻量单行页脚（AI 全屏对话工作台隐藏页脚，避免双重滚动与底部露边） -->
+    <footer v-if="!isAiRoute" class="portal-footer">
       <div class="footer-bar">
         <div class="fb-left">
           <router-link :to="authStore.isAuthenticated ? '/explore' : '/'" class="fb-brand">
@@ -562,6 +697,54 @@ async function handleLogout() {
 }
 .nav-item.muted-nav {
   color: var(--ji-text-tertiary);
+}
+
+/* 未登录顶栏：纯文字右靠齐导航（复用滑动底线，无外框胶囊） */
+.guest-nav-right {
+  justify-content: flex-end;
+  align-items: stretch;
+  gap: 2px;
+  padding-right: 6px;
+}
+.nav-item-btn {
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  cursor: pointer;
+}
+.guest-nav-sep {
+  align-self: center;
+  width: 1px;
+  height: 14px;
+  margin: 0 8px 0 6px;
+  background: rgba(20, 20, 19, 0.14);
+  flex-shrink: 0;
+}
+.guest-replay-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ji-text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: color 0.18s ease;
+}
+.guest-replay-link:hover {
+  color: #c96442;
+}
+.grd-replay-ico {
+  font-size: 13.5px;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.guest-replay-link:hover .grd-replay-ico {
+  transform: rotate(180deg);
 }
 
 .header-actions {

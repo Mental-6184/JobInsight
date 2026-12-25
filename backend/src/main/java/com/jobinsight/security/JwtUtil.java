@@ -17,6 +17,8 @@ public class JwtUtil {
 
     private final SecretKey secretKey;
     private final long expirationMs;
+    /** 每次后端启动生成唯一实例 ID：重启后所有历史签发的 JWT 自动失效 */
+    private final String bootId = UUID.randomUUID().toString().replace("-", "");
 
     public JwtUtil(
             @Value("${jobinsight.jwt.secret}") String secret,
@@ -31,6 +33,15 @@ public class JwtUtil {
         this.expirationMs = expirationMs;
     }
 
+    public String getBootId() {
+        return bootId;
+    }
+
+    public boolean isCurrentBoot(Claims claims) {
+        String tokenBootId = claims.get("bid", String.class);
+        return bootId.equals(tokenBootId);
+    }
+
     public String generateToken(Long userId, String username, List<String> roles) {
         Date now = new Date();
         Date expiry = new Date(now.getTime() + expirationMs);
@@ -39,6 +50,7 @@ public class JwtUtil {
                 .subject(username)
                 .claim("uid", userId)
                 .claim("roles", roles)
+                .claim("bid", bootId)
                 .issuedAt(now)
                 .expiration(expiry)
                 .signWith(secretKey)

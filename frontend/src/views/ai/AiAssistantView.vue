@@ -3,7 +3,8 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Plus, Setting, Check, Top, Document, Delete, CopyDocument,
-  RefreshRight, ArrowDown, ArrowRight, VideoPause, Cpu
+  RefreshRight, ArrowDown, ArrowRight, VideoPause, Cpu,
+  ChatDotRound, DataAnalysis
 } from '@element-plus/icons-vue'
 import { getAiWorkspaceApi, streamSsePost } from '@/api/ai'
 import { useAuthStore } from '@/stores/auth'
@@ -70,34 +71,34 @@ const agentShortDesc: Record<string, string> = {
   CAREER_PLANNER: '截止日历 + 看板联动规划'
 }
 
-const agentPrompts: Record<string, Array<{ title: string; prompt: string }>> = {
+const agentPrompts: Record<string, Array<{ title: string; desc: string; prompt: string }>> = {
   JOB_RAG: [
-    { title: '北京 Java / 大模型', prompt: '北京有哪些 Java 后端或大模型开发校招岗位？请列出城市、薪资和截止时间。' },
-    { title: '15K+ 高薪算法岗', prompt: '15K 以上的算法或 AI 工程师岗位有哪些？帮我整理成表格。' },
-    { title: '杭州 / 上海研发岗', prompt: '杭州或上海有哪些在招研发或产品岗位？有内推码的话请标注。' }
+    { title: '北京 Java / 大模型', desc: '梳理城市、薪资与截止日期', prompt: '北京有哪些 Java 后端或大模型开发校招岗位？请列出城市、薪资和截止时间。' },
+    { title: '15K+ 高薪算法岗', desc: '生成横向对比表格与要求', prompt: '15K 以上的算法或 AI 工程师岗位有哪些？帮我整理成表格。' },
+    { title: '杭州 / 上海研发岗', desc: '精选在招方向并标注内推码', prompt: '杭州或上海有哪些在招研发或产品岗位？有内推码的话请标注。' }
   ],
   RESUME_MATCH: [
-    { title: '按我的画像打分排序', prompt: '请结合我的个人技能画像和意向城市，给我最契合的在招岗位打分并分析缺口。' },
-    { title: 'Java 后端差距诊断', prompt: '我熟悉 Java 和 MySQL，投递秋招后端研发需要重点补充哪些能力与项目亮点？' },
-    { title: '27届实习匹配推荐', prompt: '帮我筛选适合我当前学历背景的实习岗位并给出投递优先级。' }
+    { title: '按我的画像打分排序', desc: '四维契合度诊断与缺口清单', prompt: '请结合我的个人技能画像和意向城市，给我最契合的在招岗位打分并分析缺口。' },
+    { title: 'Java 后端差距诊断', desc: '拆解核心技能与项目亮点', prompt: '我熟悉 Java 和 MySQL，投递秋招后端研发需要重点补充哪些能力与项目亮点？' },
+    { title: '27届实习匹配推荐', desc: '筛选学历匹配度最高的实习', prompt: '帮我筛选适合我当前学历背景的实习岗位并给出投递优先级。' }
   ],
   COMPANY_COMPARE: [
-    { title: '央国企 vs 互联网 vs 银行', prompt: '请用真实统计数据表格对比央国企、银行与民营企业的岗位数量和平均薪资。' },
-    { title: '北上杭深蓉横向对比', prompt: '对比一下北京、上海、杭州、深圳、成都的技术岗位数量与平均薪资水位。' },
-    { title: '事业单位与研究所', prompt: '平台中有哪些研究所或事业单位在招？薪资和学历门槛如何？' }
+    { title: '央国企 vs 互联网 vs 银行', desc: '真实统计对比岗位量与均薪', prompt: '请用真实统计数据表格对比央国企、银行与民营企业的岗位数量和平均薪资。' },
+    { title: '北上杭深蓉横向对比', desc: '一线与新一线技术岗水位', prompt: '对比一下北京、上海、杭州、深圳、成都的技术岗位数量与平均薪资水位。' },
+    { title: '事业单位与研究所', desc: '盘点编制类单位与门槛', prompt: '平台中有哪些研究所或事业单位在招？薪资和学历门槛如何？' }
   ],
   CAREER_PLANNER: [
-    { title: '本周投递冲刺计划', prompt: '结合我的投递看板和近期即将截止的岗位，给我一份可执行的本周校招投递计划。' },
-    { title: '即将截止岗位预警', prompt: '列出近期最先截止的校招岗位，按紧迫程度给我排序和准备建议。' },
-    { title: '最新校招公告梳理', prompt: '帮我梳理当前平台最新公告提醒和值得优先跟进的秋招节点。' }
+    { title: '本周投递冲刺计划', desc: '联动看板与 DDL 生成节奏', prompt: '结合我的投递看板和近期即将截止的岗位，给我一份可执行的本周校招投递计划。' },
+    { title: '即将截止岗位预警', desc: '按紧迫程度排序与准备建议', prompt: '列出近期最先截止的校招岗位，按紧迫程度给我排序和准备建议。' },
+    { title: '最新校招公告梳理', desc: '提炼值得优先跟进的节点', prompt: '帮我梳理当前平台最新公告提醒和值得优先跟进的秋招节点。' }
   ]
 }
 
 const freeChatPrompts = [
-  { title: '模拟后端面试八股', prompt: '请模拟一名大厂后端面试官，先问我 3 道高频的 Java 并发与 MySQL 索引面试题，并等我作答。' },
-  { title: '1 分钟自我介绍润色', prompt: '帮我写一份适合秋招技术岗的 1 分钟自我介绍模板，突出项目成果与解决问题的思路。' },
-  { title: '谈薪与 Offer 沟通', prompt: '校招拿到多个 Offer 后，如何礼貌且专业地向 HR 询问薪资结构、年终奖和年假细节？' },
-  { title: '手写算法题讲解', prompt: '请用 Python 实现快速排序并解释平均/最坏时间复杂度，以及工程上如何避免退化。' }
+  { title: '模拟后端面试八股', desc: '逐题提问 Java 并发与 MySQL', prompt: '请模拟一名大厂后端面试官，先问我 3 道高频的 Java 并发与 MySQL 索引面试题，并等我作答。' },
+  { title: '1 分钟自我介绍润色', desc: '突出项目成果与工程思路', prompt: '帮我写一份适合秋招技术岗的 1 分钟自我介绍模板，突出项目成果与解决问题的思路。' },
+  { title: '谈薪与 Offer 沟通', desc: '专业询问年包、年终与福利', prompt: '校招拿到多个 Offer 后，如何礼貌且专业地向 HR 询问薪资结构、年终奖和年假细节？' },
+  { title: '手写算法题讲解', desc: '代码实现、复杂度与退化优化', prompt: '请用 Python 实现快速排序并解释平均/最坏时间复杂度，以及工程上如何避免退化。' }
 ]
 
 const currentAgent = computed(() => {
@@ -110,6 +111,12 @@ const currentPrompts = computed(() => {
 })
 
 const currentModel = computed(() => workspace.value?.models.find((m) => m.id === selectedModelId.value))
+
+function formatModelLabel(m: AiWorkspaceInfo['models'][number]): string {
+  const shortName = m.name.replace(/\s*\([^)]*思考[^)]*\)\s*/g, '').replace(/\s*（[^）]*思考[^）]*）\s*/g, '').trim()
+  if (!m.externalReady) return `${shortName} · 本地`
+  return m.thinkingEnabled ? `${shortName} · 思考` : `${shortName} · 云端`
+}
 
 const dbLabels: Record<string, string> = {
   job: '岗位库',
@@ -474,28 +481,6 @@ onMounted(async () => {
         </router-link>
       </div>
 
-      <div class="csb-group">
-        <div class="csb-label">对话模式</div>
-        <div class="mode-switch-sidebar">
-          <button
-            type="button"
-            class="ms-btn"
-            :class="{ active: chatMode === 'agent' }"
-            @click="switchMode('agent')"
-          >
-            数据库智能体
-          </button>
-          <button
-            type="button"
-            class="ms-btn"
-            :class="{ active: chatMode === 'chat' }"
-            @click="switchMode('chat')"
-          >
-            自由对话
-          </button>
-        </div>
-      </div>
-
       <div v-if="chatMode === 'agent'" class="csb-group">
         <div class="csb-label">专职智能体</div>
         <el-skeleton v-if="loadingWorkspace" :rows="4" animated />
@@ -536,8 +521,8 @@ onMounted(async () => {
             :class="{ active: activeThreadId === t.id }"
             @click="openThread(t)"
           >
-            <span class="ti-mode" :class="t.mode === 'chat' ? 'is-chat' : 'is-agent'">
-              {{ t.mode === 'chat' ? '聊' : '库' }}
+            <span class="ti-icon" :class="t.mode === 'chat' ? 'is-chat' : 'is-agent'">
+              <el-icon><ChatDotRound v-if="t.mode === 'chat'" /><DataAnalysis v-else /></el-icon>
             </span>
             <span class="ti-title" :title="t.title">{{ t.title }}</span>
             <button
@@ -602,18 +587,19 @@ onMounted(async () => {
             <el-option
               v-for="m in workspace?.models || []"
               :key="m.id"
-              :label="`${m.name}${m.externalReady ? (m.thinkingEnabled ? ' · 思考' : ' · 云端') : ' · 本地'}`"
+              :label="formatModelLabel(m)"
               :value="m.id"
             />
           </el-select>
         </div>
       </header>
 
-      <!-- 空状态 -->
+      <!-- 空状态（无方形 Logo 图标，纯粹编辑式问候） -->
       <section v-if="messages.length === 0" class="cs-welcome">
         <div class="welcome-inner">
-          <div class="w-mark">
-            <BrandLogo :size="38" :show-badge="false" />
+          <div class="w-eyebrow">
+            <i class="w-eyebrow-dot" :class="{ chat: chatMode === 'chat' }" />
+            <span>{{ chatMode === 'chat' ? '自由对话 · 多轮上下文记忆' : `${currentAgent?.agentName || '职析智能体'} · 真实库驱动` }}</span>
           </div>
           <h1 class="w-title">
             {{ greetingText }}，<span>{{ userDisplayName }}</span>
@@ -621,8 +607,8 @@ onMounted(async () => {
           <p class="w-sub">
             {{
               chatMode === 'chat'
-                ? '直连当前所选大模型（已开启多轮记忆与深度思考），无数据库检索限制，像正常 AI 聊天一样自由解答。'
-                : (currentAgent?.description || '支持多轮上下文追问、深度思考展示与真实数据库 SQL/RAG 工具调用。')
+                ? '直连当前所选大模型（已开启多轮记忆与深度思考），无数据库检索限制，像日常 AI 聊天一样自由解答。'
+                : (currentAgent?.description || '基于真实核验岗位与企业库，支持多轮上下文追问、深度思考展示与防幻觉引用。')
             }}
           </p>
 
@@ -657,16 +643,19 @@ onMounted(async () => {
             </div>
           </div>
 
-          <div class="prompt-pills">
+          <div class="prompt-grid" :class="{ four: currentPrompts.length >= 4 }">
             <button
               v-for="p in currentPrompts"
               :key="p.title"
               type="button"
-              class="prompt-pill"
+              class="prompt-card"
               @click="sendQuestion(p.prompt)"
             >
-              <span>{{ p.title }}</span>
-              <i>↗</i>
+              <div class="pc-top">
+                <strong>{{ p.title }}</strong>
+                <span class="pc-arrow">↗</span>
+              </div>
+              <small>{{ p.desc }}</small>
             </button>
           </div>
         </div>
@@ -802,23 +791,24 @@ onMounted(async () => {
 <style scoped>
 .claude-ai-shell {
   display: grid;
-  grid-template-columns: 264px minmax(0, 1fr);
-  height: calc(100vh - 58px);
+  grid-template-columns: 252px minmax(0, 1fr);
+  height: calc(100vh - 59px);
   min-height: 560px;
   background: #faf9f5;
   overflow: hidden;
 }
 
 .cai-sidebar {
-  background: #f2f0ea;
+  background: #f3f1eb;
   border-right: 1px solid rgba(20, 20, 19, 0.08);
-  padding: 16px 12px;
+  padding: 16px 12px 14px;
   display: flex;
   flex-direction: column;
   gap: 16px;
-  overflow-y: auto;
+  min-height: 0;
+  overflow: hidden;
 }
-.csb-top { display: flex; flex-direction: column; gap: 7px; }
+.csb-top { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
 .new-thread-btn {
   width: 100%; height: 38px; padding: 0 13px; border-radius: 10px;
   border: 1px solid rgba(20, 20, 19, 0.12); background: #ffffff; color: #141413;
@@ -827,8 +817,9 @@ onMounted(async () => {
 }
 .new-thread-btn:hover { border-color: rgba(20, 20, 19, 0.28); background: #faf9f5; }
 .resume-jump-link {
-  width: 100%; height: 34px; padding: 0 12px; border-radius: 9px; color: #5e5d59;
+  width: 100%; height: 34px; padding: 0 11px; border-radius: 9px; color: #5e5d59;
   font-size: 12.5px; font-weight: 500; display: inline-flex; align-items: center; gap: 8px;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 .resume-jump-link:hover { background: rgba(20, 20, 19, 0.055); color: #141413; }
 .resume-jump-link em {
@@ -836,47 +827,25 @@ onMounted(async () => {
   padding: 1px 6px; border-radius: 999px; background: #fdf2ec; color: #c96442;
 }
 
-.csb-group { display: flex; flex-direction: column; gap: 6px; }
+.csb-group { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
 .csb-label { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; color: #87867f; padding: 0 8px; }
 .csb-agents { display: flex; flex-direction: column; gap: 2px; }
 .csb-agent-row {
-  width: 100%; padding: 9px 10px; border: 0; border-radius: 9px; background: transparent;
+  position: relative; width: 100%; padding: 9px 10px 9px 12px; border: 0; border-radius: 9px; background: transparent;
   display: flex; align-items: flex-start; gap: 9px; text-align: left; cursor: pointer;
+  transition: background-color 0.14s ease;
 }
-.csb-agent-row:hover { background: rgba(20, 20, 19, 0.05); }
-.csb-agent-row.active { background: #ffffff; box-shadow: 0 1px 3px rgba(20, 20, 19, 0.06); }
-.car-dot { width: 6px; height: 6px; border-radius: 50%; background: #c8c6be; margin-top: 6px; flex-shrink: 0; }
-.csb-agent-row.active .car-dot { background: #c96442; }
+.csb-agent-row:hover { background: rgba(20, 20, 19, 0.045); }
+.csb-agent-row.active { background: #ffffff; box-shadow: 0 1px 2px rgba(20, 20, 19, 0.05); }
+.csb-agent-row.active::before {
+  content: ''; position: absolute; left: 0; top: 9px; bottom: 9px; width: 2.5px; border-radius: 0 2px 2px 0; background: #c96442;
+}
+.car-dot { display: none; }
 .car-copy { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .car-copy strong { font-size: 13px; font-weight: 600; color: #141413; }
 .car-copy small { font-size: 11px; color: #7c7b74; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.threads-group { max-height: 220px; overflow-y: auto; }
-.mode-switch-sidebar {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  padding: 3px;
-  border-radius: 10px;
-  background: rgba(20, 20, 19, 0.06);
-}
-.ms-btn {
-  height: 30px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: #5e5d59;
-  font-size: 11.5px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease;
-}
-.ms-btn.active {
-  background: #ffffff;
-  color: #141413;
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgba(20, 20, 19, 0.08);
-}
+.threads-group { flex: 1; min-height: 0; overflow-y: auto; padding-right: 2px; }
 .free-chat-note {
   padding: 12px;
   border-radius: 10px;
@@ -895,51 +864,54 @@ onMounted(async () => {
   line-height: 1.55;
   color: #6c6a63;
 }
-.ti-mode {
+.ti-icon {
   flex-shrink: 0;
-  width: 17px;
-  height: 17px;
-  border-radius: 4px;
-  font-size: 10px;
-  font-weight: 600;
+  font-size: 13.5px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  color: #87867f;
 }
-.ti-mode.is-agent { background: #fdf3ed; color: #c96442; }
-.ti-mode.is-chat { background: #ecfdf5; color: #0f766e; }
+.ti-icon.is-agent { color: #c96442; }
+.ti-icon.is-chat { color: #0f766e; }
 .topbar-mode-pills {
   display: inline-flex;
   padding: 3px;
-  border-radius: 999px;
-  background: #f2f0ea;
-  border: 1px solid rgba(20, 20, 19, 0.08);
+  border-radius: 9px;
+  background: #efede6;
+  border: 1px solid rgba(20, 20, 19, 0.07);
   gap: 2px;
   flex-shrink: 0;
 }
 .topbar-mode-pills button {
   border: 0;
   background: transparent;
-  padding: 4px 11px;
-  border-radius: 999px;
-  font-size: 11.5px;
+  padding: 4px 12px;
+  border-radius: 6px;
+  font-size: 12px;
   font-weight: 500;
   color: #5e5d59;
   cursor: pointer;
   white-space: nowrap;
+  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+.topbar-mode-pills button:hover {
+  color: #141413;
 }
 .topbar-mode-pills button.active {
   background: #141413;
   color: #faf9f5;
   font-weight: 600;
+  box-shadow: 0 1px 3px rgba(20, 20, 19, 0.14);
 }
 .csb-threads { display: flex; flex-direction: column; gap: 2px; }
 .thread-item {
-  display: flex; align-items: center; justify-content: space-between; gap: 6px;
-  padding: 6px 8px; border-radius: 8px; cursor: pointer; font-size: 12px; color: #5e5d59;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 7px 8px; border-radius: 8px; cursor: pointer; font-size: 12.5px; color: #5e5d59;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 .thread-item:hover { background: rgba(20, 20, 19, 0.05); color: #141413; }
-.thread-item.active { background: #ffffff; color: #141413; font-weight: 500; }
+.thread-item.active { background: #ffffff; color: #141413; font-weight: 500; box-shadow: 0 1px 2px rgba(20, 20, 19, 0.04); }
 .ti-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
 .ti-del {
   border: 0; background: transparent; color: #9c9a92; cursor: pointer;
@@ -948,12 +920,13 @@ onMounted(async () => {
 .thread-item:hover .ti-del { opacity: 1; }
 .ti-del:hover { color: #b91c1c; }
 
-.csb-bottom { margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
+.csb-bottom { margin-top: auto; display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; padding-top: 8px; border-top: 1px solid rgba(20, 20, 19, 0.06); }
 .ctx-mini {
-  padding: 10px 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.65);
+  padding: 10px 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.72);
   border: 1px solid rgba(20, 20, 19, 0.06); cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
-.ctx-mini:hover { background: #ffffff; }
+.ctx-mini:hover { background: #ffffff; border-color: rgba(20, 20, 19, 0.14); }
 .cm-top { display: flex; justify-content: space-between; font-size: 11.5px; font-weight: 600; color: #141413; margin-bottom: 3px; }
 .cm-top em { font-style: normal; color: #c96442; font-weight: 500; }
 .ctx-mini small { display: block; font-size: 11px; color: #7c7b74; line-height: 1.45; }
@@ -964,60 +937,126 @@ onMounted(async () => {
 .adm-link:hover { background: rgba(20, 20, 19, 0.055); color: #141413; }
 
 .cai-stage { display: flex; flex-direction: column; min-width: 0; height: 100%; overflow: hidden; background: #faf9f5; }
-.cs-topbar { height: 52px; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; }
-.cst-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.cs-topbar {
+  height: 54px; padding: 0 28px; display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  flex-shrink: 0; border-bottom: 1px solid rgba(20, 20, 19, 0.06);
+}
+.cst-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .cst-name { font-size: 13.5px; font-weight: 600; color: #141413; white-space: nowrap; }
 .cst-scope { font-size: 11.5px; color: #87867f; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cst-right { display: flex; align-items: center; gap: 10px; }
+.cst-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .quota-pill {
-  font-size: 11px; font-weight: 600; padding: 3px 10px; border-radius: 999px;
+  font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 999px;
   background: #f2f0ea; color: #5e5d59; white-space: nowrap; font-variant-numeric: tabular-nums;
 }
-.model-select { width: 228px; }
+.model-select { width: 268px; }
 :deep(.model-select .el-select__wrapper) {
   border-radius: 999px !important; background: #ffffff !important;
   box-shadow: 0 0 0 1px rgba(20, 20, 19, 0.1) inset !important;
 }
 
-.cs-welcome { flex: 1; display: flex; align-items: center; justify-content: center; padding: 20px 24px 60px; overflow-y: auto; }
-.welcome-inner { width: 100%; max-width: 740px; display: flex; flex-direction: column; align-items: center; text-align: center; }
-.w-mark { margin-bottom: 14px; }
-.w-title { margin: 0 0 10px; font-size: clamp(28px, 3vw, 36px); font-weight: 600; letter-spacing: -0.025em; color: #141413; }
-.w-title span { color: #c96442; }
-.w-sub { margin: 0 0 28px; font-size: 14.5px; line-height: 1.65; color: #5e5d59; max-width: 560px; }
+.cs-welcome { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px 28px 68px; overflow-y: auto; }
+.welcome-inner { width: 100%; max-width: 780px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.w-eyebrow {
+  display: inline-flex; align-items: center; gap: 7px; margin-bottom: 16px;
+  padding: 4px 12px; border-radius: 999px; background: rgba(20, 20, 19, 0.04);
+  font-size: 11.5px; font-weight: 500; letter-spacing: 0.03em; color: #5e5d59;
+}
+.w-eyebrow-dot { width: 6px; height: 6px; border-radius: 50%; background: #c96442; }
+.w-eyebrow-dot.chat { background: #0f766e; }
+.w-title {
+  margin: 0 0 12px; font-size: clamp(32px, 3.4vw, 42px); font-weight: 500;
+  letter-spacing: -0.03em; line-height: 1.15; color: #141413;
+}
+.w-title span { color: #c96442; font-weight: 600; }
+.w-sub { margin: 0 0 32px; font-size: 14.5px; line-height: 1.65; color: #6c6a63; max-width: 540px; }
 
 .composer-shell {
-  width: 100%; background: #ffffff; border: 1px solid rgba(20, 20, 19, 0.12); border-radius: 22px;
-  padding: 14px 16px 10px 18px; box-shadow: 0 8px 30px -12px rgba(20, 20, 19, 0.12), 0 1px 3px rgba(20, 20, 19, 0.04);
+  width: 100%; background: #ffffff; border: 1px solid rgba(20, 20, 19, 0.11); border-radius: 22px;
+  padding: 16px 16px 11px 20px; box-shadow: 0 12px 36px -18px rgba(20, 20, 19, 0.14), 0 1px 3px rgba(20, 20, 19, 0.04);
   text-align: left; transition: border-color 0.18s ease, box-shadow 0.18s ease;
 }
-.composer-shell:focus-within { border-color: rgba(201, 100, 66, 0.55); box-shadow: 0 12px 36px -14px rgba(201, 100, 66, 0.18), 0 0 0 3px rgba(201, 100, 66, 0.08); }
-.composer-textarea { width: 100%; border: 0; outline: none; resize: none; background: transparent; font-family: inherit; font-size: 14.5px; line-height: 1.6; color: #141413; }
+.composer-shell:focus-within {
+  border-color: rgba(201, 100, 66, 0.5);
+  box-shadow: 0 16px 40px -18px rgba(201, 100, 66, 0.2), 0 0 0 3px rgba(201, 100, 66, 0.07);
+}
+.composer-textarea { width: 100%; border: 0; outline: none; resize: none; background: transparent; font-family: inherit; font-size: 14.5px; line-height: 1.65; color: #141413; }
 .composer-textarea::placeholder { color: #9c9a92; }
 .composer-textarea.compact { font-size: 14px; }
-.composer-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 8px; }
+.composer-bar {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(20, 20, 19, 0.055);
+}
 .cb-meta { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: #87867f; }
 .cb-dot { width: 6px; height: 6px; border-radius: 50%; background: #10b981; }
 .cb-send {
   width: 34px; height: 34px; border-radius: 50%; border: 0; background: #141413; color: #faf9f5;
   display: inline-flex; align-items: center; justify-content: center; font-size: 16px; cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.15s ease;
 }
-.cb-send:hover:not(:disabled) { background: #c96442; transform: scale(1.06); }
-.cb-send:disabled { background: #e5e3dc; color: #a8a7a1; cursor: not-allowed; }
+.cb-send:hover:not(:disabled) { background: #c96442; transform: translateY(-1px); }
+.cb-send:disabled { background: #e8e6df; color: #a8a7a1; cursor: not-allowed; }
 .cb-stop {
   height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid rgba(185, 28, 28, 0.3);
   background: #fef2f2; color: #b91c1c; font-size: 12px; font-weight: 600;
   display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
 }
 
-.prompt-pills { margin-top: 18px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-.prompt-pill {
-  display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 999px;
-  border: 1px solid rgba(20, 20, 19, 0.1); background: rgba(255, 255, 255, 0.72);
-  color: #3f3e3b; font-size: 12.5px; font-weight: 500; cursor: pointer;
+.prompt-grid {
+  width: 100%;
+  margin-top: 20px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
 }
-.prompt-pill:hover { border-color: #c96442; color: #c96442; background: #ffffff; }
-.prompt-pill i { font-style: normal; font-size: 11px; opacity: 0.7; }
+.prompt-grid.four {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.prompt-card {
+  padding: 13px 15px;
+  border-radius: 14px;
+  border: 1px solid rgba(20, 20, 19, 0.085);
+  background: rgba(255, 255, 255, 0.72);
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.16s ease;
+}
+.prompt-card:hover {
+  background: #ffffff;
+  border-color: rgba(201, 100, 66, 0.45);
+  transform: translateY(-1px);
+}
+.pc-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pc-top strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: #141413;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pc-arrow {
+  font-size: 12px;
+  color: #9c9a92;
+  transition: color 0.15s ease, transform 0.15s ease;
+}
+.prompt-card:hover .pc-arrow {
+  color: #c96442;
+  transform: translate(1px, -1px);
+}
+.prompt-card small {
+  font-size: 11.5px;
+  color: #7c7b74;
+  line-height: 1.4;
+}
 
 .cs-thread { flex: 1; overflow-y: auto; padding: 12px 24px 20px; }
 .thread-inner { max-width: 780px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
@@ -1105,5 +1144,6 @@ onMounted(async () => {
   .claude-ai-shell { grid-template-columns: 1fr; height: auto; min-height: calc(100vh - 58px); overflow: visible; }
   .cai-sidebar { border-right: 0; border-bottom: 1px solid rgba(20,20,19,0.08); }
   .model-select { width: 170px; }
+  .prompt-grid, .prompt-grid.four { grid-template-columns: 1fr; }
 }
 </style>

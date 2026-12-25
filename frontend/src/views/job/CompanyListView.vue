@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import axios from 'axios'
 import { useRouter } from 'vue-router'
 import { MagicStick, Search } from '@element-plus/icons-vue'
 import { getCompanyCategoriesApi, listCompaniesApi, searchJobsApi } from '@/api/job'
 import { getAiqichaUrl, getMonogramStyle, getQichachaUrl, getTianyanchaUrl } from '@/utils/company'
-import type { CompanyVO, JobVO } from '@/types/api'
+import type { CompanyVO, JobVO, PageResult } from '@/types/api'
 import SectionSubTabs from '@/components/SectionSubTabs.vue'
 import CompanyCard from '@/components/CompanyCard.vue'
 import CompanyAiModal, { type CompanyLookupTarget } from '@/components/CompanyAiModal.vue'
@@ -14,17 +15,24 @@ const companyTabs = [
   { label: '面经情报', to: '/interviews', badge: 'NEW' }
 ]
 
+const CLIENT_CACHE_TTL_MS = 60_000
+const CLIENT_CACHE_MAX_SIZE = 40
+
 const router = useRouter()
 const keyword = ref('')
 const activeIndustry = ref('')
 const activeCompanyType = ref('')
 const loading = ref(false)
 const companies = ref<CompanyVO[]>([])
-const companyJobsMap = ref<Record<number, JobVO[]>>({})
-const companyJobsLoading = ref(false)
 const total = ref(0)
 const page = ref(1)
 const categories = ref<Array<{ industry: string; count: number }>>([])
+
+const totalDirectoryCount = computed(() => {
+  const sum = categories.value.reduce((acc, item) => acc + (Number(item.count) || 0), 0)
+  return sum > 0 ? sum : total.value
+})
+const hasActiveFilter = computed(() => Boolean(keyword.value.trim() || activeIndustry.value || activeCompanyType.value))
 
 const drawerOpen = ref(false)
 const activeCompany = ref<CompanyVO | null>(null)
@@ -35,6 +43,13 @@ const aiModalOpen = ref(false)
 const aiModalCompany = ref<CompanyLookupTarget | null>(null)
 
 const companyTypeOptions = ['全部性质', '央国企', '民营企业', '事业单位', '银行', '外企/合资']
+
+// 客户端短期内存缓存 + AbortController 取消 + 请求序号防竞态，杜绝连点风暴与旧结果覆盖新结果
+const listCache = new Map<string, { data: PageResult<CompanyVO>; expireAt: number }>()
+let listAbortCtrl: AbortController | null = null
+let drawerAbortCtrl: AbortController | null = null
+let loadDebounceTimer = 0
+let listSeq = 0
 
 function openCompanyAi(c: CompanyVO) {
   aiModalCompany.value = {
@@ -48,67 +63,120 @@ function openCompanyAi(c: CompanyVO) {
   aiModalOpen.value = true
 }
 
-async function enrichCompanyJobs(list: CompanyVO[]) {
-  if (!list.length) return
-  companyJobsLoading.value = true
-  try {
-    const results = await Promise.allSettled(
-      list.map((c) =>
-        searchJobsApi({ keyword: c.name, status: 'ACTIVE', page: 1, size: 6, sortBy: 'verified_desc' }).then((res) => ({
-          id: c.id,
-          records: res.records.filter((j) => j.companyId === c.id || j.companyName === c.name)
-        }))
-      )
-    )
-    const next: Record<number, JobVO[]> = { ...companyJobsMap.value }
-    for (const r of results) {
-      if (r.status === 'fulfilled') next[r.value.id] = r.value.records
-    }
-    companyJobsMap.value = next
-  } finally {
-    companyJobsLoading.value = false
+function getCachedList(key: string): PageResult<CompanyVO> | null {
+  const entry = listCache.get(key)
+  if (!entry) return null
+  if (entry.expireAt < Date.now()) {
+    listCache.delete(key)
+    return null
   }
+  // 刷新 LRU 顺序
+  listCache.delete(key)
+  listCache.set(key, entry)
+  return entry.data
 }
 
-async function load() {
-  loading.value = true
-  try {
-    const res = await listCompaniesApi({
-      keyword: keyword.value || undefined,
-      industry: activeIndustry.value || undefined,
-      companyType: activeCompanyType.value || undefined,
-      page: page.value,
-      size: 12
-    })
-    companies.value = res.records
-    total.value = res.total
-    enrichCompanyJobs(res.records)
-  } finally {
+function setCachedList(key: string, data: PageResult<CompanyVO>) {
+  if (listCache.size >= CLIENT_CACHE_MAX_SIZE) {
+    const oldestKey = listCache.keys().next().value
+    if (oldestKey !== undefined) listCache.delete(oldestKey)
+  }
+  listCache.set(key, { data, expireAt: Date.now() + CLIENT_CACHE_TTL_MS })
+}
+
+async function load(immediate = false) {
+  window.clearTimeout(loadDebounceTimer)
+
+  const params = {
+    keyword: keyword.value.trim() || undefined,
+    industry: activeIndustry.value || undefined,
+    companyType: activeCompanyType.value || undefined,
+    page: page.value,
+    size: 12
+  }
+  const cacheKey = JSON.stringify(params)
+
+  // 命中本地缓存时瞬间切换（0ms、0 网络请求）
+  const cached = getCachedList(cacheKey)
+  if (cached) {
+    if (listAbortCtrl) {
+      listAbortCtrl.abort()
+      listAbortCtrl = null
+    }
+    listSeq++
+    companies.value = cached.records
+    total.value = cached.total
     loading.value = false
+    return
+  }
+
+  const runFetch = async () => {
+    if (listAbortCtrl) {
+      listAbortCtrl.abort()
+    }
+    const ctrl = new AbortController()
+    listAbortCtrl = ctrl
+    const seq = ++listSeq
+    loading.value = true
+    try {
+      const res = await listCompaniesApi(params, ctrl.signal)
+      if (seq !== listSeq) return
+      companies.value = res.records
+      total.value = res.total
+      setCachedList(cacheKey, res)
+    } catch (err) {
+      if (axios.isCancel(err)) return
+    } finally {
+      if (seq === listSeq) {
+        loading.value = false
+      }
+    }
+  }
+
+  if (immediate) {
+    await runFetch()
+  } else {
+    // 60ms 微防抖：连续狂点分类时仅发最后一次真实请求
+    loadDebounceTimer = window.setTimeout(runFetch, 60)
   }
 }
 
 function selectIndustry(val: string) {
-  activeIndustry.value = activeIndustry.value === val ? '' : val
+  const next = val ? (activeIndustry.value === val ? '' : val) : ''
+  if (activeIndustry.value === next) return
+  activeIndustry.value = next
   page.value = 1
-  load()
+  load(false)
 }
 
 function selectCompanyType(val: string) {
-  activeCompanyType.value = val === '全部性质' ? '' : val
+  const next = val === '全部性质' ? '' : val
+  if (activeCompanyType.value === next) return
+  activeCompanyType.value = next
   page.value = 1
-  load()
+  load(false)
 }
 
 async function openCompanyDrawer(c: CompanyVO) {
   activeCompany.value = c
   drawerOpen.value = true
-  loadingCompanyJobs.value = true
+  // 先用列表已带回的 previewJobs 立刻展示，再静默补全最多 15 条完整岗位
+  companyJobs.value = c.previewJobs || []
+  loadingCompanyJobs.value = !(c.previewJobs && c.previewJobs.length)
+  if (drawerAbortCtrl) drawerAbortCtrl.abort()
+  const ctrl = new AbortController()
+  drawerAbortCtrl = ctrl
   try {
-    const res = await searchJobsApi({ keyword: c.name, page: 1, size: 15, status: 'ACTIVE' })
-    companyJobs.value = res.records
+    const res = await searchJobsApi({ keyword: c.name, page: 1, size: 15, status: 'ACTIVE' }, ctrl.signal)
+    if (activeCompany.value?.id === c.id) {
+      companyJobs.value = res.records
+    }
+  } catch (err) {
+    if (axios.isCancel(err)) return
   } finally {
-    loadingCompanyJobs.value = false
+    if (drawerAbortCtrl === ctrl) {
+      loadingCompanyJobs.value = false
+    }
   }
 }
 
@@ -118,7 +186,13 @@ onMounted(async () => {
   } catch {
     // ignore
   }
-  load()
+  load(true)
+})
+
+onUnmounted(() => {
+  window.clearTimeout(loadDebounceTimer)
+  listAbortCtrl?.abort()
+  drawerAbortCtrl?.abort()
 })
 </script>
 
@@ -130,7 +204,10 @@ onMounted(async () => {
         <div>
           <span class="ch-eyebrow">VERIFIED EMPLOYERS DIRECTORY · 12 STANDARD SECTORS</span>
           <h1>校招重点企业名录</h1>
-          <p>已完成全部 {{ total }} 家用人单位的行业标准重分类，与首页卡片保持一致，支持直达企查查与 AI 弹窗深度背调</p>
+          <p>
+            已完成全部 {{ totalDirectoryCount }} 家用人单位的行业标准重分类，与首页卡片保持一致，支持直达企查查与 AI 弹窗深度背调
+            <span v-if="hasActiveFilter" class="ch-hit-badge">当前筛选命中 {{ total }} 家</span>
+          </p>
         </div>
         <div class="ch-search">
           <el-icon class="ch-s-icon"><Search /></el-icon>
@@ -138,9 +215,9 @@ onMounted(async () => {
             v-model="keyword"
             type="text"
             placeholder="搜索企业名称..."
-            @keyup.enter="page = 1; load()"
+            @keyup.enter="page = 1; load(true)"
           />
-          <button type="button" @click="page = 1; load()">搜索</button>
+          <button type="button" @click="page = 1; load(true)">搜索</button>
         </div>
       </div>
 
@@ -150,7 +227,7 @@ onMounted(async () => {
           type="button"
           class="ind-chip"
           :class="{ active: activeIndustry === '' }"
-          @click="activeIndustry = ''; page = 1; load()"
+          @click="selectIndustry('')"
         >
           全部行业
         </button>
@@ -188,8 +265,8 @@ onMounted(async () => {
         v-for="c in companies"
         :key="c.id"
         :company="c"
-        :jobs="companyJobsMap[c.id] || []"
-        :jobs-loading="companyJobsLoading"
+        :jobs="c.previewJobs || []"
+        :jobs-loading="false"
         @open-card="openCompanyDrawer"
         @ai-query="openCompanyAi"
       />
@@ -202,7 +279,7 @@ onMounted(async () => {
         :total="total"
         background
         layout="total, prev, pager, next"
-        @current-change="load"
+        @current-change="load(true)"
       />
     </div>
 
@@ -272,6 +349,17 @@ onMounted(async () => {
 .ch-eyebrow { display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: 0.14em; color: var(--ji-primary); margin-bottom: 6px; }
 .comp-hero h1 { margin: 0 0 6px; font-size: 26px; color: var(--ji-ink); }
 .comp-hero p { margin: 0; font-size: 13.5px; color: var(--ji-text-secondary); }
+.ch-hit-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #fdf3ed;
+  border: 1px solid rgba(201, 100, 66, 0.22);
+  color: #b85334;
+  font-size: 11.5px;
+  font-weight: 600;
+}
 .ch-search {
   display: flex; align-items: center; gap: 8px; padding: 5px 5px 5px 16px;
   border-radius: 999px; background: var(--ji-bg); border: 1px solid var(--ji-border); min-width: 300px;

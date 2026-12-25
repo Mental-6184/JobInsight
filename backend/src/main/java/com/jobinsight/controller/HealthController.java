@@ -1,6 +1,7 @@
 package com.jobinsight.controller;
 
 import com.jobinsight.common.Result;
+import com.jobinsight.security.JwtUtil;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -26,6 +27,7 @@ public class HealthController {
 
     private final JdbcTemplate jdbcTemplate;
     private final StringRedisTemplate stringRedisTemplate;
+    private final JwtUtil jwtUtil;
 
     @Value("${jobinsight.ai.enabled:false}")
     private boolean aiEnabled;
@@ -45,6 +47,7 @@ public class HealthController {
         Map<String, Object> status = new LinkedHashMap<>();
         status.put("service", "jobinsight-backend");
         status.put("status", "UP");
+        status.put("bootId", jwtUtil.getBootId());
 
         // 检查 MySQL 连通性
         try {

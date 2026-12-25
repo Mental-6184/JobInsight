@@ -126,7 +126,7 @@ export async function detectIpGeo(forceRefresh = false): Promise<IpGeoInfo> {
   try {
     const ctrl = new AbortController()
     const timer = window.setTimeout(() => ctrl.abort(), 3500)
-    const token = localStorage.getItem('ji_token')
+    const token = sessionStorage.getItem('ji_token')
     const resp = await fetch('/api/v1/stats/ip-info', {
       signal: ctrl.signal,
       headers: token ? { Authorization: `Bearer ${token}` } : {}

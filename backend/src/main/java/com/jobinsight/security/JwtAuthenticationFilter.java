@@ -39,7 +39,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             try {
                 Claims claims = jwtUtil.parseClaims(token);
                 String jti = claims.getId();
-                if (StringUtils.hasText(jti) && Boolean.TRUE.equals(stringRedisTemplate.hasKey(BLACKLIST_PREFIX + jti))) {
+                if (!jwtUtil.isCurrentBoot(claims)) {
+                    log.debug("Rejected JWT from previous backend boot jti={}", jti);
+                } else if (StringUtils.hasText(jti) && Boolean.TRUE.equals(stringRedisTemplate.hasKey(BLACKLIST_PREFIX + jti))) {
                     log.debug("Rejected blacklisted JWT jti={}", jti);
                 } else {
                     Long userId = claims.get("uid", Number.class).longValue();

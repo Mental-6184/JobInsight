@@ -199,6 +199,7 @@ export interface CompanyVO {
   city?: string
   description?: string
   activeJobCount: number
+  previewJobs?: JobVO[]
 }
 
 export interface ApplicationVO {

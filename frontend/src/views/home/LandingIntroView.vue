@@ -9,6 +9,7 @@ import { getCompanyShowcaseApi, getStatsOverviewApi } from '@/api/stats'
 import { formatLocation } from '@/utils/format'
 import { detectIpGeo, type IpGeoInfo } from '@/utils/ipGeo'
 import BrandLogo from '@/components/BrandLogo.vue'
+import TutorialVideoSection from '@/components/TutorialVideoSection.vue'
 import type { CompanyShowcaseItem, StatsOverviewVO } from '@/types/api'
 
 const router = useRouter()
@@ -20,8 +21,17 @@ const overview = ref<StatsOverviewVO | null>(null)
 const ipInfo = ref<IpGeoInfo | null>(null)
 const showcaseCompanies = ref<CompanyShowcaseItem[]>([])
 const activeCompanyIdx = ref(0)
+const pinnedCompany = ref<CompanyShowcaseItem | null>(null)
 const radarPaused = ref(false)
 const radarProgress = ref(0)
+
+const remoteCityCenters: Record<string, [number, number]> = {
+  北京: [39.9042, 116.4074],
+  上海: [31.2304, 121.4737],
+  深圳: [22.5431, 114.0579],
+  杭州: [30.2741, 120.1551],
+  成都: [30.5723, 104.0665]
+}
 
 // 实景模拟演播室状态（4 大核心工作流动态模拟演示）
 const demoPlaying = ref(true)
@@ -127,6 +137,7 @@ const companiesList = computed(() => {
 })
 
 const activeCompany = computed(() => {
+  if (pinnedCompany.value) return pinnedCompany.value
   const list = companiesList.value
   return list[activeCompanyIdx.value % list.length]
 })
@@ -328,17 +339,71 @@ function syncActiveCompanyOnMap(animate = true) {
 }
 
 function selectShowcaseIdx(idx: number) {
+  pinnedCompany.value = null
   activeCompanyIdx.value = idx
   radarProgress.value = 0
   syncActiveCompanyOnMap(true)
+  const cur = orbitalCities.value[idx % orbitalCities.value.length]
+  if (cur?.city) {
+    window.dispatchEvent(new CustomEvent('ji-hero-city-sync', { detail: { city: cur.city } }))
+  }
 }
 
 function stepShowcase(delta: number) {
+  pinnedCompany.value = null
   const len = orbitalCities.value.length
   if (len <= 1) return
   activeCompanyIdx.value = (activeCompanyIdx.value + delta + len) % len
   radarProgress.value = 0
   syncActiveCompanyOnMap(true)
+  const cur = orbitalCities.value[activeCompanyIdx.value % len]
+  if (cur?.city) {
+    window.dispatchEvent(new CustomEvent('ji-hero-city-sync', { detail: { city: cur.city } }))
+  }
+}
+
+function handleHeaderCitySelect(e: Event) {
+  const custom = e as CustomEvent<{ city?: string }>
+  const city = (custom.detail?.city || '').trim()
+  if (!city) return
+
+  // 若用户在页面下方，先平滑滚回 Hero 地图方便直观看到飞线飞行
+  if (window.scrollY > 360) {
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  radarProgress.value = 0
+
+  if (city === '全国') {
+    pinnedCompany.value = null
+    radarPaused.value = false
+    bgMap?.flyTo([35.2, 108.5], 4, { animate: true, duration: 0.85, easeLinearity: 0.25 })
+    return
+  }
+
+  const orbitalIdx = orbitalCities.value.findIndex((item) => item.city && item.city.includes(city))
+  if (orbitalIdx >= 0) {
+    pinnedCompany.value = null
+    activeCompanyIdx.value = orbitalIdx
+    syncActiveCompanyOnMap(true)
+    return
+  }
+
+  const fromAll =
+    companiesList.value.find((item) => item.city && item.city.includes(city)) ||
+    fallbackShowcase.find((item) => item.city && item.city.includes(city))
+
+  if (fromAll) {
+    pinnedCompany.value = fromAll
+    syncActiveCompanyOnMap(true)
+    return
+  }
+
+  const coords = remoteCityCenters[city]
+  if (coords && bgMap) {
+    pinnedCompany.value = null
+    bgMap.flyTo([coords[0] + 0.5, coords[1] + 2.6], 5.6, { animate: true, duration: 0.8 })
+  }
 }
 
 function selectDemoScene(idx: number) {
@@ -397,6 +462,7 @@ const features = [
 
 onMounted(async () => {
   window.addEventListener('resize', handleResize)
+  window.addEventListener('ji-hero-city-select', handleHeaderCitySelect)
 
   // 注册向下滑动时动态显现观察器
   revealObserver = new IntersectionObserver(
@@ -445,10 +511,15 @@ onMounted(async () => {
     radarProgress.value += 2.5
     if (radarProgress.value >= 100) {
       radarProgress.value = 0
+      pinnedCompany.value = null
       const len = orbitalCities.value.length
       if (len > 1) {
         activeCompanyIdx.value = (activeCompanyIdx.value + 1) % len
         syncActiveCompanyOnMap(true)
+        const cur = orbitalCities.value[activeCompanyIdx.value % len]
+        if (cur?.city) {
+          window.dispatchEvent(new CustomEvent('ji-hero-city-sync', { detail: { city: cur.city } }))
+        }
       }
     }
   }, 90)
@@ -466,6 +537,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   window.removeEventListener('resize', handleResize)
+  window.removeEventListener('ji-hero-city-select', handleHeaderCitySelect)
   window.clearInterval(rotateTimer)
   window.clearInterval(demoTimer)
   revealObserver?.disconnect()
@@ -611,7 +683,7 @@ onUnmounted(() => {
                 :key="item.companyId + '-' + idx"
                 type="button"
                 class="goc-node"
-                :class="{ active: activeCompanyIdx % orbitalCities.length === idx }"
+                :class="{ active: activeCompany?.city === item.city }"
                 @click="selectShowcaseIdx(idx)"
               >
                 <div class="goc-node-top">
@@ -910,6 +982,9 @@ onUnmounted(() => {
         </div>
       </div>
     </section>
+
+    <!-- 板块 1.8：左边高清带配音教学视频 + 右边分节操作目录 -->
+    <TutorialVideoSection />
 
     <!-- 板块 2：校招全流程赋能时间线（流式一体化展示） -->
     <section class="ji-container section-space ji-reveal">

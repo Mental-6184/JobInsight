@@ -31,7 +31,7 @@ public class JobController {
     private final JobApplicationMapper applicationMapper;
 
     @Operation(summary = "多条件分页查询岗位")
-    @RateLimit(maxRequests = 60, windowSeconds = 60, keyPrefix = "rl:jobs:search")
+    @RateLimit(maxRequests = 180, windowSeconds = 60, keyPrefix = "rl:jobs:search")
     @GetMapping
     public Result<PageResult<JobVO>> search(JobQueryDTO query) {
         query.setOnlyPublic(true);
