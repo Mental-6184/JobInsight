@@ -7,9 +7,13 @@
 ## 核心特性
 
 1. **品牌落地页与极简鉴权体验**
-   - 未登录访客访问首页 `/` 展示单页品牌介绍落地页（[LandingIntroView.vue](file:///e:/Project/JobInsight/frontend/src/views/home/LandingIntroView.vue)）：精简未登录顶栏（仅保留品牌、公告铃铛、登录与免费注册）、动态企业地理坐标轮播、实时 IP 地理定位信息条、4 场景交互式视频演播室、交替图文实景拆解（左图右文 / 右图左文）及仅首次滑入触发的动效。
-   - 登录后自动进入求职工作台 `/explore`，登录/注册页采用左右分屏简约风格；全站采用 Anthropic × Linear × Vercel 暖纸 `#FAF9F5` + 深炭黑 `#141413` + 陶土红 `#C96442` 编辑级设计体系与全新几何品牌图标（[BrandLogo.vue](file:///e:/Project/JobInsight/frontend/src/components/BrandLogo.vue)）。
-   - 全局消息提示框（`.el-message`）重构为 Sonner 风格白底细线浮动卡片（`top: 72px`，不遮挡导航栏）。
+   - 未登录访客访问首页 `/` 展示单页品牌介绍落地页（[LandingIntroView.vue](file:///e:/Project/JobInsight/frontend/src/views/home/LandingIntroView.vue)）：
+     - **极速暗夜背景地图**：改用本地 **Leaflet + 高德 4 分片 CDN（`webrd01–04.is.autonavi.com`）暗夜滤镜瓦片 + 本地 `/geo/china.json` 首帧轮廓**，并在 [index.html](file:///e:/Project/JobInsight/frontend/index.html) 预连接 CDN，告别外部 WebGL SDK 黑屏等待，保留流动虚线飞线与脉冲定位点；
+     - **创新 `GEO-ORBIT RADAR` 地理轨迹轨道仪**：旋转雷达光晕、自动轮播进度细线（悬停暂停 + 左右切换）、2×4 可点击城市节点矩阵实时联动背景平移；
+     - **图片介绍、动态演播室与 GitHub 开源专区**：内置 2 张定制高清视觉图（`frontend/public/images/`）、带时间码与 `1x/1.5x` 倍速的动态演播室、开源仓库卡片（一键复制 `git clone`、Star/Issue 入口）以及双栏 Launchpad 启动台 CTA。
+   - **互动吉祥物鉴权页**：登录/注册页（[LoginView.vue](file:///e:/Project/JobInsight/frontend/src/views/auth/LoginView.vue)、[RegisterView.vue](file:///e:/Project/JobInsight/frontend/src/views/auth/RegisterView.vue)）内置 [AuthMascot.vue](file:///e:/Project/JobInsight/frontend/src/components/AuthMascot.vue) 互动小宠物——眼神实时跟随鼠标、聚焦密码框自动捂眼、支持点击弹跳与鼓励气泡。
+   - 全站采用 Anthropic × Linear × Vercel 暖纸 `#FAF9F5` + 深炭黑 `#141413` + 陶土红 `#C96442` 编辑级设计体系，顶栏配备**全宽自适应工具栏 + 纯净黑色滑动底线导航**（无多余悬浮框），页脚采用参考 Linear / Vercel 的轻量单行底栏（含绿色数据同步状态点）。
+   - 全局消息提示框（`.el-message`）重构为 Sonner 风格白底细线浮动卡片（`top: 72px`，不遮挡导航栏），公告弹窗统一抽离为 [NoticeModal.vue](file:///e:/Project/JobInsight/frontend/src/components/NoticeModal.vue)，完整保留换行与空行，并将 `【小标题】` 自动渲染为冷靛蓝竖线分节块。
 
 2. **高德真实路网 + 周边国家热力地图（Leaflet）**
    - 基于 `leaflet` 构建 [ChinaJobHeatmap.vue](file:///e:/Project/JobInsight/frontend/src/components/ChinaJobHeatmap.vue)，支持零 API Key 切换三种真实底图：**标准路网**（高德中文路网，完整呈现中国及周边国家与高速/铁路/水系）、**暗夜模式**（高德路网 + CSS 暗色滤镜，零水印）与**高清卫星**（Esri World Imagery）。
@@ -20,9 +24,12 @@
    - 后端提供公开接口 `GET /api/v1/stats/ip-info`（识别 `X-Forwarded-For` / `X-Real-IP` / 回环出口 IP，返回归属省市、运营商、ASN/组织与参考坐标），前端 [ipGeo.ts](file:///e:/Project/JobInsight/frontend/src/utils/ipGeo.ts) 静默探测并在后端未重启时自动回退至 HTTPS `ipwho.is`。
    - `/explore` 顶部配有醒目的深炭黑 `#141413` IP 遥测横幅与 4 条附近在招岗位推荐卡片；海外/代理节点自动回退国内热门城市（北京），点击「切换城市」弹窗可随时手动指定并持久化。
 
-4. **高密度岗位聚合、横向对比矩阵与截止日历**
+4. **高密度岗位聚合、横向对比矩阵、截止日历与 4 大新增模块**
    - [JobListView.vue](file:///e:/Project/JobInsight/frontend/src/views/job/JobListView.vue) 采用开放式页头 + 竖向细线筛选栏 + 统一细线目录列表，每条岗位支持 `+ 对比`（最多 4 个），通过底部浮动对比坞一键打开横向对比表格。
-   - 新增 [DeadlineCalendarView.vue](file:///e:/Project/JobInsight/frontend/src/views/job/DeadlineCalendarView.vue)（`/calendar`）：提供**校招截止日历（DDL Radar）**月视图提醒与**活跃企业热度榜 / 内推码共享池**。
+   - **截止日历 + 宣讲双选 + `.ics` 导出**：[DeadlineCalendarView.vue](file:///e:/Project/JobInsight/frontend/src/views/job/DeadlineCalendarView.vue)（`/calendar`）新增「宣讲双选」日程管理，并基于 [exportIcs.ts](file:///e:/Project/JobInsight/frontend/src/utils/exportIcs.ts) 支持单个或整月 `.ics` 导出至手机/电脑系统日历（含提前 1 天提醒）。
+   - **Offer 薪酬与城市性价比对比器**：[OfferCompareView.vue](file:///e:/Project/JobInsight/frontend/src/views/analysis/OfferCompareView.vue)（`/offers`，归入「就业分析」子标签）支持最多 4 个 Offer 横向估算税后现金、双边公积金、城市房租生活成本与年度预计净结余，配 ECharts 对比图与综合评分。
+   - **简历工坊与岗位一键诊断**：[ResumeStudioView.vue](file:///e:/Project/JobInsight/frontend/src/views/ai/ResumeStudioView.vue)（`/resume`，归入「AI 助手」子标签）支持多方向简历版本管理、关联真实在招库输出 SVG 环形匹配分 + 4 维进度条 + 缺失技能清单，并可一键带上下文跳往 AI 助手润色。
+   - **面经复盘与笔试情报专区（含后台治理）**：前台 [InterviewHubView.vue](file:///e:/Project/JobInsight/frontend/src/views/job/InterviewHubView.vue)（`/interviews`，归入「企业名录」子标签）与后台 [AdminInterviewManageView.vue](file:///e:/Project/JobInsight/frontend/src/views/admin/AdminInterviewManageView.vue)（`/admin/interviews`）共享 [interviewStore.ts](file:///e:/Project/JobInsight/frontend/src/utils/interviewStore.ts)，支持发布、查看、修改、隐藏/显示、官方核验标记与删除。
    - [JobDetailView.vue](file:///e:/Project/JobInsight/frontend/src/views/job/JobDetailView.vue) 集成迷你位置地图、企查查工商直达链接、内推码复制与**通勤路线测算**（输入学校/住址一键跳转高德公交或 Google 路线规划）。
 
 5. **个人求职工作台：拖拽看板 + 16 款头像工坊 + 画像完整度**
@@ -38,9 +45,10 @@
    - [AnalysisDashboardView.vue](file:///e:/Project/JobInsight/frontend/src/views/analysis/AnalysisDashboardView.vue) 提供 4 张智能决策洞察卡 + 城市机会与参考均薪双轴图 + 企业性质/岗位类别高区分度环形图 + 近 14 天上新脉冲趋势。
    - [SchemaMigrationRunner.java](file:///e:/Project/JobInsight/backend/src/main/java/com/jobinsight/config/SchemaMigrationRunner.java) 自动完成 2,822 家企业的 12 大标准行业归类与异常年薪样本清洗。
 
-8. **飞书多维表格同步与 RBAC 多角色权限**
+8. **飞书多维表格同步、RBAC 权限与后台管理 UI 重构**
    - Python 采集器（[collector/feishu_collector.py](file:///e:/Project/JobInsight/collector/feishu_collector.py)）并发请求飞书 Gzip 记录接口并支持外链正文抽取。
-   - 支持 `ROLE_USER`（普通用户）、`ROLE_PROMOTER`（推广员）、`ROLE_OPERATOR`（运营）、`ROLE_ADMIN`（管理员）四级权限控制。
+   - 支持 `ROLE_USER`、`ROLE_PROMOTER`、`ROLE_OPERATOR`、`ROLE_ADMIN` 四级权限控制。
+   - 后台侧栏精简为简洁短词（`概览看板` / `岗位管理` / `数据同步` / `面经管理` / `公告敏感词` / `用户权限` / `AI 配置` / `审计参数`）；[AdminDashboardView.vue](file:///e:/Project/JobInsight/frontend/src/views/admin/AdminDashboardView.vue) 接入 4 张带覆盖率进度条的 KPI 卡与 2×2 ECharts 图表矩阵；全面重构 [AdminContentView.vue](file:///e:/Project/JobInsight/frontend/src/views/admin/AdminContentView.vue)、[AdminUsersView.vue](file:///e:/Project/JobInsight/frontend/src/views/admin/AdminUsersView.vue) 与 [AdminAuditConfigView.vue](file:///e:/Project/JobInsight/frontend/src/views/admin/AdminAuditConfigView.vue)（拨动开关、下拉角色选择器、头像列、友好 IP/时间格式）。
 
 ---
 
@@ -114,17 +122,16 @@ npm run dev
 
 | 路由 | 权限 | 功能 |
 | :--- | :--- | :--- |
-| `/` | 公开 | 品牌介绍单页落地页（企业地理轮播、IP 定位条、4 场景演播室、交替图文拆解） |
-| `/login` · `/register` | 访客 | 左右分屏简约登录/注册页 |
-| `/explore` | 登录 | 求职工作台（公告条、搜索、深炭黑 IP 遥测与附近岗位推送、地图预览） |
+| `/` | 公开 | 品牌介绍单页落地页（极速暗夜 Leaflet 地图、GEO-ORBIT 轨道仪、演播室、图片展示、GitHub 专区、Launchpad CTA） |
+| `/login` · `/register` | 访客 | 左右分屏简约登录/注册页（带鼠标追踪 + 密码捂眼互动小宠物） |
+| `/explore` | 登录 | 求职工作台（公告条、深炭黑校招脉冲终端、IP 遥测与附近岗位推送、地图预览） |
 | `/jobs` · `/jobs/:id` | 登录 | 高密度细线岗位聚合、4 岗位横向对比矩阵、详情页地图/企查查/通勤测算 |
-| `/companies` | 登录 | 12 大标准行业校招企业名录（与地图活跃企业口径对齐） |
-| `/map` | 登录 | Leaflet 高德真实路网 / 暗夜 / 卫星热力地图与省份下钻 |
-| `/calendar` | 登录 | 校招截止日历（DDL Radar）、活跃企业热度榜与内推码共享池 |
-| `/analysis` | 登录 | 就业决策 BI 分析大屏（双轴城市均薪图、行业与岗位类别分布、趋势） |
-| `/ai` | 登录 | 4 大专职 AI Agent 流式 RAG 问答与轨迹展示 |
+| `/companies` · `/interviews` | 登录 | 12 大标准行业企业名录 & 面经复盘与笔试情报专区 |
+| `/analysis` · `/map` · `/offers` | 登录 | 就业分析（趋势大屏、Leaflet 真实路网热力地图、Offer 薪酬与城市性价比对比器） |
+| `/calendar` | 登录 | 校招截止日历、宣讲会/双选会日程、`.ics` 导出手机日历与内推码共享池 |
+| `/ai` · `/resume` | 登录 | 4 大专职 AI Agent 流式 RAG 问答 & 多版本简历工坊与岗位一键诊断 |
 | `/user` | 登录 | 5 列拖拽投递看板、复盘笔记、16 款头像工坊、画像完整度与 IP 诊断 |
-| `/admin` · `/admin/ai` | 后台角色 | 运维概览、岗位录入/抓取、飞书同步、公告、用户角色及 AI 模型与库权限配置 |
+| `/admin` · `/admin/interviews` · `/admin/ai` | 后台角色 | 2×2 图表概览看板、岗位管理、面经审核、公告敏感词、用户权限、AI 配置与审计参数 |
 
 ---
 
@@ -134,3 +141,4 @@ npm run dev
 - [x] **Phase 8**：Anthropic × Linear × Vercel 暖纸极简视觉重构、AI 模型与 Agent 数据库权限后台治理（`/admin/ai`）
 - [x] **Phase 9**：品牌几何新图标、Leaflet 高德真实路网（标准/暗夜无水印/卫星）、IP 定位与附近岗位推送、16 款头像工坊、企业/地图数据对齐
 - [x] **Phase 10**：落地 5 项高价值功能（截止日历 `/calendar`、岗位对比矩阵、拖拽投递看板与复盘笔记、通勤路线测算、热度榜与内推池），重绘 Sonner 风格提示框，升级未登录落地页交替图文与单次滑入动效
+- [x] **Phase 11**：落地页暗夜背景提速（Leaflet + 高德多域名瓦片 + 本地边界轮廓）、重绘 `GEO-ORBIT RADAR` 与 `/explore` 深炭黑校招脉冲终端、加入高清视觉图与 GitHub 开源专区；公告换行与 `【小标题】` 分节排版修复；采用方案 B 6 项 4 字纯净滑动底线导航与极简轻量单行页脚；新增 Offer 对比器、简历诊断工坊、面经情报专区（含后台管理）、宣讲双选 `.ics` 导出；登录/注册互动小宠物；全面重构管理员概览 ECharts 图表及公告/用户/审计页面 UI

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import * as echarts from 'echarts'
+import L from 'leaflet'
+import 'leaflet/dist/leaflet.css'
+import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { getCompanyShowcaseApi, getStatsOverviewApi } from '@/api/stats'
-import { getAmapKey, loadAmap } from '@/utils/amap'
 import { formatLocation } from '@/utils/format'
 import { detectIpGeo, type IpGeoInfo } from '@/utils/ipGeo'
 import BrandLogo from '@/components/BrandLogo.vue'
@@ -13,56 +14,88 @@ import type { CompanyShowcaseItem, StatsOverviewVO } from '@/types/api'
 const router = useRouter()
 const authStore = useAuthStore()
 
-const bgMapEl = ref<HTMLElement | null>(null)
-const amapBgEl = ref<HTMLElement | null>(null)
-const amapReady = ref(false)
+const leafletBgEl = ref<HTMLElement | null>(null)
+const tilesLoaded = ref(false)
 const overview = ref<StatsOverviewVO | null>(null)
 const ipInfo = ref<IpGeoInfo | null>(null)
 const showcaseCompanies = ref<CompanyShowcaseItem[]>([])
 const activeCompanyIdx = ref(0)
+const radarPaused = ref(false)
+const radarProgress = ref(0)
 
 // 实景模拟演播室状态（4 大核心工作流动态模拟演示）
 const demoPlaying = ref(true)
+const demoSpeed = ref<1 | 1.5>(1)
 const activeDemoScene = ref(0)
 const demoProgress = ref(0)
 const demoScenes = [
   {
     id: 'feishu',
     step: '01',
+    timeRange: '00:00 – 00:05',
     title: '飞书双表采集 & 外链正文抽取',
     subtitle: '并发解析多维表超链接、公众号推文与官网 JD，自动提取薪资与截止时间',
-    durationMs: 4500
+    durationMs: 5000
   },
   {
     id: 'heatmap',
     step: '02',
+    timeRange: '00:05 – 00:10',
     title: '高德真实路网 & 省市平滑下钻',
     subtitle: '标准路网 / 暗夜 / 卫星三底图叠加半透明热力，省份下钻直达城市集群',
-    durationMs: 4500
+    durationMs: 5000
   },
   {
     id: 'nearby',
     step: '03',
+    timeRange: '00:10 – 00:15',
     title: 'IP 地理定位 & 附近岗位推送',
     subtitle: '实时识别出口 IP、归属省市与运营商，优先推荐当前城市在招机会',
-    durationMs: 4500
+    durationMs: 5000
   },
   {
     id: 'agent',
     step: '04',
+    timeRange: '00:15 – 00:20',
     title: '多专职 AI Agent 匹配与防幻觉引用',
     subtitle: '基于授权真实数据库流式诊断契合度，附带官方直投链接与准备清单',
-    durationMs: 4500
+    durationMs: 5000
   }
 ]
+
+const totalDemoSeconds = 20
+const currentDemoSecond = computed(() => {
+  const sec = activeDemoScene.value * 5 + (demoProgress.value / 100) * 5
+  return Math.min(totalDemoSeconds, Math.floor(sec))
+})
+const formattedTimecode = computed(() => {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `00:${pad(currentDemoSecond.value)} / 00:${pad(totalDemoSeconds)}`
+})
+
+const GITHUB_URL = 'https://github.com/Mental-6184/JobInsight'
+const CLONE_CMD = 'git clone https://github.com/Mental-6184/JobInsight.git'
+const cloneCopied = ref(false)
+
+async function copyCloneCmd() {
+  try {
+    await navigator.clipboard.writeText(CLONE_CMD)
+    cloneCopied.value = true
+    ElMessage.success('已复制克隆命令')
+    window.setTimeout(() => { cloneCopied.value = false }, 2200)
+  } catch {
+    ElMessage.info(`请手动复制：${CLONE_CMD}`)
+  }
+}
 
 const animatedJobs = ref(0)
 const animatedCompanies = ref(0)
 const animatedCities = ref(0)
 
-let mapChart: echarts.ECharts | null = null
-let amapInstance: any = null
-let amapMarker: any = null
+let bgMap: L.Map | null = null
+let activeMarker: L.Marker | null = null
+let hubLayer: L.LayerGroup | null = null
+let arcLayer: L.LayerGroup | null = null
 let rotateTimer = 0
 let demoTimer = 0
 let revealObserver: IntersectionObserver | null = null
@@ -117,176 +150,195 @@ function goFeature(path: string) {
   }
 }
 
+const orbitalCities = computed(() => companiesList.value.slice(0, 8))
+
+const maxOrbitalJobs = computed(() => {
+  return Math.max(1, ...orbitalCities.value.map((c) => c.activeJobCount || 1))
+})
+
+function buildArcPoints(from: [number, number], to: [number, number], steps = 18): [number, number][] {
+  const [lat1, lng1] = from
+  const [lat2, lng2] = to
+  const midLat = (lat1 + lat2) / 2
+  const midLng = (lng1 + lng2) / 2
+  const dx = lng2 - lng1
+  const dy = lat2 - lat1
+  const dist = Math.hypot(dx, dy) || 1
+  const curveOffset = Math.min(4.8, dist * 0.22)
+  const ctrlLat = midLat + (dx / dist) * curveOffset * 0.45
+  const ctrlLng = midLng - (dy / dist) * curveOffset * 0.25
+  const pts: [number, number][] = []
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps
+    const inv = 1 - t
+    pts.push([
+      inv * inv * lat1 + 2 * inv * t * ctrlLat + t * t * lat2,
+      inv * inv * lng1 + 2 * inv * t * ctrlLng + t * t * lng2
+    ])
+  }
+  return pts
+}
+
+function escapeLabel(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+/**
+ * 极速双层暗夜地图引擎：
+ * 1) 立即挂载本地 Leaflet（无外链 JS SDK 下载等待），先渲染 /geo/china.json 矢量轮廓保证 <50ms 首屏可视；
+ * 2) 并行从高德 4 分片 CDN 流式拉取真实暗夜路网瓦片并平滑淡入，彻底告别黑屏等待。
+ */
 async function initBackgroundGeoMap() {
-  const key = getAmapKey()
-  if (key && amapBgEl.value) {
-    try {
-      const AMap = await loadAmap()
-      amapInstance = new AMap.Map(amapBgEl.value, {
-        zoom: 5,
-        center: [108.5, 34.2],
-        mapStyle: 'amap://styles/darkblue',
-        dragEnable: false,
-        zoomEnable: false,
-        doubleClickZoom: false,
-        showLabel: true
-      })
-      amapReady.value = true
-      syncActiveCompanyOnMap()
-      return
-    } catch {
-      amapReady.value = false
-    }
-  }
+  if (!leafletBgEl.value || bgMap) return
 
-  if (!bgMapEl.value) return
-  try {
-    const resp = await fetch('/geo/china.json')
-    if (!resp.ok) return
-    const geoJson = await resp.json()
-    echarts.registerMap('china_landing', geoJson)
-    mapChart = echarts.init(bgMapEl.value)
-    renderEchartsGeoBackground()
-  } catch {
-    // ignore
-  }
-}
-
-function renderEchartsGeoBackground() {
-  if (!mapChart) return
-  const list = companiesList.value
-  const current = activeCompany.value
-
-  const scatterPts = list.map((c) => ({
-    name: `${c.companyName} (${c.city})`,
-    value: [Number(c.lng), Number(c.lat), c.activeJobCount]
-  }))
-
-  const activePt = current
-    ? [
-        {
-          name: `${current.companyName} · ${current.city}`,
-          value: [Number(current.lng), Number(current.lat), current.activeJobCount]
-        }
-      ]
-    : []
-
-  // 生成从北京/上海中心到当前轮播公司的轨迹飞线，让高德地理动效清晰醒目
-  const flightLines = current
-    ? list
-        .filter((c) => c.city !== current.city)
-        .slice(0, 4)
-        .map((c) => ({
-          coords: [
-            [Number(c.lng), Number(c.lat)],
-            [Number(current.lng), Number(current.lat)]
-          ]
-        }))
-    : []
-
-  mapChart.setOption({
-    animationDurationUpdate: 850,
-    animationEasingUpdate: 'cubicInOut',
-    geo: {
-      map: 'china_landing',
-      roam: false,
-      zoom: 1.38,
-      center: current ? [Number(current.lng) - 7, Number(current.lat) + 1] : [103, 35.5],
-      itemStyle: {
-        areaColor: '#162b4d',
-        borderColor: 'rgba(96, 165, 250, 0.52)',
-        borderWidth: 1.2,
-        shadowColor: 'rgba(37, 99, 235, 0.25)',
-        shadowBlur: 14
-      },
-      label: {
-        show: true,
-        fontSize: 9.5,
-        color: 'rgba(191, 219, 254, 0.55)',
-        formatter: (p: any) => String(p.name || '').replace(/省|市|自治区|回族|维吾尔|壮族|特别行政区/g, '')
-      },
-      emphasis: { disabled: true },
-      silent: true
-    },
-    series: [
-      {
-        type: 'lines',
-        coordinateSystem: 'geo',
-        zlevel: 2,
-        effect: { show: true, period: 3.2, trailLength: 0.35, color: '#34d399', symbolSize: 4 },
-        lineStyle: { color: 'rgba(56, 189, 248, 0.28)', width: 1.4, curveness: 0.26 },
-        data: flightLines,
-        silent: true
-      },
-      {
-        type: 'scatter',
-        coordinateSystem: 'geo',
-        zlevel: 3,
-        symbolSize: 8,
-        itemStyle: {
-          color: '#60a5fa',
-          borderColor: 'rgba(255,255,255,0.6)',
-          borderWidth: 1,
-          shadowBlur: 10,
-          shadowColor: 'rgba(96, 165, 250, 0.8)'
-        },
-        data: scatterPts,
-        silent: true
-      },
-      {
-        type: 'effectScatter',
-        coordinateSystem: 'geo',
-        zlevel: 4,
-        rippleEffect: { brushType: 'stroke', scale: 5.5, period: 2.2 },
-        symbolSize: 18,
-        itemStyle: {
-          color: '#34d399',
-          borderColor: '#ffffff',
-          borderWidth: 2.5,
-          shadowBlur: 22,
-          shadowColor: 'rgba(52, 211, 153, 0.95)'
-        },
-        label: {
-          show: true,
-          position: 'top',
-          distance: 10,
-          formatter: (p: any) => p.name,
-          color: '#ffffff',
-          backgroundColor: 'rgba(15, 23, 42, 0.85)',
-          borderColor: 'rgba(52, 211, 153, 0.5)',
-          borderWidth: 1,
-          borderRadius: 8,
-          padding: [5, 10],
-          fontSize: 11.5,
-          fontWeight: 600
-        },
-        data: activePt,
-        silent: true
-      }
-    ]
+  bgMap = L.map(leafletBgEl.value, {
+    center: [34.4, 111.2],
+    zoom: 5,
+    minZoom: 4,
+    maxZoom: 7,
+    zoomControl: false,
+    attributionControl: false,
+    dragging: false,
+    scrollWheelZoom: false,
+    doubleClickZoom: false,
+    boxZoom: false,
+    keyboard: false,
+    touchZoom: false,
+    preferCanvas: true,
+    fadeAnimation: true
   })
+
+  // 层 1：高德多域名暗夜路网瓦片（零 API Key、并行 4 通道快速加载）
+  const tileLayer = L.tileLayer(
+    'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}',
+    {
+      subdomains: ['1', '2', '3', '4'],
+      maxZoom: 9,
+      minZoom: 4,
+      keepBuffer: 2,
+      updateWhenIdle: true,
+      crossOrigin: true
+    }
+  )
+  tileLayer.on('load', () => {
+    tilesLoaded.value = true
+  })
+  tileLayer.addTo(bgMap)
+
+  hubLayer = L.layerGroup().addTo(bgMap)
+  arcLayer = L.layerGroup().addTo(bgMap)
+
+  // 层 2：即时本地中国边界轮廓（~15ms，未等瓦片完成前即有完整暗夜地图轮廓）
+  fetch('/geo/china.json')
+    .then((r) => (r.ok ? r.json() : null))
+    .then((geoJson) => {
+      if (!geoJson || !bgMap) return
+      L.geoJSON(geoJson, {
+        interactive: false,
+        style: () => ({
+          fillColor: '#13284b',
+          fillOpacity: 0.28,
+          color: 'rgba(96, 165, 250, 0.32)',
+          weight: 1.1
+        })
+      }).addTo(bgMap)
+    })
+    .catch(() => {})
+
+  syncActiveCompanyOnMap(false)
 }
 
-function syncActiveCompanyOnMap() {
+function renderStaticHubDots() {
+  if (!bgMap || !hubLayer) return
+  hubLayer.clearLayers()
+  const list = orbitalCities.value
+  for (const c of list) {
+    const lat = Number(c.lat)
+    const lng = Number(c.lng)
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue
+    L.circleMarker([lat, lng], {
+      radius: 4.5,
+      fillColor: '#60a5fa',
+      fillOpacity: 0.85,
+      color: 'rgba(255,255,255,0.65)',
+      weight: 1.2,
+      interactive: false
+    }).addTo(hubLayer)
+  }
+}
+
+function syncActiveCompanyOnMap(animate = true) {
   const c = activeCompany.value
-  if (!c) return
-  if (amapInstance && amapReady.value) {
-    const pos = [Number(c.lng), Number(c.lat)]
-    amapInstance.setZoomAndCenter(7, pos, false, 700)
-    const AMap = (window as any).AMap
-    if (AMap) {
-      if (amapMarker) amapInstance.remove(amapMarker)
-      amapMarker = new AMap.Marker({ position: pos, title: c.companyName })
-      amapInstance.add(amapMarker)
-    }
+  if (!bgMap || !c) return
+  const lat = Number(c.lat)
+  const lng = Number(c.lng)
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return
+
+  renderStaticHubDots()
+
+  // 飞线轨迹连接其余节点到当前高亮城市
+  if (arcLayer) {
+    arcLayer.clearLayers()
+    const target: [number, number] = [lat, lng]
+    orbitalCities.value
+      .filter((item) => item.city !== c.city)
+      .slice(0, 4)
+      .forEach((src) => {
+        const sLat = Number(src.lat)
+        const sLng = Number(src.lng)
+        if (!Number.isFinite(sLat) || !Number.isFinite(sLng)) return
+        const pts = buildArcPoints([sLat, sLng], target)
+        L.polyline(pts, {
+          color: '#f4b084',
+          weight: 1.4,
+          opacity: 0.55,
+          dashArray: '5 7',
+          className: 'ji-orbit-arc',
+          interactive: false
+        }).addTo(arcLayer!)
+      })
+  }
+
+  // 中心点略向右偏移（视觉避开左侧文案区，将城市落在屏幕中央偏左一点或右卡片左缘）
+  const offsetCenter: [number, number] = [lat + 0.6, lng + 3.2]
+  if (animate) {
+    bgMap.panTo(offsetCenter, { animate: true, duration: 0.75, easeLinearity: 0.25 })
   } else {
-    renderEchartsGeoBackground()
+    bgMap.setView(offsetCenter, 5, { animate: false })
+  }
+
+  const labelText = escapeLabel(`${c.city || ''} · ${c.companyName.slice(0, 12)}`)
+  const icon = L.divIcon({
+    className: 'ji-bg-radar-pin',
+    html: `<div class="jbrp-wrap">
+      <span class="jbrp-ring"></span>
+      <span class="jbrp-core"></span>
+      <span class="jbrp-tag">${labelText}</span>
+    </div>`,
+    iconSize: [24, 24],
+    iconAnchor: [12, 12]
+  })
+
+  if (activeMarker) {
+    activeMarker.setLatLng([lat, lng])
+    activeMarker.setIcon(icon)
+  } else {
+    activeMarker = L.marker([lat, lng], { icon, interactive: false, zIndexOffset: 1000 }).addTo(bgMap)
   }
 }
 
 function selectShowcaseIdx(idx: number) {
   activeCompanyIdx.value = idx
-  syncActiveCompanyOnMap()
+  radarProgress.value = 0
+  syncActiveCompanyOnMap(true)
+}
+
+function stepShowcase(delta: number) {
+  const len = orbitalCities.value.length
+  if (len <= 1) return
+  activeCompanyIdx.value = (activeCompanyIdx.value + delta + len) % len
+  radarProgress.value = 0
+  syncActiveCompanyOnMap(true)
 }
 
 function selectDemoScene(idx: number) {
@@ -298,8 +350,12 @@ function toggleDemoPlay() {
   demoPlaying.value = !demoPlaying.value
 }
 
+function toggleDemoSpeed() {
+  demoSpeed.value = demoSpeed.value === 1 ? 1.5 : 1
+}
+
 function handleResize() {
-  mapChart?.resize()
+  bgMap?.invalidateSize({ animate: false })
 }
 
 const timelineSteps = [
@@ -357,40 +413,50 @@ onMounted(async () => {
   )
   document.querySelectorAll('.ji-reveal').forEach((el) => revealObserver?.observe(el))
 
+  // 立即并行初始化极速暗夜背景地图，不再等待任何后端接口！
+  initBackgroundGeoMap()
+
   // 静默探测访客出口 IP 与地理位置
   detectIpGeo(false).then((info) => {
     ipInfo.value = info
   })
 
-  try {
-    const [ov, showcase] = await Promise.all([
-      getStatsOverviewApi(),
-      getCompanyShowcaseApi(45).catch(() => [])
-    ])
-    overview.value = ov
+  // 并行拉取统计数据与真实企业轮播样本
+  Promise.all([
+    getStatsOverviewApi().catch(() => null),
+    getCompanyShowcaseApi(45).catch(() => [])
+  ]).then(([ov, showcase]) => {
+    if (ov) {
+      overview.value = ov
+      countUp(ov.activeJobs || ov.totalJobs || 0, (v) => (animatedJobs.value = v))
+      countUp(ov.totalCompanies || 0, (v) => (animatedCompanies.value = v))
+      countUp(ov.totalCities || 0, (v) => (animatedCities.value = v))
+    }
     if (Array.isArray(showcase) && showcase.length) {
       showcaseCompanies.value = showcase
+      activeCompanyIdx.value = 0
+      syncActiveCompanyOnMap(false)
     }
-    countUp(ov.activeJobs || ov.totalJobs || 0, (v) => (animatedJobs.value = v))
-    countUp(ov.totalCompanies || 0, (v) => (animatedCompanies.value = v))
-    countUp(ov.totalCities || 0, (v) => (animatedCities.value = v))
-  } catch {
-    // ignore
-  }
+  })
 
-  await initBackgroundGeoMap()
+  // 右侧轨迹仪平滑进度条驱动（悬停暂停）
   rotateTimer = window.setInterval(() => {
-    const len = companiesList.value.length
-    if (len > 1) {
-      activeCompanyIdx.value = (activeCompanyIdx.value + 1) % len
-      syncActiveCompanyOnMap()
+    if (radarPaused.value) return
+    radarProgress.value += 2.5
+    if (radarProgress.value >= 100) {
+      radarProgress.value = 0
+      const len = orbitalCities.value.length
+      if (len > 1) {
+        activeCompanyIdx.value = (activeCompanyIdx.value + 1) % len
+        syncActiveCompanyOnMap(true)
+      }
     }
-  }, 3000)
+  }, 90)
 
-  // 产品演播室进度条驱动
+  // 产品演播室进度条驱动（支持 1x / 1.5x 倍速）
   demoTimer = window.setInterval(() => {
     if (!demoPlaying.value) return
-    demoProgress.value += 2
+    demoProgress.value += 1.8 * demoSpeed.value
     if (demoProgress.value >= 100) {
       demoProgress.value = 0
       activeDemoScene.value = (activeDemoScene.value + 1) % demoScenes.length
@@ -403,17 +469,17 @@ onUnmounted(() => {
   window.clearInterval(rotateTimer)
   window.clearInterval(demoTimer)
   revealObserver?.disconnect()
-  mapChart?.dispose()
-  amapInstance?.destroy?.()
+  bgMap?.remove()
+  bgMap = null
 })
 </script>
 
 <template>
   <div class="landing-page">
-    <!-- Hero：清晰高德地图背景 + 飞线追踪 + 实时企业轮播 -->
+    <!-- Hero：极速暗夜 Leaflet + 高德路网背景 + 飞线追踪 + 创新地理轨迹轨道仪 -->
     <section class="hero-stage">
-      <div ref="amapBgEl" class="amap-bg-layer" :class="{ active: amapReady }" aria-hidden="true" />
-      <div v-show="!amapReady" ref="bgMapEl" class="echarts-geo-bg" aria-hidden="true" />
+      <div class="hero-instant-mesh" aria-hidden="true" />
+      <div ref="leafletBgEl" class="leaflet-bg-layer" :class="{ 'tiles-ready': tilesLoaded }" aria-hidden="true" />
       <div class="hero-scrim" aria-hidden="true" />
 
       <div class="ji-container hero-inner">
@@ -449,6 +515,12 @@ onUnmounted(() => {
                 打开热力地图
               </button>
             </template>
+            <a :href="GITHUB_URL" target="_blank" rel="noopener noreferrer" class="btn-gh-pill">
+              <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true">
+                <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/>
+              </svg>
+              <span>GitHub 开源</span>
+            </a>
           </div>
 
           <div class="hero-stats">
@@ -470,47 +542,97 @@ onUnmounted(() => {
         </div>
 
         <div class="hero-right">
-          <div class="radar-card">
-            <div class="rc-head">
-              <div class="rc-brand">
-                <BrandLogo :size="24" :show-badge="false" />
-                <span>高德地理坐标 · 全国企业轮播</span>
+          <div
+            class="geo-orbit-console"
+            @mouseenter="radarPaused = true"
+            @mouseleave="radarPaused = false"
+          >
+            <div class="goc-sweep" aria-hidden="true" />
+            <div class="goc-head">
+              <div class="goc-brand">
+                <BrandLogo :size="20" :show-badge="false" />
+                <span>GEO-ORBIT RADAR</span>
               </div>
-              <span class="rc-live"><i></i> LIVE</span>
+              <div class="goc-head-right">
+                <span class="goc-live"><i /> LIVE</span>
+                <button type="button" class="goc-ctrl" aria-label="上一城市" @click="stepShowcase(-1)">‹</button>
+                <button type="button" class="goc-ctrl" aria-label="下一城市" @click="stepShowcase(1)">›</button>
+              </div>
             </div>
 
-            <div v-if="activeCompany" class="rc-spotlight" :key="activeCompany.companyId">
-              <div class="rc-loc-row">
-                <span class="rc-pin-tag">
+            <!-- 顶部自动轮播进度细线 -->
+            <div class="goc-progress-bar">
+              <span :style="{ width: `${radarProgress}%` }" />
+            </div>
+
+            <!-- 核心聚焦坐标卡 -->
+            <div v-if="activeCompany" class="goc-core" :key="activeCompany.companyId">
+              <div class="goc-core-top">
+                <span class="goc-pin-pill">
+                  <i class="goc-pin-dot" />
                   {{ formatLocation(activeCompany.province, activeCompany.city) }}
                 </span>
-                <span class="rc-coords">{{ Number(activeCompany.lng).toFixed(3) }}°E, {{ Number(activeCompany.lat).toFixed(3) }}°N</span>
+                <span class="goc-coords">
+                  {{ Number(activeCompany.lng).toFixed(3) }}°E · {{ Number(activeCompany.lat).toFixed(3) }}°N
+                </span>
               </div>
-              <h3 class="rc-company">{{ activeCompany.companyName }}</h3>
-              <div class="rc-meta">
-                <span>{{ activeCompany.companyType || '校招单位' }}</span>
-                <span>·</span>
-                <span>{{ activeCompany.industry || '综合行业' }}</span>
-                <span>·</span>
-                <strong class="rc-jobs">{{ activeCompany.activeJobCount }} 个在招岗位</strong>
+
+              <div class="goc-core-mid">
+                <div class="goc-monogram">{{ (activeCompany.companyName || '企').slice(0, 1) }}</div>
+                <div class="goc-core-info">
+                  <h3 class="goc-company">{{ activeCompany.companyName }}</h3>
+                  <div class="goc-tags">
+                    <span>{{ activeCompany.companyType || '校招单位' }}</span>
+                    <span>{{ activeCompany.industry || '综合行业' }}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="goc-core-metrics">
+                <div class="goc-job-stat">
+                  <strong>{{ activeCompany.activeJobCount }}</strong>
+                  <span>当前在招岗位</span>
+                </div>
+                <div class="goc-signal-bars" aria-hidden="true">
+                  <i style="height: 36%" />
+                  <i style="height: 58%" />
+                  <i style="height: 44%" />
+                  <i style="height: 82%" />
+                  <i style="height: 66%" />
+                  <i style="height: 96%" class="hot" />
+                </div>
               </div>
             </div>
 
-            <div class="rc-carousel-dots">
+            <!-- 创新城市节点矩阵（点击即时飞行联动背景暗夜路网） -->
+            <div class="goc-matrix">
               <button
-                v-for="(item, idx) in companiesList.slice(0, 8)"
+                v-for="(item, idx) in orbitalCities"
                 :key="item.companyId + '-' + idx"
                 type="button"
-                class="rc-dot-pill"
-                :class="{ active: activeCompanyIdx % companiesList.length === idx }"
+                class="goc-node"
+                :class="{ active: activeCompanyIdx % orbitalCities.length === idx }"
                 @click="selectShowcaseIdx(idx)"
               >
-                {{ item.city }}
+                <div class="goc-node-top">
+                  <span class="goc-node-dot" />
+                  <span class="goc-node-city">{{ item.city }}</span>
+                  <em>{{ item.activeJobCount }}</em>
+                </div>
+                <div class="goc-node-bar">
+                  <i :style="{ width: `${Math.max(18, Math.round(((item.activeJobCount || 1) / maxOrbitalJobs) * 100))}%` }" />
+                </div>
               </button>
             </div>
 
-            <button type="button" class="rc-foot-btn" @click="goFeature('/map')">
-              <span>{{ authStore.isAuthenticated ? '进入全国热力地图与公司分布' : '注册登录后查看全部企业坐标与岗位' }}</span>
+            <!-- 底部遥测 + 主 CTA -->
+            <div class="goc-telemetry-strip">
+              <span><b>数据源</b> 飞书双表 + 官网直投</span>
+              <span><b>底图</b> 高德多通道暗夜路网</span>
+            </div>
+
+            <button type="button" class="goc-foot-btn" @click="goFeature('/map')">
+              <span>{{ authStore.isAuthenticated ? '进入全国热力地图与公司分布' : '注册解锁全部企业坐标与岗位' }}</span>
               <strong>立即前往 ↗</strong>
             </button>
           </div>
@@ -554,10 +676,14 @@ onUnmounted(() => {
       <div class="video-theatre">
         <div class="vt-toolbar">
           <div class="vt-dots"><i /><i /><i /></div>
-          <div class="vt-title">JobInsight 2026 · 交互演播室 ({{ demoScenes[activeDemoScene].title }})</div>
-          <button type="button" class="vt-play-btn" @click="toggleDemoPlay">
-            {{ demoPlaying ? '⏸ 暂停演示' : '▶ 继续播放' }}
-          </button>
+          <div class="vt-title">JobInsight 2026 · 产品实景演播厅（{{ demoScenes[activeDemoScene].title }}）</div>
+          <div class="vt-controls">
+            <span class="vt-timecode">{{ formattedTimecode }}</span>
+            <button type="button" class="vt-speed-btn" @click="toggleDemoSpeed">{{ demoSpeed }}x</button>
+            <button type="button" class="vt-play-btn" @click="toggleDemoPlay">
+              {{ demoPlaying ? '⏸ 暂停' : '▶ 播放' }}
+            </button>
+          </div>
         </div>
 
         <!-- 模拟动态视频画面舞台 -->
@@ -587,7 +713,7 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <!-- 场景 2：地图热力与省市平滑下钻模拟 -->
+          <!-- 场景 2：地图热力与省市平滑下钻模拟（融合高精视觉演示帧 + 动态叠层） -->
           <div v-else-if="activeDemoScene === 1" class="scene-box scene-map">
             <div class="sb-col-left">
               <div class="sb-tag">STEP 02 · GEO HEATMAP RADAR</div>
@@ -601,13 +727,9 @@ onUnmounted(() => {
               </div>
             </div>
             <div class="sb-col-right">
-              <div class="mock-radar-vis">
-                <div class="mrv-ring r1" />
-                <div class="mrv-ring r2" />
-                <div class="mrv-pin p1">广东省 · 830岗</div>
-                <div class="mrv-pin p2">北京市 · 2568岗</div>
-                <div class="mrv-pin p3">浙江省 · 491岗</div>
-                <div class="mrv-center">高德坐标集群引擎</div>
+              <div class="reel-img-frame">
+                <img src="/images/heatmap-showcase.jpg" alt="JobInsight 全国热力雷达动态预览" class="reel-ken-burns" />
+                <span class="reel-live-chip">● REALTIME HEATMAP · 211 CITIES</span>
               </div>
             </div>
           </div>
@@ -649,13 +771,9 @@ onUnmounted(() => {
               </div>
             </div>
             <div class="sb-col-right">
-              <div class="mock-score-card">
-                <div class="msc-circle"><strong>92</strong><span>综合匹配</span></div>
-                <div class="msc-bars">
-                  <span>技能契合 46/50</span>
-                  <span>学历条件 20/20</span>
-                  <span>城市预期 15/15</span>
-                </div>
+              <div class="reel-img-frame">
+                <img src="/images/ai-workbench-showcase.jpg" alt="JobInsight AI Agent 匹配工作台预览" class="reel-ken-burns" />
+                <span class="reel-live-chip emerald">● MATCH SCORE 92% · RAG VERIFIED</span>
               </div>
             </div>
           </div>
@@ -694,21 +812,14 @@ onUnmounted(() => {
         <p>将零散的飞书表格、官网公告、城市路网与 AI 推理整合成一套流畅连贯的工作台。</p>
       </div>
 
-      <!-- 1. 左图右文：高德真实路网与热力探索 -->
+      <!-- 1. 左图右文：高德真实路网与热力探索（高清视觉图展示） -->
       <div class="split-showcase ji-reveal">
-        <div class="ss-visual ss-map-vis">
-          <div class="vm-topbar">
-            <span>全国路网 / 省份下钻</span>
-            <div class="vm-pills"><b>标准路网</b><span>暗夜</span><span>卫星</span></div>
+        <div class="ss-photo-frame dark">
+          <img src="/images/heatmap-showcase.jpg" alt="高德真实路网与全国校招热力地图" class="ss-photo" />
+          <div class="ss-photo-caption">
+            <span>高德路网 · 暗夜 · 卫星三底图切换</span>
+            <b>已落图 9,595 岗</b>
           </div>
-          <div class="vm-road-canvas">
-            <div class="vm-grid-lines" />
-            <span class="vm-region r-bj">北京市 · 2,568</span>
-            <span class="vm-region r-sh">上海市 · 1,458</span>
-            <span class="vm-region r-sz">广东省 · 1,280</span>
-            <span class="vm-region r-cd">四川省 · 420</span>
-          </div>
-          <div class="vm-legend">已落图 9,595 岗 · 全国/远程 741 岗 · 活跃企业 2,667 家次</div>
         </div>
         <div class="ss-copy">
           <span class="ss-tag">01 · REAL ROAD NETWORK MAP</span>
@@ -750,21 +861,13 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- 3. 左图右文：多专职 AI Agent 协同诊断 -->
+      <!-- 3. 左图右文：多专职 AI Agent 协同诊断（高清视觉图展示） -->
       <div class="split-showcase ji-reveal">
-        <div class="ss-visual ss-ai-vis">
-          <div class="va-head"><strong>职析 AI Agents</strong><span>已授权：job · company · user_profile</span></div>
-          <div class="va-trace">
-            <div>✓ 身份与模块权限校验通过（简历匹配 Agent）</div>
-            <div>✓ 检索真实岗位库：命中 8 条不重复在招岗位</div>
-          </div>
-          <div class="va-score-row">
-            <div class="va-ring"><strong>92</strong><small>匹配分</small></div>
-            <div class="va-bars">
-              <span>技能契合 46/50</span>
-              <span>学历条件 20/20</span>
-              <span>城市匹配 15/15</span>
-            </div>
+        <div class="ss-photo-frame light">
+          <img src="/images/ai-workbench-showcase.jpg" alt="JobInsight 多专职 AI Agent 与简历诊断工作台" class="ss-photo" />
+          <div class="ss-photo-caption light">
+            <span>4 大专职 Agent · 流式 Trace 引用</span>
+            <b>匹配分 92%</b>
           </div>
         </div>
         <div class="ss-copy">
@@ -862,19 +965,104 @@ onUnmounted(() => {
       </div>
     </section>
 
-    <section class="ji-container cta-section ji-reveal">
-      <div class="cta-banner">
-        <div>
-          <span class="cta-eyebrow">START YOUR JOURNEY</span>
-          <h2>准备好开启数据驱动的校招季了吗？</h2>
-          <p>30 秒完成免费注册，立即解锁全国省市热力地图、高洞察就业大屏与 AI 校招 Agent。</p>
+    <!-- 板块 4：GitHub 开源项目介绍专区 -->
+    <section class="ji-container section-space ji-reveal">
+      <div class="gh-showcase-card">
+        <div class="gh-left">
+          <div class="gh-eyebrow">
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+              <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/>
+            </svg>
+            <span>OPEN SOURCE ON GITHUB</span>
+            <span class="gh-ver">main · v1.0</span>
+          </div>
+          <h2>代码完全透明，欢迎 Star、Fork 与共建</h2>
+          <p>
+            <strong>Mental-6184 / JobInsight</strong> 采用前后端分离与 Docker Compose 一键部署架构，完整开源飞书多维表格采集脚本、Leaflet 热力地图、就业决策 BI 大屏与多专职 AI Agent 治理代码。
+          </p>
+
+          <div class="gh-clone-box">
+            <code>{{ CLONE_CMD }}</code>
+            <button type="button" class="gh-copy-btn" @click="copyCloneCmd">
+              {{ cloneCopied ? '已复制 ✓' : '复制命令' }}
+            </button>
+          </div>
+
+          <div class="gh-actions">
+            <a :href="GITHUB_URL" target="_blank" rel="noopener noreferrer" class="gh-btn primary">
+              访问 GitHub 仓库 ↗
+            </a>
+            <a :href="`${GITHUB_URL}/stargazers`" target="_blank" rel="noopener noreferrer" class="gh-btn">
+              ★ Star 支持项目
+            </a>
+            <a :href="`${GITHUB_URL}/issues`" target="_blank" rel="noopener noreferrer" class="gh-btn">
+              提交 Issue / 建议
+            </a>
+          </div>
         </div>
-        <div class="cta-actions">
-          <template v-if="!authStore.isAuthenticated">
-            <button type="button" class="cta-btn-white" @click="router.push('/register')">免费注册 →</button>
-            <button type="button" class="cta-btn-ghost" @click="router.push('/login')">已有账号登录</button>
-          </template>
-          <button v-else type="button" class="cta-btn-white" @click="router.push('/explore')">进入求职工作台 →</button>
+
+        <div class="gh-right">
+          <div class="gh-repo-meta">
+            <div class="gh-rm-head">
+              <strong>Mental-6184 / JobInsight</strong>
+              <span>Public</span>
+            </div>
+            <p>校招岗位信息聚合、地理热力雷达、截止日历与 AI Agent 分析平台</p>
+            <div class="gh-stack-grid">
+              <div><b>Backend</b><span>Spring Boot 3.2 · JWT</span></div>
+              <div><b>Frontend</b><span>Vue 3 · TypeScript · Vite</span></div>
+              <div><b>Storage</b><span>MySQL 8.0 · Redis 7</span></div>
+              <div><b>Visual</b><span>Leaflet · ECharts 5</span></div>
+              <div><b>Crawler</b><span>Python · 飞书双表 Gzip</span></div>
+              <div><b>AI Engine</b><span>4 Agents · SSE RAG</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="ji-container cta-section ji-reveal">
+      <div class="cta-launchpad">
+        <div class="cta-glow" aria-hidden="true" />
+        <div class="cta-lp-left">
+          <span class="cta-eyebrow">START YOUR JOURNEY · FREE &amp; OPEN SOURCE</span>
+          <h2>准备好开启数据驱动的校招季了吗？</h2>
+          <p>30 秒完成免费注册，解锁全国省市热力地图、Offer 算账对比、简历一键诊断与 4 大专职 AI Agent。</p>
+
+          <div class="cta-trust-pills">
+            <span><i>✓</i> {{ animatedJobs || '10,336' }}+ 实时在招</span>
+            <span><i>✓</i> 飞书双表自动同步</span>
+            <span><i>✓</i> 免费开源零广告</span>
+          </div>
+
+          <div class="cta-actions">
+            <template v-if="!authStore.isAuthenticated">
+              <button type="button" class="cta-btn-white" @click="router.push('/register')">免费注册 · 立即出发 →</button>
+              <button type="button" class="cta-btn-ghost" @click="router.push('/login')">已有账号登录</button>
+            </template>
+            <button v-else type="button" class="cta-btn-white" @click="router.push('/explore')">进入求职工作台 →</button>
+          </div>
+        </div>
+
+        <div class="cta-lp-right">
+          <button type="button" class="cta-path-card" @click="goFeature('/jobs')">
+            <span class="cpc-tag">应届求职者</span>
+            <strong>精准筛选 &amp; 投递追踪</strong>
+            <small>10,000+ 岗位聚合 · 截止日历 .ics 提醒</small>
+            <em>↗</em>
+          </button>
+          <button type="button" class="cta-path-card" @click="goFeature('/offers')">
+            <span class="cpc-tag blue">决策对比党</span>
+            <strong>热力地图 &amp; Offer 算账</strong>
+            <small>税后年包 · 城市生活成本 · 结余排行</small>
+            <em>↗</em>
+          </button>
+          <a :href="GITHUB_URL" target="_blank" rel="noopener noreferrer" class="cta-path-card">
+            <span class="cpc-tag green">开源开发者</span>
+            <strong>Fork / Star 源码共建</strong>
+            <small>Spring Boot 3 + Vue 3 + Leaflet 全栈</small>
+            <em>↗</em>
+          </a>
         </div>
       </div>
     </section>
@@ -883,7 +1071,7 @@ onUnmounted(() => {
 
 <style scoped>
 .landing-page {
-  padding-bottom: 84px;
+  padding-bottom: 52px;
 }
 .hero-stage {
   position: relative;
@@ -892,18 +1080,40 @@ onUnmounted(() => {
   background: #0a1428;
   padding: 46px 0 36px;
 }
-.amap-bg-layer,
-.echarts-geo-bg {
+.hero-instant-mesh {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 68% 42%, rgba(37, 99, 235, 0.22) 0%, transparent 48%),
+    radial-gradient(circle at 24% 68%, rgba(201, 100, 66, 0.14) 0%, transparent 44%),
+    linear-gradient(135deg, #070e1c 0%, #0d182d 55%, #091224 100%);
+  pointer-events: none;
+  z-index: 0;
+}
+.leaflet-bg-layer {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   pointer-events: none;
   z-index: 0;
+  background: transparent;
+  opacity: 0.92;
+  transition: opacity 0.45s ease;
 }
-.amap-bg-layer { opacity: 0; transition: opacity 0.5s ease; }
-.amap-bg-layer.active { opacity: 0.72; }
-.echarts-geo-bg { opacity: 0.96; }
+/* 高德瓦片暗夜深蓝滤镜（零 API Key、多域名分片秒开、保留真实路网/水系/境界） */
+:deep(.leaflet-bg-layer .leaflet-tile-pane) {
+  filter: invert(92%) hue-rotate(188deg) brightness(0.68) contrast(1.16) saturate(0.88);
+  opacity: 0.55;
+  transition: opacity 0.55s ease;
+}
+:deep(.leaflet-bg-layer.tiles-ready .leaflet-tile-pane) {
+  opacity: 0.9;
+}
+:deep(.leaflet-bg-layer .leaflet-container),
+.leaflet-bg-layer {
+  background: transparent !important;
+}
 
 /* 仅左侧文字下方柔化遮罩，右半边高德地图清晰透出 */
 .hero-scrim {
@@ -1003,63 +1213,368 @@ onUnmounted(() => {
   cursor: pointer;
 }
 .btn-outline:hover { background: rgba(255, 255, 255, 0.2); }
+.btn-gh-pill {
+  height: 48px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(20, 20, 19, 0.45);
+  color: #e2e8f0;
+  font-size: 13.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+.btn-gh-pill:hover {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.42);
+  color: #ffffff;
+}
 .hero-stats { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
 .hs-item strong { display: block; font-size: 28px; font-weight: 700; color: #ffffff; font-variant-numeric: tabular-nums; }
 .hs-item span { font-size: 12px; color: #cbd5e1; }
 .hs-div { width: 1px; height: 34px; background: rgba(255, 255, 255, 0.18); }
 
-.radar-card {
-  padding: 20px;
-  border-radius: 28px;
-  background: rgba(15, 23, 42, 0.68);
-  backdrop-filter: blur(18px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow: 0 28px 64px rgba(0, 0, 0, 0.38);
+/* 创新重设计：GEO-ORBIT RADAR 地理轨迹轨道仪（图5） */
+.geo-orbit-console {
+  position: relative;
+  overflow: hidden;
+  padding: 18px;
+  border-radius: 22px;
+  background: rgba(11, 16, 28, 0.76);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow: 0 28px 64px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
-.rc-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-.rc-brand { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: #e2e8f0; }
-.rc-live { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: rgba(16, 185, 129, 0.2); color: #34d399; }
-.rc-live i { width: 6px; height: 6px; border-radius: 50%; background: #34d399; }
-.rc-spotlight {
-  padding: 18px;
-  border-radius: 20px;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  animation: jiFadeUp 0.35s ease;
-  min-width: 0;
+.goc-sweep {
+  position: absolute;
+  top: -110px;
+  right: -90px;
+  width: 280px;
+  height: 280px;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, rgba(201, 100, 66, 0.22), rgba(56, 189, 248, 0.08) 25%, transparent 55%);
+  animation: spinSlow 11s linear infinite;
+  pointer-events: none;
 }
-.rc-loc-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
-.rc-pin-tag { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: rgba(52, 211, 153, 0.2); color: #6ee7b7; }
-.rc-coords { font-size: 11px; font-family: ui-monospace, SFMono-Regular, monospace; color: #cbd5e1; }
-.rc-company { margin: 0 0 8px; font-size: 19px; font-weight: 700; color: #ffffff; word-break: break-word; }
-.rc-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12.5px; color: #cbd5e1; }
-.rc-jobs { color: #93c5fd; font-weight: 600; }
-.rc-carousel-dots { display: flex; flex-wrap: wrap; gap: 6px; }
-.rc-dot-pill {
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.06);
-  color: #cbd5e1;
-  font-size: 11.5px;
-  padding: 4px 11px;
+.goc-head {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.goc-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #e2e8f0;
+}
+.goc-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.goc-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 2px 8px;
   border-radius: 999px;
+  background: rgba(16, 185, 129, 0.18);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  color: #6ee7b7;
+}
+.goc-live i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #34d399;
+}
+.goc-ctrl {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #e2e8f0;
+  font-size: 14px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
 }
-.rc-dot-pill.active, .rc-dot-pill:hover { background: #fcfbf8; color: #1c1917; border-color: #fcfbf8; font-weight: 600; }
-.rc-foot-btn {
-  width: 100%;
-  padding: 12px 16px;
+.goc-ctrl:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+.goc-progress-bar {
+  position: relative;
+  z-index: 1;
+  height: 2px;
   border-radius: 999px;
-  border: 1px solid rgba(147, 197, 253, 0.3);
-  background: rgba(37, 99, 235, 0.28);
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+}
+.goc-progress-bar span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #c96442, #f4b084);
+  transition: width 0.09s linear;
+}
+.goc-core {
+  position: relative;
+  z-index: 1;
+  padding: 15px 16px;
+  border-radius: 15px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.035));
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  animation: jiFadeUp 0.28s ease;
+}
+.goc-core-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.goc-pin-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #f4b084;
+  background: rgba(201, 100, 66, 0.2);
+  border: 1px solid rgba(244, 176, 132, 0.3);
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+.goc-pin-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #f4b084;
+}
+.goc-coords {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 11px;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+.goc-core-mid {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.goc-monogram {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, #c96442, #7c2d12);
+  color: #ffffff;
+  font-size: 17px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 8px 18px rgba(201, 100, 66, 0.28);
+}
+.goc-core-info {
+  min-width: 0;
+  flex: 1;
+}
+.goc-company {
+  margin: 0 0 6px;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #ffffff;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.goc-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.goc-tags span {
+  font-size: 11px;
+  color: #cbd5e1;
+  background: rgba(255, 255, 255, 0.08);
+  padding: 1px 7px;
+  border-radius: 5px;
+}
+.goc-core-metrics {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.goc-job-stat {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+.goc-job-stat strong {
+  font-size: 22px;
+  font-weight: 700;
+  color: #6ee7b7;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.goc-job-stat span {
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+.goc-signal-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 22px;
+}
+.goc-signal-bars i {
+  width: 4px;
+  border-radius: 2px;
+  background: rgba(148, 163, 184, 0.35);
+}
+.goc-signal-bars i.hot {
+  background: #f4b084;
+}
+
+.goc-matrix {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.goc-node {
+  padding: 7px 8px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.04);
+  color: #cbd5e1;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.16s ease;
+}
+.goc-node:hover {
+  border-color: rgba(244, 176, 132, 0.4);
+  background: rgba(255, 255, 255, 0.09);
+  transform: translateY(-1px);
+}
+.goc-node.active {
+  background: rgba(201, 100, 66, 0.2);
+  border-color: rgba(244, 176, 132, 0.65);
+  color: #ffffff;
+}
+.goc-node-top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 5px;
+}
+.goc-node-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #475569;
+  flex-shrink: 0;
+}
+.goc-node.active .goc-node-dot {
+  background: #f4b084;
+}
+.goc-node-city {
+  font-size: 11px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+.goc-node-top em {
+  font-style: normal;
+  font-size: 10px;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+.goc-node.active .goc-node-top em {
+  color: #f4b084;
+}
+.goc-node-bar {
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.goc-node-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: rgba(96, 165, 250, 0.55);
+}
+.goc-node.active .goc-node-bar i {
+  background: #f4b084;
+}
+
+.goc-telemetry-strip {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: #94a3b8;
+  padding: 2px 2px 0;
+}
+.goc-telemetry-strip b {
+  color: #cbd5e1;
+  font-weight: 600;
+  margin-right: 4px;
+}
+
+.goc-foot-btn {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  padding: 11px 16px;
+  border-radius: 12px;
+  border: 0;
+  background: #c96442;
   color: #ffffff;
   font-size: 12.5px;
+  font-weight: 600;
   display: flex;
   justify-content: space-between;
   align-items: center;
   cursor: pointer;
+  transition: background-color 0.16s ease, transform 0.16s ease;
+}
+.goc-foot-btn:hover {
+  background: #b85334;
+  transform: translateY(-1px);
 }
 .scroll-cue {
   position: relative;
@@ -1111,6 +1626,19 @@ onUnmounted(() => {
 .vt-dots i:nth-child(2) { background: #f59e0b; }
 .vt-dots i:nth-child(3) { background: #10b981; }
 .vt-title { font-size: 12.5px; font-weight: 600; color: var(--ji-text-secondary); }
+.vt-controls { display: inline-flex; align-items: center; gap: 8px; }
+.vt-timecode { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11.5px; color: var(--ji-text-tertiary); font-variant-numeric: tabular-nums; }
+.vt-speed-btn {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--ji-border);
+  background: transparent;
+  color: var(--ji-text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.vt-speed-btn:hover { background: var(--ji-surface); color: var(--ji-ink); }
 .vt-play-btn {
   padding: 5px 14px;
   border-radius: 999px;
@@ -1120,6 +1648,42 @@ onUnmounted(() => {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+}
+.reel-img-frame {
+  position: relative;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  aspect-ratio: 16 / 9;
+  background: #0d1117;
+}
+.reel-ken-burns {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  animation: kenBurns 9s ease-in-out infinite alternate;
+}
+@keyframes kenBurns {
+  from { transform: scale(1) translate(0, 0); }
+  to { transform: scale(1.07) translate(-1.2%, -0.8%); }
+}
+.reel-live-chip {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(244, 176, 132, 0.45);
+  color: #f4b084;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+.reel-live-chip.emerald {
+  border-color: rgba(52, 211, 153, 0.45);
+  color: #6ee7b7;
 }
 .vt-stage {
   position: relative;
@@ -1292,24 +1856,149 @@ onUnmounted(() => {
 .bento-item h3 { margin: 0 0 8px; font-size: 18px; color: var(--ji-ink); }
 .bento-item p { margin: 0; font-size: 13.5px; line-height: 1.7; color: var(--ji-text-secondary); }
 
-.cta-section { padding-top: 72px; }
-.cta-banner {
+.cta-section { padding-top: 56px; }
+.cta-launchpad {
+  position: relative;
+  overflow: hidden;
   padding: 40px 44px;
-  border-radius: 28px;
-  background: #1c1917;
-  color: #ffffff;
-  display: flex;
-  justify-content: space-between;
+  border-radius: 26px;
+  background: #141413;
+  color: #faf9f5;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 36px;
   align-items: center;
-  gap: 24px;
-  flex-wrap: wrap;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+  background-size: 22px 22px;
 }
-.cta-eyebrow { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: 0.14em; color: #93c5fd; margin-bottom: 8px; }
-.cta-banner h2 { margin: 0 0 8px; font-size: 26px; }
-.cta-banner p { margin: 0; color: #d6d3d1; font-size: 14.5px; }
+.cta-glow {
+  position: absolute;
+  top: -120px;
+  left: -80px;
+  width: 360px;
+  height: 360px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(201, 100, 66, 0.28) 0%, transparent 65%);
+  pointer-events: none;
+}
+.cta-lp-left, .cta-lp-right { position: relative; z-index: 1; min-width: 0; }
+.cta-eyebrow {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #f4b084;
+  margin-bottom: 10px;
+}
+.cta-lp-left h2 {
+  margin: 0 0 10px;
+  font-size: 29px;
+  letter-spacing: -0.025em;
+  color: #ffffff;
+}
+.cta-lp-left p {
+  margin: 0 0 18px;
+  color: #c8c6be;
+  font-size: 14.5px;
+  line-height: 1.7;
+  max-width: 520px;
+}
+.cta-trust-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 22px;
+}
+.cta-trust-pills span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #e2e1db;
+  font-size: 12px;
+}
+.cta-trust-pills i { font-style: normal; color: #6ee7b7; font-weight: 700; }
 .cta-actions { display: flex; gap: 12px; flex-wrap: wrap; }
-.cta-btn-white { height: 46px; padding: 0 26px; border-radius: 999px; border: 0; background: #fcfbf8; color: #1c1917; font-size: 14.5px; font-weight: 600; cursor: pointer; }
-.cta-btn-ghost { height: 46px; padding: 0 22px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.28); background: transparent; color: #ffffff; font-size: 14.5px; cursor: pointer; }
+.cta-btn-white {
+  height: 46px;
+  padding: 0 26px;
+  border-radius: 999px;
+  border: 0;
+  background: #faf9f5;
+  color: #141413;
+  font-size: 14.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.16s ease, background-color 0.16s ease;
+}
+.cta-btn-white:hover { background: #ffffff; transform: translateY(-1px); }
+.cta-btn-ghost {
+  height: 46px;
+  padding: 0 22px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.05);
+  color: #ffffff;
+  font-size: 14px;
+  cursor: pointer;
+}
+.cta-btn-ghost:hover { background: rgba(255, 255, 255, 0.14); }
+
+.cta-lp-right {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cta-path-card {
+  position: relative;
+  width: 100%;
+  padding: 14px 40px 14px 16px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(255, 255, 255, 0.055);
+  backdrop-filter: blur(8px);
+  color: #faf9f5;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.16s ease;
+}
+.cta-path-card:hover {
+  border-color: rgba(244, 176, 132, 0.5);
+  background: rgba(255, 255, 255, 0.1);
+  transform: translateX(3px);
+}
+.cpc-tag {
+  display: inline-block;
+  align-self: flex-start;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 8px;
+  border-radius: 5px;
+  background: rgba(201, 100, 66, 0.22);
+  color: #f4b084;
+  margin-bottom: 2px;
+}
+.cpc-tag.blue { background: rgba(59, 130, 246, 0.22); color: #93c5fd; }
+.cpc-tag.green { background: rgba(16, 185, 129, 0.22); color: #6ee7b7; }
+.cta-path-card strong { font-size: 14.5px; color: #ffffff; }
+.cta-path-card small { font-size: 12px; color: #a8a7a1; }
+.cta-path-card em {
+  position: absolute;
+  right: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-style: normal;
+  font-size: 15px;
+  color: #f4b084;
+}
 
 /* 访客 IP 地理定位信息条 */
 .ip-guest-band { padding-top: 26px; }
@@ -1400,9 +2089,246 @@ onUnmounted(() => {
 .av3 { background: #2f4842; }
 .av4 { background: linear-gradient(135deg,#0f172a,#38bdf8); }
 
+.ss-photo-frame {
+  position: relative;
+  border-radius: 20px;
+  overflow: hidden;
+  border: 1px solid rgba(20, 20, 19, 0.1);
+  aspect-ratio: 16 / 9;
+  box-shadow: 0 18px 42px -22px rgba(20, 20, 19, 0.25);
+}
+.ss-photo-frame.dark { background: #141413; }
+.ss-photo-frame.light { background: #faf9f5; }
+.ss-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ss-photo-frame:hover .ss-photo { transform: scale(1.035); }
+.ss-photo-caption {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 13px;
+  border-radius: 10px;
+  background: rgba(20, 20, 19, 0.8);
+  backdrop-filter: blur(10px);
+  color: #faf9f5;
+  font-size: 11.5px;
+}
+.ss-photo-caption b { color: #f4b084; white-space: nowrap; }
+.ss-photo-caption.light {
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(20, 20, 19, 0.08);
+  color: #141413;
+}
+.ss-photo-caption.light b { color: #c96442; }
+
+/* GitHub 开源项目专区 */
+.gh-showcase-card {
+  display: grid;
+  grid-template-columns: 1.2fr 0.8fr;
+  gap: 36px;
+  align-items: center;
+  padding: 36px 40px;
+  border-radius: 26px;
+  background: #141413;
+  color: #faf9f5;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background-image:
+    radial-gradient(circle at 86% 18%, rgba(201, 100, 66, 0.2) 0%, transparent 45%),
+    linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+  background-size: auto, 28px 28px, 28px 28px;
+}
+.gh-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #f4b084;
+  margin-bottom: 12px;
+}
+.gh-ver {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #d6d4cd;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.gh-left h2 {
+  margin: 0 0 12px;
+  font-size: 28px;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+}
+.gh-left p {
+  margin: 0 0 18px;
+  font-size: 14px;
+  line-height: 1.75;
+  color: #b7b5ad;
+}
+.gh-left p strong { color: #faf9f5; }
+.gh-clone-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 10px 10px 14px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  margin-bottom: 18px;
+}
+.gh-clone-box code {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 12.5px;
+  color: #6ee7b7;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.gh-copy-btn {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.12);
+  color: #faf9f5;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.gh-copy-btn:hover { background: rgba(255, 255, 255, 0.22); }
+.gh-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.gh-btn {
+  padding: 10px 18px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.06);
+  color: #faf9f5;
+  font-size: 13px;
+  font-weight: 600;
+  transition: background-color 0.15s ease, transform 0.15s ease;
+}
+.gh-btn:hover { background: rgba(255, 255, 255, 0.15); transform: translateY(-1px); }
+.gh-btn.primary { background: #faf9f5; color: #141413; border-color: #faf9f5; }
+.gh-btn.primary:hover { background: #e8e6df; }
+
+.gh-repo-meta {
+  padding: 20px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+}
+.gh-rm-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.gh-rm-head strong { font-size: 14.5px; color: #ffffff; }
+.gh-rm-head span {
+  font-size: 10.5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #cbd5e1;
+}
+.gh-repo-meta p {
+  margin: 0 0 14px;
+  font-size: 12.5px;
+  color: #a8a7a1;
+  line-height: 1.55;
+}
+.gh-stack-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.gh-stack-grid div {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.gh-stack-grid b { display: block; font-size: 10px; color: #f4b084; margin-bottom: 2px; letter-spacing: 0.04em; text-transform: uppercase; }
+.gh-stack-grid span { font-size: 12px; color: #e2e1db; font-weight: 500; }
+
 @media (max-width: 980px) {
-  .hero-inner, .scene-box, .vt-scene-tabs, .timeline-flow, .compare-grid, .bento-grid, .split-showcase, .split-showcase.reverse {
+  .hero-inner, .scene-box, .vt-scene-tabs, .timeline-flow, .compare-grid, .bento-grid, .split-showcase, .split-showcase.reverse, .gh-showcase-card, .cta-launchpad {
     grid-template-columns: 1fr;
   }
+  .goc-matrix {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+</style>
+
+<style>
+/* Leaflet 动态背景脉冲标记与飞线样式（非 scoped，供 L.divIcon / SVG 路径直接渲染） */
+.ji-bg-radar-pin {
+  background: transparent !important;
+  border: 0 !important;
+}
+.jbrp-wrap {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.jbrp-core {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #f4b084;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 16px rgba(244, 176, 132, 0.95);
+  z-index: 2;
+}
+.jbrp-ring {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid rgba(244, 176, 132, 0.85);
+  animation: jiRadarPulse 2s ease-out infinite;
+}
+.jbrp-tag {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 3px 9px;
+  border-radius: 7px;
+  background: rgba(11, 16, 28, 0.88);
+  border: 1px solid rgba(244, 176, 132, 0.45);
+  color: #faf9f5;
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+}
+.ji-orbit-arc {
+  animation: jiArcFlow 18s linear infinite;
+}
+@keyframes jiRadarPulse {
+  0% { transform: scale(0.75); opacity: 0.9; }
+  100% { transform: scale(2.6); opacity: 0; }
+}
+@keyframes jiArcFlow {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: -120; }
 }
 </style>

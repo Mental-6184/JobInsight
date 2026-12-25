@@ -1,16 +1,214 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Calendar, ArrowLeft, ArrowRight, CopyDocument } from '@element-plus/icons-vue'
+import { Calendar, ArrowLeft, ArrowRight, CopyDocument, Download, Plus, Delete } from '@element-plus/icons-vue'
 import { searchJobsApi, listCompaniesApi } from '@/api/job'
+import { downloadIcsFile, type CalendarExportEvent } from '@/utils/exportIcs'
 import type { CompanyVO, JobVO } from '@/types/api'
 import { ElMessage } from 'element-plus'
 
+interface CampusTalkEvent {
+  id: string
+  title: string
+  organizer: string
+  date: string
+  startTime: string
+  endTime: string
+  mode: '线上宣讲' | '线下宣讲' | '双选会'
+  location: string
+  link?: string
+  isSample?: boolean
+}
+
+const TALK_STORAGE_KEY = 'ji_campus_talks_v1'
 const router = useRouter()
-const activeTab = ref<'calendar' | 'referrals'>('calendar')
+const activeTab = ref<'calendar' | 'talks' | 'referrals'>('calendar')
 const loading = ref(true)
 const deadlineJobs = ref<JobVO[]>([])
 const hotCompanies = ref<CompanyVO[]>([])
+
+const sampleTalks: CampusTalkEvent[] = [
+  {
+    id: 'tk-1',
+    title: '2027 届秋招核心研发专场空中宣讲会',
+    organizer: '华为技术有限公司',
+    date: '2026-12-28',
+    startTime: '19:00',
+    endTime: '20:30',
+    mode: '线上宣讲',
+    location: '线上直播（腾讯会议 / 官方校招频道）',
+    isSample: true
+  },
+  {
+    id: 'tk-2',
+    title: '高校毕业生央国企 / 银行科技岗冬季双选会',
+    organizer: '校就业指导中心',
+    date: '2026-12-30',
+    startTime: '13:30',
+    endTime: '17:00',
+    mode: '双选会',
+    location: '大学生活动中心一楼招聘大厅',
+    isSample: true
+  },
+  {
+    id: 'tk-3',
+    title: 'AI 与云计算工程专场技术分享 & 答疑',
+    organizer: '阿里云智能',
+    date: '2027-01-04',
+    startTime: '19:30',
+    endTime: '21:00',
+    mode: '线上宣讲',
+    location: '线上直播间',
+    isSample: true
+  }
+]
+
+function loadTalks(): CampusTalkEvent[] {
+  try {
+    const raw = localStorage.getItem(TALK_STORAGE_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed) && parsed.length) return parsed
+    }
+  } catch {
+    // ignore
+  }
+  return sampleTalks.map((t) => ({ ...t }))
+}
+
+const campusTalks = ref<CampusTalkEvent[]>(loadTalks())
+const talkDialogOpen = ref(false)
+const talkForm = reactive({
+  title: '',
+  organizer: '',
+  date: '',
+  startTime: '19:00',
+  endTime: '20:30',
+  mode: '线上宣讲' as CampusTalkEvent['mode'],
+  location: '',
+  link: ''
+})
+
+watch(
+  campusTalks,
+  (val) => {
+    try {
+      localStorage.setItem(TALK_STORAGE_KEY, JSON.stringify(val))
+    } catch {
+      // ignore
+    }
+  },
+  { deep: true }
+)
+
+function exportSingleJobIcs(job: JobVO) {
+  const date = parseDeadlineDate(job)
+  if (!date) {
+    ElMessage.warning('该岗位暂无精确截止日期')
+    return
+  }
+  const ev: CalendarExportEvent = {
+    uid: `job-ddl-${job.id}`,
+    title: `【截止】${job.companyName} - ${job.title}`,
+    date,
+    location: job.city || '全国',
+    description: `薪资：${job.salaryRaw || '面议'} | 学历：${job.educationReq || '本科'} | 批次：${job.recruitBatch || '校招'}`,
+    url: job.applyUrl || undefined
+  }
+  downloadIcsFile([ev], `jobinsight-ddl-${job.id}.ics`)
+  ElMessage.success('已导出 .ics 文件，双击即可导入手机/电脑日历')
+}
+
+function exportMonthAllIcs() {
+  const monthPrefix = `${viewYear.value}-${pad(viewMonth.value + 1)}`
+  const events: CalendarExportEvent[] = []
+  for (const j of deadlineJobs.value) {
+    const d = parseDeadlineDate(j)
+    if (d && d.startsWith(monthPrefix)) {
+      events.push({
+        uid: `job-ddl-${j.id}`,
+        title: `【网申截止】${j.companyName} - ${j.title}`,
+        date: d,
+        location: j.city || '全国',
+        description: `薪资：${j.salaryRaw || '面议'} | 批次：${j.recruitBatch || '校招'}`,
+        url: j.applyUrl || undefined
+      })
+    }
+  }
+  for (const t of campusTalks.value) {
+    if (t.date.startsWith(monthPrefix)) {
+      events.push({
+        uid: `talk-${t.id}`,
+        title: `【${t.mode}】${t.organizer} · ${t.title}`,
+        date: t.date,
+        startTime: t.startTime,
+        endTime: t.endTime,
+        location: t.location,
+        url: t.link || undefined
+      })
+    }
+  }
+  if (!events.length) {
+    ElMessage.warning(`${monthPrefix} 暂无可导出的截止或宣讲日程`)
+    return
+  }
+  downloadIcsFile(events, `jobinsight-${monthPrefix}.ics`)
+  ElMessage.success(`已导出 ${events.length} 条日程至 ${monthPrefix}.ics`)
+}
+
+function exportTalkIcs(t: CampusTalkEvent) {
+  downloadIcsFile(
+    [
+      {
+        uid: `talk-${t.id}`,
+        title: `【${t.mode}】${t.organizer} · ${t.title}`,
+        date: t.date,
+        startTime: t.startTime,
+        endTime: t.endTime,
+        location: t.location,
+        url: t.link || undefined
+      }
+    ],
+    `talk-${t.id}.ics`
+  )
+  ElMessage.success('已导出宣讲/双选会日程 .ics')
+}
+
+function openAddTalk() {
+  talkForm.title = ''
+  talkForm.organizer = ''
+  talkForm.date = `${viewYear.value}-${pad(viewMonth.value + 1)}-${pad(Math.min(28, now.getDate() + 2))}`
+  talkForm.startTime = '19:00'
+  talkForm.endTime = '20:30'
+  talkForm.mode = '线上宣讲'
+  talkForm.location = ''
+  talkForm.link = ''
+  talkDialogOpen.value = true
+}
+
+function saveTalk() {
+  if (!talkForm.title.trim() || !talkForm.date) {
+    ElMessage.warning('请填写宣讲标题与日期')
+    return
+  }
+  campusTalks.value.unshift({
+    id: `tk-${Date.now()}`,
+    title: talkForm.title.trim(),
+    organizer: talkForm.organizer.trim() || '招聘单位',
+    date: talkForm.date,
+    startTime: talkForm.startTime || '19:00',
+    endTime: talkForm.endTime || '20:30',
+    mode: talkForm.mode,
+    location: talkForm.location.trim() || '待通知',
+    link: talkForm.link.trim() || undefined
+  })
+  talkDialogOpen.value = false
+  ElMessage.success('已添加宣讲/双选会日程')
+}
+
+function removeTalk(id: string) {
+  campusTalks.value = campusTalks.value.filter((t) => t.id !== id)
+}
 
 const now = new Date()
 const viewYear = ref(now.getFullYear())
@@ -121,13 +319,22 @@ onMounted(async () => {
         <h1>校招截止日历与内推热度榜</h1>
         <p>聚合真实网申截止日期提醒与活跃企业热度，助你不错过黄金投递窗口</p>
       </div>
-      <div class="tab-switch">
-        <button type="button" :class="{ active: activeTab === 'calendar' }" @click="activeTab = 'calendar'">
-          <el-icon><Calendar /></el-icon> 截止日历
+      <div class="header-right-tools">
+        <button type="button" class="ics-export-btn" @click="exportMonthAllIcs">
+          <el-icon><Download /></el-icon>
+          <span>导出本月 .ics 日历</span>
         </button>
-        <button type="button" :class="{ active: activeTab === 'referrals' }" @click="activeTab = 'referrals'">
-          热度榜与内推码
-        </button>
+        <div class="tab-switch">
+          <button type="button" :class="{ active: activeTab === 'calendar' }" @click="activeTab = 'calendar'">
+            <el-icon><Calendar /></el-icon> 网申截止
+          </button>
+          <button type="button" :class="{ active: activeTab === 'talks' }" @click="activeTab = 'talks'">
+            宣讲双选
+          </button>
+          <button type="button" :class="{ active: activeTab === 'referrals' }" @click="activeTab = 'referrals'">
+            热度榜与内推
+          </button>
+        </div>
       </div>
     </header>
 
@@ -182,13 +389,86 @@ onMounted(async () => {
               <span class="di-date">{{ j.deadlineRaw || parseDeadlineDate(j) }}</span>
             </div>
             <div class="di-title">{{ j.title }}</div>
-            <div class="di-meta">{{ j.city || '全国' }} · {{ j.salaryRaw || '薪资面议' }}</div>
+            <div class="di-meta-row">
+              <div class="di-meta">{{ j.city || '全国' }} · {{ j.salaryRaw || '薪资面议' }}</div>
+              <button type="button" class="mini-ics-btn" title="导出此岗位截止提醒到手机日历" @click.stop="exportSingleJobIcs(j)">
+                .ics ↗
+              </button>
+            </div>
           </div>
         </div>
       </aside>
     </div>
 
-    <!-- 2. 活跃企业热度榜 & 内推码共享池 -->
+    <!-- 2. 宣讲会 / 双选会日历 -->
+    <div v-else-if="activeTab === 'talks'" class="talks-section">
+      <div class="ref-card">
+        <div class="talks-head">
+          <div>
+            <h3>近期宣讲会与线下双选会</h3>
+            <p class="talks-sub">支持一键导出 `.ics` 文件到 iPhone / Android / Outlook 系统日历（提前 1 天自动提醒）</p>
+          </div>
+          <button type="button" class="add-talk-btn" @click="openAddTalk">
+            <el-icon><Plus /></el-icon>
+            <span>新增日程</span>
+          </button>
+        </div>
+
+        <div class="talks-list">
+          <article v-for="t in campusTalks" :key="t.id" class="talk-item">
+            <div class="tk-date-box">
+              <strong>{{ t.date.slice(5) }}</strong>
+              <span>{{ t.startTime }}</span>
+            </div>
+            <div class="tk-main">
+              <div class="tk-tags">
+                <span class="tk-mode" :class="{ fair: t.mode === '双选会' }">{{ t.mode }}</span>
+                <span v-if="t.isSample" class="tk-sample">示例日程</span>
+                <strong class="tk-org">{{ t.organizer }}</strong>
+              </div>
+              <h4>{{ t.title }}</h4>
+              <p>{{ t.location }} · {{ t.startTime }}–{{ t.endTime }}</p>
+            </div>
+            <div class="tk-actions">
+              <button type="button" class="copy-btn" @click="exportTalkIcs(t)">
+                <el-icon><Download /></el-icon> 导出 .ics
+              </button>
+              <button v-if="!t.isSample" type="button" class="tk-del" title="删除" @click="removeTalk(t.id)">
+                <el-icon><Delete /></el-icon>
+              </button>
+            </div>
+          </article>
+        </div>
+      </div>
+
+      <el-dialog v-model="talkDialogOpen" title="添加宣讲会 / 双选会日程" width="480px" align-center>
+        <el-form label-width="80px">
+          <el-form-item label="活动标题"><el-input v-model="talkForm.title" placeholder="如：XX 集团校园宣讲会" /></el-form-item>
+          <el-form-item label="主办单位"><el-input v-model="talkForm.organizer" placeholder="公司或高校就业中心" /></el-form-item>
+          <el-form-item label="类型">
+            <el-select v-model="talkForm.mode" style="width: 100%">
+              <el-option v-for="m in ['线上宣讲', '线下宣讲', '双选会']" :key="m" :label="m" :value="m" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="日期">
+            <el-date-picker v-model="talkForm.date" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+          </el-form-item>
+          <el-form-item label="时间">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%">
+              <el-input v-model="talkForm.startTime" placeholder="19:00" />
+              <el-input v-model="talkForm.endTime" placeholder="20:30" />
+            </div>
+          </el-form-item>
+          <el-form-item label="地点/链接"><el-input v-model="talkForm.location" placeholder="线上会议号或教学楼/体育馆" /></el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="talkDialogOpen = false">取消</el-button>
+          <el-button type="primary" @click="saveTalk">保存并加入日历</el-button>
+        </template>
+      </el-dialog>
+    </div>
+
+    <!-- 3. 活跃企业热度榜 & 内推码共享池 -->
     <div v-else class="ref-section">
       <div class="ref-card">
         <h3>校招内推码共享池</h3>
@@ -296,7 +576,50 @@ onMounted(async () => {
 .hc-info small { font-size: 11px; color: var(--ji-text-tertiary); }
 .hc-jobs { font-size: 11.5px; font-weight: 600; color: var(--ji-ink); white-space: nowrap; }
 
+.header-right-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ics-export-btn {
+  display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 13px;
+  border-radius: 9px; border: 1px solid rgba(20,20,19,0.14); background: #141413; color: #faf9f5;
+  font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.ics-export-btn:hover { background: #c96442; border-color: #c96442; }
+.di-meta-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.mini-ics-btn {
+  border: 1px solid rgba(20,20,19,0.12); background: #ffffff; color: #c96442;
+  font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 5px; cursor: pointer;
+}
+.mini-ics-btn:hover { background: #fdf2ec; }
+
+.talks-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.talks-head h3 { margin: 0 0 4px; font-size: 16px; color: var(--ji-ink); }
+.talks-sub { margin: 0; font-size: 12.5px; color: var(--ji-text-secondary); }
+.add-talk-btn {
+  display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 14px;
+  border-radius: 9px; border: 0; background: #141413; color: #faf9f5; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.add-talk-btn:hover { background: #c96442; }
+.talks-list { display: flex; flex-direction: column; gap: 10px; }
+.talk-item {
+  display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; align-items: center; gap: 14px;
+  padding: 14px 16px; border-radius: 12px; background: #faf9f5; border: 1px solid rgba(20,20,19,0.07);
+}
+.tk-date-box {
+  padding: 8px 6px; border-radius: 9px; background: #141413; color: #faf9f5; text-align: center;
+}
+.tk-date-box strong { display: block; font-size: 15px; line-height: 1.2; color: #f4b084; font-variant-numeric: tabular-nums; }
+.tk-date-box span { font-size: 11px; color: #d6d4cd; }
+.tk-main { min-width: 0; }
+.tk-tags { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-bottom: 4px; }
+.tk-mode { font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 5px; background: #eff6ff; color: #2563eb; }
+.tk-mode.fair { background: #fdf2ec; color: #c96442; }
+.tk-sample { font-size: 10.5px; padding: 1px 6px; border-radius: 5px; background: #f2f0ea; color: #5e5d59; }
+.tk-org { font-size: 12.5px; color: var(--ji-ink); }
+.tk-main h4 { margin: 0 0 3px; font-size: 14.5px; color: var(--ji-ink); }
+.tk-main p { margin: 0; font-size: 12px; color: var(--ji-text-secondary); }
+.tk-actions { display: flex; align-items: center; gap: 6px; }
+.tk-del { width: 28px; height: 28px; border-radius: 7px; border: 0; background: transparent; color: #b91c1c; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+
 @media (max-width: 980px) {
-  .cal-grid, .hot-comp-grid { grid-template-columns: 1fr; }
+  .cal-grid, .hot-comp-grid, .talk-item { grid-template-columns: 1fr; }
 }
 </style>

@@ -1,15 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { Search, User, Setting, MagicStick, SwitchButton, ArrowRight, Bell, ArrowDown } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { logoutApi } from '@/api/auth'
 import { getPublicNoticesApi, searchJobsApi } from '@/api/job'
-import { formatDateTime } from '@/utils/format'
 import type { JobVO } from '@/types/api'
 import { ElMessage } from 'element-plus'
 import BrandLogo from '@/components/BrandLogo.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
+import NoticeModal, { type NoticeItem } from '@/components/NoticeModal.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -18,13 +18,91 @@ const isScrolled = ref(false)
 const accountPopoverOpen = ref(false)
 
 const noticeDrawerOpen = ref(false)
-const notices = ref<Array<{ id: number; title: string; content: string; noticeType?: string; publishedAt?: string }>>([])
+const notices = ref<NoticeItem[]>([])
 
 const cmdOpen = ref(false)
 const cmdQuery = ref('')
 const cmdLoading = ref(false)
 const cmdResults = ref<JobVO[]>([])
 let cmdTimer: number | undefined
+
+// 动态滑动下划线 + 悬浮柔光胶囊（Vercel / Linear 风格）
+const navRef = ref<HTMLElement | null>(null)
+const navItems = [
+  { label: '求职首页', to: '/explore', match: (p: string) => p === '/explore' },
+  { label: '岗位聚合', to: '/jobs', match: (p: string) => p.startsWith('/jobs') },
+  { label: '企业名录', to: '/companies', match: (p: string) => p.startsWith('/companies') || p.startsWith('/interviews') },
+  { label: '截止日历', to: '/calendar', match: (p: string) => p === '/calendar' },
+  { label: '就业分析', to: '/analysis', match: (p: string) => p === '/analysis' || p === '/map' || p === '/offers' },
+  { label: 'AI 助手', to: '/ai', match: (p: string) => p === '/ai' || p === '/resume' }
+]
+const indicatorStyle = ref<{ transform: string; width: string; opacity: number }>({
+  transform: 'translateX(0px)',
+  width: '0px',
+  opacity: 0
+})
+const isHoveringNav = ref(false)
+let navInitialized = false
+
+function moveLineToEl(el: HTMLElement | null) {
+  const nav = navRef.value
+  if (!nav || !el) return
+  const navRect = nav.getBoundingClientRect()
+  const elRect = el.getBoundingClientRect()
+  const padX = 12
+  const left = elRect.left - navRect.left
+  const lineLeft = left + padX
+  const lineWidth = Math.max(20, elRect.width - padX * 2)
+
+  indicatorStyle.value = {
+    transform: `translateX(${lineLeft}px)`,
+    width: `${lineWidth}px`,
+    opacity: 1
+  }
+}
+
+function getActiveNavEl(): HTMLElement | null {
+  const nav = navRef.value
+  if (!nav) return null
+  return nav.querySelector<HTMLElement>('.nav-item.active')
+}
+
+function syncActiveIndicator() {
+  nextTick(() => {
+    const activeEl = getActiveNavEl()
+    if (activeEl) {
+      moveLineToEl(activeEl)
+      navInitialized = true
+    } else if (!navInitialized) {
+      indicatorStyle.value = { ...indicatorStyle.value, opacity: 0 }
+    }
+  })
+}
+
+function onNavItemEnter(e: MouseEvent) {
+  isHoveringNav.value = true
+  moveLineToEl(e.currentTarget as HTMLElement)
+}
+
+function onNavLeave() {
+  isHoveringNav.value = false
+  syncActiveIndicator()
+}
+
+watch(
+  () => route.path,
+  () => {
+    if (!isHoveringNav.value) syncActiveIndicator()
+    else nextTick(() => syncActiveIndicator())
+  }
+)
+
+watch(
+  () => authStore.isAuthenticated,
+  (val) => {
+    if (val) syncActiveIndicator()
+  }
+)
 
 const consoleLabel = computed(() => {
   if (authStore.isAdmin) return '管理控制台'
@@ -51,10 +129,12 @@ const userInitial = computed(() => {
 })
 
 const quickLinks = [
-  { label: '全国省份热力地图', hint: '平滑缩放与省份下钻 · 城市集群气泡', path: '/map' },
-  { label: '就业趋势分析大屏', hint: '城市薪酬对比 · 行业结构 · 决策洞察', path: '/analysis' },
-  { label: 'AI 校招 Agent 工作台', hint: '岗位 RAG · 简历匹配 · 企业对比 · 冲刺规划', path: '/ai' },
-  { label: '校招企业名录', hint: '浏览 12 大标准行业招聘单位', path: '/companies' }
+  { label: '就业分析 · 热力地图', hint: '平滑缩放与省份下钻 · 城市集群气泡', path: '/map' },
+  { label: 'Offer 薪酬对比器', hint: '税后年包 · 城市生活成本 · 结余横向算账', path: '/offers' },
+  { label: '简历工坊与岗位诊断', hint: '多版本简历管理 · 一键对比技能缺口', path: '/resume' },
+  { label: '面经复盘与笔试情报', hint: '绑定企业库的笔面试真题与避坑指南', path: '/interviews' },
+  { label: '截止日历与宣讲双选', hint: '网申 DDL · 宣讲双选 · .ics 导出手机日历', path: '/calendar' },
+  { label: 'AI 校招 Agent 工作台', hint: '岗位 RAG · 简历匹配 · 企业对比 · 冲刺规划', path: '/ai' }
 ]
 
 async function fetchNotices() {
@@ -127,13 +207,16 @@ function jumpTo(path: string) {
 onMounted(() => {
   handleScroll()
   fetchNotices()
+  syncActiveIndicator()
   window.addEventListener('scroll', handleScroll, { passive: true })
   window.addEventListener('keydown', handleKeydown)
+  window.addEventListener('resize', syncActiveIndicator, { passive: true })
 })
 
 onUnmounted(() => {
   window.removeEventListener('scroll', handleScroll)
   window.removeEventListener('keydown', handleKeydown)
+  window.removeEventListener('resize', syncActiveIndicator)
 })
 
 async function handleLogout() {
@@ -153,7 +236,7 @@ async function handleLogout() {
 <template>
   <div class="portal-layout">
     <header class="portal-header" :class="{ scrolled: isScrolled }">
-      <div class="ji-container header-grid">
+      <div class="header-grid">
         <!-- 左区：干净品牌标识 -->
         <div class="header-left">
           <router-link :to="authStore.isAuthenticated ? '/explore' : '/'" class="brand">
@@ -164,15 +247,25 @@ async function handleLogout() {
           </router-link>
         </div>
 
-        <!-- 中区：登录后显示主导航；未登录仅保留干净品牌与登录/注册入口 -->
-        <nav v-if="authStore.isAuthenticated" class="nav-links" aria-label="主导航">
-          <router-link to="/explore" class="nav-item" :class="{ active: route.path === '/explore' }">求职首页</router-link>
-          <router-link to="/jobs" class="nav-item" :class="{ active: route.path.startsWith('/jobs') }">岗位聚合</router-link>
-          <router-link to="/companies" class="nav-item" :class="{ active: route.path.startsWith('/companies') }">企业名录</router-link>
-          <router-link to="/analysis" class="nav-item" :class="{ active: route.path === '/analysis' }">就业大屏</router-link>
-          <router-link to="/map" class="nav-item" :class="{ active: route.path === '/map' }">热力地图</router-link>
-          <router-link to="/calendar" class="nav-item" :class="{ active: route.path === '/calendar' }">截止日历</router-link>
-          <router-link to="/ai" class="nav-item" :class="{ active: route.path === '/ai' }">AI 助手</router-link>
+        <!-- 中区：方案 B — 6 个整齐 4 字一级导航 + 纯净滑动底线（无悬浮灰框） -->
+        <nav
+          v-if="authStore.isAuthenticated"
+          ref="navRef"
+          class="nav-links"
+          aria-label="主导航"
+          @mouseleave="onNavLeave"
+        >
+          <router-link
+            v-for="item in navItems"
+            :key="item.to"
+            :to="item.to"
+            class="nav-item"
+            :class="{ active: item.match(route.path) }"
+            @mouseenter="onNavItemEnter"
+          >
+            {{ item.label }}
+          </router-link>
+          <span class="nav-sliding-line" :style="indicatorStyle" aria-hidden="true" />
         </nav>
 
         <!-- 右区：平衡的工具栏（搜索 + 公告铃铛 + 控制台 + 无边框账号菜单） -->
@@ -261,20 +354,8 @@ async function handleLogout() {
       </div>
     </header>
 
-    <!-- 全局平台公告弹窗（任意页面均可打开） -->
-    <el-dialog v-model="noticeDrawerOpen" title="平台公告与校招提醒" width="520px" align-center append-to-body class="ji-notice-dialog">
-      <div v-if="notices.length === 0" class="notice-empty">暂无已发布的平台公告</div>
-      <div v-else class="notice-drawer-list">
-        <article v-for="n in notices" :key="n.id" class="nd-item">
-          <div class="nd-meta">
-            <span class="nd-tag">{{ n.noticeType === 'WARN' ? '重要提醒' : '平台公告' }}</span>
-            <time v-if="n.publishedAt">{{ formatDateTime(n.publishedAt) }}</time>
-          </div>
-          <h3>{{ n.title }}</h3>
-          <p>{{ n.content }}</p>
-        </article>
-      </div>
-    </el-dialog>
+    <!-- 全局平台公告弹窗（任意页面均可打开，支持换行与【小标题】自动排版） -->
+    <NoticeModal v-model="noticeDrawerOpen" :notices="notices" />
 
     <el-dialog v-model="cmdOpen" width="560px" :show-close="false" class="cmd-dialog" align-center>
       <div class="cmd-shell">
@@ -340,28 +421,37 @@ async function handleLogout() {
       </router-view>
     </main>
 
+    <!-- 极简轻量单行页脚（参考 Linear / Vercel / Stripe，告别厚重大黑框） -->
     <footer class="portal-footer">
-      <div class="ji-container footer-inner">
-        <div class="footer-col-brand">
-          <div class="fb-row">
-            <BrandLogo :size="24" :show-badge="false" />
-            <strong>JobInsight（职析）</strong>
-          </div>
-          <p>面向高校应届生的真实校招岗位聚合与就业决策分析平台。数据源自飞书多维表格与官方渠道，投递请以企业官网为准。</p>
-        </div>
-        <div class="footer-links">
-          <div class="fl-group">
-            <span>产品模块</span>
-            <router-link to="/jobs">岗位聚合</router-link>
-            <router-link to="/companies">企业名录</router-link>
-            <router-link to="/map">热力地图</router-link>
-          </div>
-          <div class="fl-group">
-            <span>智能分析</span>
-            <router-link to="/analysis">就业大屏</router-link>
+      <div class="footer-bar">
+        <div class="fb-left">
+          <router-link :to="authStore.isAuthenticated ? '/explore' : '/'" class="fb-brand">
+            <BrandLogo :size="18" :show-badge="false" />
+            <strong>JobInsight</strong>
+          </router-link>
+          <span class="fb-sep" />
+          <nav class="fb-inline-links" aria-label="页脚链接">
+            <router-link to="/jobs">岗位</router-link>
+            <router-link to="/companies">企业</router-link>
+            <router-link to="/interviews">面经</router-link>
+            <router-link to="/map">地图</router-link>
+            <router-link to="/offers">Offer 对比</router-link>
+            <router-link to="/resume">简历工坊</router-link>
             <router-link to="/ai">AI 助手</router-link>
-            <router-link to="/user">个人工作台</router-link>
-          </div>
+          </nav>
+        </div>
+
+        <div class="fb-right">
+          <span class="fb-status" title="飞书多维表格与官方渠道持续核验">
+            <i /> 数据同步正常
+          </span>
+          <a href="https://github.com/Mental-6184/JobInsight" target="_blank" rel="noopener noreferrer" class="fb-gh">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
+              <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/>
+            </svg>
+            <span>GitHub</span>
+          </a>
+          <span class="fb-copy">© 2026 JobInsight</span>
         </div>
       </div>
     </footer>
@@ -389,7 +479,10 @@ async function handleLogout() {
   border-bottom-color: rgba(20, 20, 19, 0.11);
 }
 .header-grid {
+  width: 100%;
+  max-width: 100%;
   height: 58px;
+  padding: 0 28px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -426,25 +519,42 @@ async function handleLogout() {
 }
 
 .nav-links {
+  position: relative;
   height: 58px;
   display: flex;
   align-items: stretch;
   justify-content: center;
-  gap: 4px;
+  gap: 10px;
   flex: 1;
   min-width: 0;
 }
+.nav-sliding-line {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2.5px;
+  border-radius: 2px 2px 0 0;
+  background: var(--ji-ink);
+  pointer-events: none;
+  z-index: 2;
+  transition:
+    transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.18s ease;
+  will-change: transform, width, opacity;
+}
 .nav-item {
   position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
-  padding: 0 9px;
+  padding: 0 12px;
   font-size: 13px;
   font-weight: 500;
   color: var(--ji-text-secondary);
   white-space: nowrap;
   flex-shrink: 0;
-  transition: color 0.16s ease;
+  transition: color 0.18s ease;
 }
 .nav-item:hover {
   color: var(--ji-ink);
@@ -452,16 +562,6 @@ async function handleLogout() {
 .nav-item.active {
   color: var(--ji-ink);
   font-weight: 600;
-}
-.nav-item.active::after {
-  content: '';
-  position: absolute;
-  left: 11px;
-  right: 11px;
-  bottom: 0;
-  height: 2px;
-  background: var(--ji-ink);
-  border-radius: 2px 2px 0 0;
 }
 .nav-item.muted-nav {
   color: var(--ji-text-tertiary);
@@ -786,57 +886,82 @@ async function handleLogout() {
 .portal-main { flex: 1; }
 
 .portal-footer {
-  background: #141413;
-  color: #faf9f5;
-  padding: 44px 0;
-  margin-top: 40px;
+  background: #f5f4ef;
+  border-top: 1px solid rgba(20, 20, 19, 0.08);
+  padding: 18px 28px;
+  margin-top: 0;
 }
-.footer-inner {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 40px;
-  flex-wrap: wrap;
-}
-.footer-col-brand {
-  max-width: 420px;
-}
-.fb-row {
+.footer-bar {
+  width: 100%;
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 15px;
-  margin-bottom: 10px;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
 }
-.footer-col-brand p {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.7;
-  color: #a8a7a1;
-}
-.footer-links {
+.fb-left,
+.fb-right {
   display: flex;
-  gap: 56px;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
 }
-.fl-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+.fb-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   font-size: 13px;
-}
-.fl-group span {
-  font-size: 11px;
+  color: var(--ji-ink);
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #87867f;
-  margin-bottom: 4px;
 }
-.fl-group a {
-  color: #e2e1db;
+.fb-sep {
+  width: 1px;
+  height: 12px;
+  background: rgba(20, 20, 19, 0.16);
 }
-.fl-group a:hover {
-  color: #ffffff;
+.fb-inline-links {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--ji-text-secondary);
+}
+.fb-inline-links a:hover {
+  color: var(--ji-ink);
+}
+.fb-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid rgba(20, 20, 19, 0.08);
+  font-size: 11.5px;
+  color: var(--ji-text-secondary);
+}
+.fb-status i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
+}
+.fb-gh {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--ji-text-secondary);
+  transition: color 0.15s ease;
+}
+.fb-gh:hover {
+  color: var(--ji-ink);
+}
+.fb-copy {
+  font-size: 12px;
+  color: var(--ji-text-tertiary);
 }
 
 @media (max-width: 1180px) {

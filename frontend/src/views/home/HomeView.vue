@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Search, Bell, Refresh } from '@element-plus/icons-vue'
+import { Search, Bell, Refresh, ArrowLeft, ArrowRight, Compass, MagicStick } from '@element-plus/icons-vue'
 import { getMapDistributionApi, getStatsOverviewApi, type MapDistributionResponse } from '@/api/stats'
 import { searchJobsApi, listCompaniesApi, getPublicNoticesApi, getJobFiltersApi } from '@/api/job'
 import { detectIpGeo, getManualCityOverride, setManualCityOverride, type IpGeoInfo } from '@/utils/ipGeo'
 import type { CompanyVO, JobVO, StatsOverviewVO } from '@/types/api'
 import ChinaJobHeatmap from '@/components/ChinaJobHeatmap.vue'
+import NoticeModal, { type NoticeItem } from '@/components/NoticeModal.vue'
 
 const router = useRouter()
 const keyword = ref('')
@@ -16,12 +17,13 @@ const overview = ref<StatsOverviewVO | null>(null)
 const latestJobs = ref<JobVO[]>([])
 const hotCompanies = ref<CompanyVO[]>([])
 const hotCities = ref<string[]>([])
-const notices = ref<Array<{ id: number; title: string; content: string; noticeType?: string }>>([])
+const notices = ref<NoticeItem[]>([])
 const activeNoticeIdx = ref(0)
 const noticeModalOpen = ref(false)
 const mapData = ref<MapDistributionResponse | null>(null)
 const activeJobTab = ref('ALL')
 const activeSpotlightIdx = ref(0)
+const spotlightPaused = ref(false)
 
 // IP 定位与附近岗位优先推荐
 const ipInfo = ref<IpGeoInfo | null>(null)
@@ -60,14 +62,43 @@ const filteredJobs = computed(() => {
     .slice(0, 9)
 })
 
+const spotlightList = computed(() => latestJobs.value.slice(0, 10))
+
 const spotlightJob = computed(() => {
-  if (!latestJobs.value.length) return null
-  return latestJobs.value[activeSpotlightIdx.value % latestJobs.value.length]
+  if (!spotlightList.value.length) return null
+  return spotlightList.value[activeSpotlightIdx.value % spotlightList.value.length]
 })
+
+const upcomingSpotlightJobs = computed(() => {
+  const list = spotlightList.value
+  if (list.length <= 1) return []
+  const cur = activeSpotlightIdx.value % list.length
+  const out: Array<{ job: JobVO; idx: number }> = []
+  for (let i = 1; i <= Math.min(3, list.length - 1); i++) {
+    const idx = (cur + i) % list.length
+    out.push({ job: list[idx], idx })
+  }
+  return out
+})
+
+function stepSpotlight(delta: number) {
+  const len = spotlightList.value.length
+  if (len <= 1) return
+  activeSpotlightIdx.value = (activeSpotlightIdx.value + delta + len) % len
+}
+
+function selectSpotlight(idx: number) {
+  activeSpotlightIdx.value = idx
+}
 
 const currentNotice = computed(() => {
   if (!notices.value.length) return null
   return notices.value[activeNoticeIdx.value % notices.value.length]
+})
+
+const currentNoticePreview = computed(() => {
+  if (!currentNotice.value?.content) return ''
+  return currentNotice.value.content.replace(/\s+/g, ' ').trim()
 })
 
 function handleSearch() {
@@ -128,10 +159,10 @@ function chooseNearbyCity(city: string) {
 
 onMounted(async () => {
   spotlightTimer = window.setInterval(() => {
-    if (latestJobs.value.length > 1) {
-      activeSpotlightIdx.value = (activeSpotlightIdx.value + 1) % latestJobs.value.length
+    if (!spotlightPaused.value && spotlightList.value.length > 1) {
+      activeSpotlightIdx.value = (activeSpotlightIdx.value + 1) % spotlightList.value.length
     }
-  }, 3800)
+  }, 4200)
 
   noticeTimer = window.setInterval(() => {
     if (notices.value.length > 1) {
@@ -190,7 +221,7 @@ onUnmounted(() => {
           <span class="notice-text">
             <strong>{{ currentNotice.title }}</strong>
             <span class="notice-sep">—</span>
-            <span>{{ currentNotice.content }}</span>
+            <span>{{ currentNoticePreview }}</span>
           </span>
           <span class="notice-more">查看全部 ({{ notices.length }}) ↗</span>
         </div>
@@ -226,28 +257,81 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div class="hero-spotlight-panel">
-            <div class="sp-head">
-              <span class="sp-live"><i /> 实时校招雷达</span>
-              <span class="sp-count">{{ overview?.activeJobs ?? 0 }} 个在招</span>
+          <div
+            class="hero-radar-console"
+            @mouseenter="spotlightPaused = true"
+            @mouseleave="spotlightPaused = false"
+          >
+            <div class="hrc-glow" aria-hidden="true" />
+            <div class="hrc-head">
+              <div class="hrc-live-wrap">
+                <span class="hrc-dot" />
+                <strong>实时校招脉冲</strong>
+                <span class="hrc-count-chip">{{ (overview?.activeJobs ?? 0).toLocaleString() }} 在招</span>
+              </div>
+              <div class="hrc-controls">
+                <span class="hrc-idx">
+                  {{ String((activeSpotlightIdx % Math.max(1, spotlightList.length)) + 1).padStart(2, '0') }}/{{ String(spotlightList.length || 1).padStart(2, '0') }}
+                </span>
+                <button type="button" class="hrc-arrow" aria-label="上一条" @click="stepSpotlight(-1)">
+                  <el-icon><ArrowLeft /></el-icon>
+                </button>
+                <button type="button" class="hrc-arrow" aria-label="下一条" @click="stepSpotlight(1)">
+                  <el-icon><ArrowRight /></el-icon>
+                </button>
+              </div>
             </div>
 
-            <div v-if="spotlightJob" class="sp-card" @click="router.push(`/jobs/${spotlightJob.id}`)">
-              <div class="sp-meta">
-                <span class="sp-tag">{{ spotlightJob.companyType || '校招单位' }}</span>
-                <span>{{ spotlightJob.city || '全国' }}</span>
+            <div v-if="spotlightJob" :key="spotlightJob.id" class="hrc-main-card" @click="router.push(`/jobs/${spotlightJob.id}`)">
+              <div class="hrc-mc-top">
+                <div class="hrc-logo">{{ (spotlightJob.companyName || '校').slice(0, 1) }}</div>
+                <div class="hrc-mc-meta">
+                  <strong class="hrc-comp">{{ spotlightJob.companyName }}</strong>
+                  <div class="hrc-tags">
+                    <span class="hrc-tag accent">{{ spotlightJob.companyType || '校招单位' }}</span>
+                    <span class="hrc-tag">{{ spotlightJob.city || '全国' }}</span>
+                    <span v-if="spotlightJob.educationReq" class="hrc-tag">{{ spotlightJob.educationReq }}</span>
+                  </div>
+                </div>
               </div>
-              <strong class="sp-comp">{{ spotlightJob.companyName }}</strong>
-              <p class="sp-job-title">{{ spotlightJob.title }}</p>
-              <div class="sp-foot">
-                <span class="sp-salary">{{ spotlightJob.salaryRaw || '薪资面议' }}</span>
-                <span class="sp-link">查看详情 ↗</span>
+
+              <p class="hrc-job-title">{{ spotlightJob.title }}</p>
+
+              <div class="hrc-mc-foot">
+                <div class="hrc-sal-wrap">
+                  <span class="hrc-sal-label">参考薪酬</span>
+                  <strong class="hrc-salary">{{ spotlightJob.salaryRaw || '薪资面议' }}</strong>
+                </div>
+                <span class="hrc-cta">立即查看 ↗</span>
               </div>
             </div>
 
-            <div class="sp-quick-links">
-              <router-link to="/map" class="sp-quick-btn">全国热力地图 ↗</router-link>
-              <router-link to="/ai" class="sp-quick-btn">AI 智能助手 ↗</router-link>
+            <div v-if="upcomingSpotlightJobs.length" class="hrc-queue">
+              <button
+                v-for="item in upcomingSpotlightJobs"
+                :key="item.job.id"
+                type="button"
+                class="hrc-q-row"
+                @click="selectSpotlight(item.idx)"
+              >
+                <span class="hrc-q-dot" />
+                <span class="hrc-q-comp">{{ item.job.companyName }}</span>
+                <span class="hrc-q-city">{{ item.job.city || '全国' }}</span>
+                <em class="hrc-q-sal">{{ item.job.salaryRaw || '面议' }}</em>
+              </button>
+            </div>
+
+            <div class="hrc-shortcuts">
+              <router-link to="/map" class="hrc-sc-btn">
+                <el-icon><Compass /></el-icon>
+                <span>全国热力地图</span>
+                <i>↗</i>
+              </router-link>
+              <router-link to="/ai" class="hrc-sc-btn primary">
+                <el-icon><MagicStick /></el-icon>
+                <span>AI 智能助手</span>
+                <i>↗</i>
+              </router-link>
             </div>
           </div>
         </div>
@@ -491,14 +575,7 @@ onUnmounted(() => {
       </div>
     </section>
 
-    <el-dialog v-model="noticeModalOpen" title="平台公告与校招提醒" width="560px">
-      <div class="notice-modal-list">
-        <div v-for="n in notices" :key="n.id" class="nm-item">
-          <div class="nm-title">{{ n.title }}</div>
-          <div class="nm-content">{{ n.content }}</div>
-        </div>
-      </div>
-    </el-dialog>
+    <NoticeModal v-model="noticeModalOpen" :notices="notices" />
   </div>
 </template>
 
@@ -561,14 +638,14 @@ onUnmounted(() => {
 
 .hero-grid {
   display: grid;
-  grid-template-columns: 1.2fr 0.8fr;
-  gap: 36px;
+  grid-template-columns: 1.08fr 0.92fr;
+  gap: 38px;
   align-items: center;
   margin-bottom: 26px;
 }
 /* 关键：prevent grid item overflow/clipping (fixes Fig 6) */
 .hero-copy,
-.hero-spotlight-panel {
+.hero-radar-console {
   min-width: 0;
 }
 .hero-eyebrow {
@@ -654,49 +731,294 @@ onUnmounted(() => {
 }
 .city-pill:hover { background: #eef2ff; color: var(--ji-primary); border-color: rgba(29, 78, 216, 0.25); }
 
-.hero-spotlight-panel {
-  padding: 20px;
-  border-radius: 24px;
-  background: var(--ji-bg);
-  border: 1px solid var(--ji-border);
+/* 全新设计：深炭黑实时校招脉冲终端（与下方 IP 定位引擎色调呼应） */
+.hero-radar-console {
+  position: relative;
+  overflow: hidden;
+  padding: 18px;
+  border-radius: 20px;
+  background: #141413;
+  color: #faf9f5;
+  border: 1px solid rgba(20, 20, 19, 0.14);
+  box-shadow: 0 20px 44px -20px rgba(20, 20, 19, 0.32);
   display: flex;
   flex-direction: column;
   gap: 12px;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: 24px 24px;
 }
-.sp-head { display: flex; justify-content: space-between; align-items: center; }
-.sp-live { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--ji-primary); }
-.sp-live i { width: 7px; height: 7px; border-radius: 50%; background: #10b981; }
-.sp-count { font-size: 12px; color: var(--ji-text-secondary); font-weight: 600; }
-.sp-card {
-  padding: 18px;
-  border-radius: 18px;
-  background: var(--ji-surface);
-  border: 1px solid var(--ji-border);
-  cursor: pointer;
-  min-width: 0;
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+.hrc-glow {
+  position: absolute;
+  top: -70px;
+  right: -50px;
+  width: 220px;
+  height: 220px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(201, 100, 66, 0.28) 0%, rgba(201, 100, 66, 0) 70%);
+  pointer-events: none;
 }
-.sp-card:hover { transform: translateY(-2px); box-shadow: var(--ji-shadow-sm); }
-.sp-meta { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--ji-text-secondary); margin-bottom: 8px; }
-.sp-tag { padding: 2px 9px; border-radius: 999px; background: var(--ji-surface-soft); color: var(--ji-primary); font-weight: 600; }
-.sp-comp { display: block; font-size: 16px; color: var(--ji-ink); margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sp-job-title { margin: 0 0 12px; font-size: 13px; color: var(--ji-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sp-foot { display: flex; justify-content: space-between; align-items: center; }
-.sp-salary { font-size: 13.5px; font-weight: 700; color: var(--ji-emerald); }
-.sp-link { font-size: 12px; font-weight: 600; color: var(--ji-primary); }
-.sp-quick-links { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.sp-quick-btn {
-  text-align: center;
-  padding: 10px 10px;
-  border-radius: 999px;
-  background: var(--ji-surface);
-  border: 1px solid var(--ji-border);
+.hrc-head {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+.hrc-live-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   font-size: 12.5px;
+  color: #faf9f5;
+}
+.hrc-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 0 4px rgba(52, 211, 153, 0.2);
+}
+.hrc-count-chip {
+  font-size: 11px;
   font-weight: 600;
-  color: var(--ji-ink);
+  color: #f4b084;
+  background: rgba(201, 100, 66, 0.16);
+  border: 1px solid rgba(201, 100, 66, 0.3);
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+.hrc-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.hrc-idx {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 11px;
+  color: #8f8e88;
+  margin-right: 4px;
+}
+.hrc-arrow {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #d6d4cd;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.hrc-arrow:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+.hrc-main-card {
+  position: relative;
+  z-index: 1;
+  padding: 16px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  cursor: pointer;
+  animation: jiFadeUp 0.28s ease;
+  transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+.hrc-main-card:hover {
+  border-color: rgba(244, 176, 132, 0.5);
+  background: rgba(255, 255, 255, 0.085);
+}
+.hrc-mc-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 11px;
+}
+.hrc-logo {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, #c96442, #8c351b);
+  color: #ffffff;
+  font-size: 17px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.hrc-mc-meta {
+  min-width: 0;
+  flex: 1;
+}
+.hrc-comp {
+  display: block;
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #ffffff;
+  margin-bottom: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
-.sp-quick-btn:hover { background: #eef2ff; color: var(--ji-primary); }
+.hrc-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.hrc-tag {
+  font-size: 11px;
+  color: #c8c6be;
+  background: rgba(255, 255, 255, 0.08);
+  padding: 1px 7px;
+  border-radius: 5px;
+}
+.hrc-tag.accent {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.16);
+}
+.hrc-job-title {
+  margin: 0 0 13px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #d6d4cd;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 38px;
+}
+.hrc-mc-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.hrc-sal-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.hrc-sal-label {
+  font-size: 10.5px;
+  color: #8f8e88;
+}
+.hrc-salary {
+  font-size: 16px;
+  font-weight: 700;
+  color: #f4b084;
+  letter-spacing: -0.01em;
+}
+.hrc-cta {
+  font-size: 12px;
+  font-weight: 600;
+  color: #141413;
+  background: #faf9f5;
+  padding: 5px 12px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.hrc-queue {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.hrc-q-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 7px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.03);
+  color: #c8c6be;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.hrc-q-row:hover {
+  background: rgba(255, 255, 255, 0.085);
+  color: #ffffff;
+}
+.hrc-q-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #5c5b56;
+}
+.hrc-q-row:hover .hrc-q-dot {
+  background: #c96442;
+}
+.hrc-q-comp {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.hrc-q-city {
+  font-size: 11px;
+  color: #8f8e88;
+}
+.hrc-q-sal {
+  font-style: normal;
+  font-size: 11px;
+  color: #f4b084;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.hrc-shortcuts {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.hrc-sc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #faf9f5;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.hrc-sc-btn i {
+  font-style: normal;
+  opacity: 0.7;
+}
+.hrc-sc-btn:hover {
+  background: rgba(255, 255, 255, 0.13);
+}
+.hrc-sc-btn.primary {
+  background: #c96442;
+  border-color: #c96442;
+  color: #ffffff;
+}
+.hrc-sc-btn.primary:hover {
+  background: #b85334;
+}
 
 .ticker-inline {
   overflow: hidden;

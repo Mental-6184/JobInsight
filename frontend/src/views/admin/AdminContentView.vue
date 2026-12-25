@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { Plus, Delete, EditPen, Check } from '@element-plus/icons-vue'
 import {
   adminDeleteNoticeApi,
   adminDeleteSensitiveWordApi,
@@ -8,12 +9,19 @@ import {
   adminSaveNoticeApi,
   adminSaveSensitiveWordApi
 } from '@/api/admin'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 
-const words = ref<Array<{ id: number; word: string; category: string; level: number }>>([])
-const notices = ref<Array<{ id: number; title: string; content: string; noticeType: string; status: string }>>([])
+interface WordItem { id: number; word: string; category: string; level: number }
+interface NoticeRow { id: number; title: string; content: string; noticeType: string; status: string }
+
+const words = ref<WordItem[]>([])
+const notices = ref<NoticeRow[]>([])
 const newWord = ref('')
+const wordCat = ref('GENERAL')
+const editingNoticeId = ref<number | null>(null)
 const noticeForm = reactive({ title: '', content: '', noticeType: 'INFO', status: 'PUBLISHED' })
+
+const publishedCount = computed(() => notices.value.filter((n) => n.status === 'PUBLISHED').length)
 
 async function load() {
   const [w, n] = await Promise.all([adminListSensitiveWordsApi(), adminListNoticesApi()])
@@ -23,7 +31,7 @@ async function load() {
 
 async function addWord() {
   if (!newWord.value.trim()) return
-  await adminSaveSensitiveWordApi({ word: newWord.value.trim(), category: 'GENERAL', level: 1, enabled: 1 })
+  await adminSaveSensitiveWordApi({ word: newWord.value.trim(), category: wordCat.value, level: 1, enabled: 1 })
   newWord.value = ''
   ElMessage.success('已添加敏感词')
   load()
@@ -31,20 +39,50 @@ async function addWord() {
 
 async function delWord(id: number) {
   await adminDeleteSensitiveWordApi(id)
+  ElMessage.success('已移除敏感词')
   load()
 }
 
-async function publishNotice() {
-  if (!noticeForm.title || !noticeForm.content) return
-  await adminSaveNoticeApi({ ...noticeForm })
+function editNotice(row: NoticeRow) {
+  editingNoticeId.value = row.id
+  noticeForm.title = row.title
+  noticeForm.content = row.content
+  noticeForm.noticeType = row.noticeType || 'INFO'
+  noticeForm.status = row.status || 'PUBLISHED'
+}
+
+function resetNoticeForm() {
+  editingNoticeId.value = null
   noticeForm.title = ''
   noticeForm.content = ''
-  ElMessage.success('公告已发布')
+  noticeForm.noticeType = 'INFO'
+  noticeForm.status = 'PUBLISHED'
+}
+
+async function publishNotice() {
+  if (!noticeForm.title.trim() || !noticeForm.content.trim()) {
+    ElMessage.warning('请填写公告标题和正文')
+    return
+  }
+  const payload: any = { ...noticeForm, title: noticeForm.title.trim(), content: noticeForm.content.trim() }
+  if (editingNoticeId.value) payload.id = editingNoticeId.value
+  await adminSaveNoticeApi(payload)
+  ElMessage.success(editingNoticeId.value ? '公告已更新' : '公告已发布')
+  resetNoticeForm()
+  load()
+}
+
+async function toggleNoticeStatus(row: NoticeRow) {
+  const next = row.status === 'PUBLISHED' ? 'DRAFT' : 'PUBLISHED'
+  await adminSaveNoticeApi({ ...row, status: next })
+  ElMessage.success(next === 'PUBLISHED' ? '已设为前台发布' : '已撤回为草稿')
   load()
 }
 
 async function delNotice(id: number) {
+  await ElMessageBox.confirm('确认永久删除该条公告？', '删除确认', { type: 'warning' })
   await adminDeleteNoticeApi(id)
+  ElMessage.success('已删除公告')
   load()
 }
 
@@ -52,43 +90,179 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="grid">
-    <el-card shadow="never" header="敏感词管理">
-      <div class="row">
-        <el-input v-model="newWord" placeholder="输入敏感词" style="width: 200px" />
-        <el-button type="primary" @click="addWord">添加</el-button>
+  <div class="adm-content-page">
+    <div class="ac-head">
+      <div>
+        <h2>公告与敏感词治理</h2>
+        <p>管理前台公告发布与排版（支持换行及【小标题】自动蓝线分节），维护内容安全敏感词库。</p>
       </div>
-      <el-table :data="words" size="small" style="margin-top: 12px">
-        <el-table-column prop="word" label="敏感词" />
-        <el-table-column prop="category" label="分类" width="100" />
-        <el-table-column label="操作" width="80">
-          <template #default="{ row }">
-            <el-button link type="danger" size="small" @click="delWord(row.id)">删除</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-    </el-card>
+      <div class="ac-pills">
+        <span>已发布公告 <b>{{ publishedCount }}</b></span>
+        <span>敏感词 <b>{{ words.length }}</b></span>
+      </div>
+    </div>
 
-    <el-card shadow="never" header="系统公告管理">
-      <el-form label-width="60px">
-        <el-form-item label="标题"><el-input v-model="noticeForm.title" /></el-form-item>
-        <el-form-item label="内容"><el-input v-model="noticeForm.content" type="textarea" :rows="3" /></el-form-item>
-        <el-form-item><el-button type="primary" @click="publishNotice">发布公告</el-button></el-form-item>
-      </el-form>
-      <el-table :data="notices" size="small">
-        <el-table-column prop="title" label="标题" />
-        <el-table-column prop="status" label="状态" width="100" />
-        <el-table-column label="操作" width="80">
-          <template #default="{ row }">
-            <el-button link type="danger" size="small" @click="delNotice(row.id)">删除</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-    </el-card>
+    <div class="ac-grid">
+      <!-- 左侧：敏感词词云面板 -->
+      <section class="ac-panel">
+        <div class="ap-head">
+          <h3>敏感词拦截库</h3>
+          <span class="ap-count">{{ words.length }} 词</span>
+        </div>
+
+        <div class="word-add-bar">
+          <el-input v-model="newWord" placeholder="输入敏感词按回车添加..." @keyup.enter="addWord" />
+          <el-select v-model="wordCat" style="width: 108px">
+            <el-option label="通用" value="GENERAL" />
+            <el-option label="广告" value="SPAM" />
+            <el-option label="违规" value="RISK" />
+          </el-select>
+          <button type="button" class="add-btn" @click="addWord">
+            <el-icon><Plus /></el-icon> 添加
+          </button>
+        </div>
+
+        <div v-if="!words.length" class="empty-zone">
+          暂无敏感词记录，可在上方输入关键词实时加入拦截库。
+        </div>
+        <div v-else class="word-cloud">
+          <span v-for="w in words" :key="w.id" class="word-tag">
+            <b>{{ w.word }}</b>
+            <small>{{ w.category === 'SPAM' ? '广告' : w.category === 'RISK' ? '违规' : '通用' }}</small>
+            <button type="button" title="删除" @click="delWord(w.id)">×</button>
+          </span>
+        </div>
+      </section>
+
+      <!-- 右侧：公告发布 + 列表编辑 -->
+      <section class="ac-panel span-wide">
+        <div class="ap-head">
+          <h3>{{ editingNoticeId ? '编辑系统公告' : '发布新系统公告' }}</h3>
+          <button v-if="editingNoticeId" type="button" class="cancel-edit" @click="resetNoticeForm">取消编辑</button>
+        </div>
+
+        <div class="notice-form">
+          <div class="nf-row">
+            <el-input v-model="noticeForm.title" placeholder="公告标题" style="flex: 1" />
+            <el-select v-model="noticeForm.noticeType" style="width: 112px">
+              <el-option label="平台公告" value="INFO" />
+              <el-option label="重要提醒" value="WARN" />
+              <el-option label="更新日志" value="UPDATE" />
+            </el-select>
+            <el-select v-model="noticeForm.status" style="width: 102px">
+              <el-option label="立即发布" value="PUBLISHED" />
+              <el-option label="存为草稿" value="DRAFT" />
+            </el-select>
+          </div>
+          <el-input
+            v-model="noticeForm.content"
+            type="textarea"
+            :rows="5"
+            placeholder="支持直接换行分段；使用【小标题】如【招募岗位】【基本要求】将自动渲染为靛蓝竖线分节块，URL 自动转链接"
+          />
+          <div class="nf-foot">
+            <span class="nf-tip">前台公告条与铃铛弹窗均已启用富格式解析</span>
+            <button type="button" class="pub-btn" @click="publishNotice">
+              <el-icon><Check /></el-icon>
+              <span>{{ editingNoticeId ? '保存修改' : '发布公告' }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="notice-list">
+          <div class="nl-title">已创建公告（{{ notices.length }}）</div>
+          <article v-for="n in notices" :key="n.id" class="nl-item">
+            <div class="nli-main">
+              <div class="nli-top">
+                <span class="type-pill" :class="n.noticeType === 'WARN' ? 'warn' : n.noticeType === 'UPDATE' ? 'upd' : 'info'">
+                  {{ n.noticeType === 'WARN' ? '重要' : n.noticeType === 'UPDATE' ? '更新' : '公告' }}
+                </span>
+                <strong>{{ n.title }}</strong>
+                <span class="st-pill" :class="n.status === 'PUBLISHED' ? 'pub' : 'dft'">
+                  {{ n.status === 'PUBLISHED' ? '已发布' : '草稿' }}
+                </span>
+              </div>
+              <p>{{ n.content }}</p>
+            </div>
+            <div class="nli-acts">
+              <button type="button" class="mini-btn" @click="editNotice(n)"><el-icon><EditPen /></el-icon> 编辑</button>
+              <button type="button" class="mini-btn" @click="toggleNoticeStatus(n)">
+                {{ n.status === 'PUBLISHED' ? '撤回' : '发布' }}
+              </button>
+              <button type="button" class="mini-btn danger" @click="delNotice(n.id)"><el-icon><Delete /></el-icon></button>
+            </div>
+          </article>
+        </div>
+      </section>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 16px; }
-.row { display: flex; gap: 8px; }
+.adm-content-page { display: flex; flex-direction: column; gap: 16px; }
+.ac-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.ac-head h2 { margin: 0 0 3px; font-size: 20px; font-weight: 700; color: #141413; }
+.ac-head p { margin: 0; font-size: 13px; color: #5e5d59; }
+.ac-pills { display: flex; gap: 8px; }
+.ac-pills span { padding: 6px 12px; border-radius: 999px; background: #fff; border: 1px solid rgba(20,20,19,0.09); font-size: 12px; color: #5e5d59; }
+.ac-pills b { color: #141413; margin-left: 4px; }
+
+.ac-grid { display: grid; grid-template-columns: minmax(280px, 0.72fr) minmax(0, 1.28fr); gap: 14px; align-items: start; }
+.ac-panel { background: #fff; border: 1px solid rgba(20,20,19,0.085); border-radius: 14px; padding: 18px 20px; min-width: 0; }
+.ap-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.ap-head h3 { margin: 0; font-size: 15px; font-weight: 700; color: #141413; }
+.ap-count { font-size: 11.5px; color: #87867f; }
+.cancel-edit { border: 0; background: transparent; color: #c96442; font-size: 12px; cursor: pointer; }
+
+.word-add-bar { display: flex; gap: 8px; margin-bottom: 14px; }
+.add-btn {
+  display: inline-flex; align-items: center; gap: 4px; padding: 0 14px; height: 32px;
+  border-radius: 8px; border: 0; background: #141413; color: #faf9f5; font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.empty-zone { padding: 34px 16px; text-align: center; font-size: 12.5px; color: #87867f; background: #faf9f5; border-radius: 10px; border: 1px dashed rgba(20,20,19,0.12); }
+.word-cloud { display: flex; flex-wrap: wrap; gap: 8px; }
+.word-tag {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 8px;
+  background: #faf9f5; border: 1px solid rgba(20,20,19,0.1); font-size: 12.5px; color: #141413;
+}
+.word-tag small { font-size: 10px; color: #87867f; }
+.word-tag button { border: 0; background: transparent; color: #b91c1c; font-size: 14px; line-height: 1; cursor: pointer; padding: 0 2px; }
+
+.notice-form { display: flex; flex-direction: column; gap: 10px; padding-bottom: 16px; border-bottom: 1px solid rgba(20,20,19,0.08); margin-bottom: 16px; }
+.nf-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.nf-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.nf-tip { font-size: 11.5px; color: #87867f; }
+.pub-btn {
+  display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 16px;
+  border-radius: 9px; border: 0; background: #141413; color: #faf9f5; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.pub-btn:hover { background: #c96442; }
+
+.nl-title { font-size: 12px; font-weight: 700; color: #87867f; margin-bottom: 10px; }
+.notice-list { display: flex; flex-direction: column; gap: 8px; }
+.nl-item {
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 14px;
+  padding: 12px 14px; border-radius: 11px; background: #faf9f5; border: 1px solid rgba(20,20,19,0.065);
+}
+.nli-main { min-width: 0; flex: 1; }
+.nli-top { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-bottom: 4px; }
+.nli-top strong { font-size: 13.5px; color: #141413; }
+.nli-main p { margin: 0; font-size: 12px; color: #5e5d59; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.5; }
+
+.type-pill { font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: #141413; color: #faf9f5; }
+.type-pill.warn { background: #b91c1c; }
+.type-pill.upd { background: #0f766e; }
+.st-pill { font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px; }
+.st-pill.pub { background: #ecfdf5; color: #0f766e; }
+.st-pill.dft { background: #eae7df; color: #5e5d59; }
+
+.nli-acts { display: flex; gap: 5px; flex-shrink: 0; }
+.mini-btn {
+  display: inline-flex; align-items: center; gap: 3px; height: 26px; padding: 0 9px;
+  border-radius: 6px; border: 1px solid rgba(20,20,19,0.1); background: #fff; color: #141413; font-size: 11.5px; cursor: pointer;
+}
+.mini-btn:hover { background: #eae7df; }
+.mini-btn.danger { color: #b91c1c; border-color: rgba(185,28,28,0.2); background: #fef2f2; }
+
+@media (max-width: 960px) { .ac-grid { grid-template-columns: 1fr; } }
 </style>

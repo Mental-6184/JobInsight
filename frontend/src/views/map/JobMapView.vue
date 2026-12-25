@@ -4,6 +4,13 @@ import { useRouter } from 'vue-router'
 import { getMapDistributionApi, type MapDistributionResponse, type MapPointItem } from '@/api/stats'
 import { detectIpGeo, type IpGeoInfo } from '@/utils/ipGeo'
 import ChinaJobHeatmap from '@/components/ChinaJobHeatmap.vue'
+import SectionSubTabs from '@/components/SectionSubTabs.vue'
+
+const analysisTabs = [
+  { label: '趋势大屏', to: '/analysis' },
+  { label: '热力地图', to: '/map' },
+  { label: 'Offer 对比', to: '/offers', badge: 'NEW' }
+]
 
 const router = useRouter()
 const loading = ref(true)
@@ -115,6 +122,7 @@ onMounted(() => {
 
 <template>
   <div class="ji-container map-page">
+    <SectionSubTabs :items="analysisTabs" />
     <div class="map-header">
       <div>
         <span class="eyebrow">GEOGRAPHY</span>

@@ -10,7 +10,8 @@ import {
   MagicStick,
   Lock,
   Plus,
-  Back
+  Back,
+  ChatLineSquare
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import BrandLogo from '@/components/BrandLogo.vue'
@@ -29,13 +30,14 @@ const roleDisplay = computed(() => {
 
 const navItems = computed(() => {
   const items = [
-    { path: '/admin', label: '后台概览', icon: DataAnalysis, visible: true },
-    { path: '/admin/jobs', label: '招聘信息录入与管理', icon: Briefcase, visible: true },
-    { path: '/admin/sync', label: '飞书同步与数据导入', icon: Refresh, visible: true },
-    { path: '/admin/content', label: '敏感词与公告治理', icon: Bell, visible: authStore.isOperator },
-    { path: '/admin/users', label: '用户与角色管理', icon: User, visible: authStore.isAdmin },
-    { path: '/admin/ai', label: 'AI 模型与 Agent 权限', icon: MagicStick, visible: authStore.isAdmin },
-    { path: '/admin/audit', label: '审计日志与系统参数', icon: Lock, visible: authStore.isAdmin }
+    { path: '/admin', label: '概览看板', icon: DataAnalysis, visible: true },
+    { path: '/admin/jobs', label: '岗位管理', icon: Briefcase, visible: true },
+    { path: '/admin/sync', label: '数据同步', icon: Refresh, visible: true },
+    { path: '/admin/interviews', label: '面经管理', icon: ChatLineSquare, visible: authStore.isOperator },
+    { path: '/admin/content', label: '公告敏感词', icon: Bell, visible: authStore.isOperator },
+    { path: '/admin/users', label: '用户权限', icon: User, visible: authStore.isAdmin },
+    { path: '/admin/ai', label: 'AI 配置', icon: MagicStick, visible: authStore.isAdmin },
+    { path: '/admin/audit', label: '审计参数', icon: Lock, visible: authStore.isAdmin }
   ]
   return items.filter((i) => i.visible)
 })
@@ -109,14 +111,14 @@ const navItems = computed(() => {
   position: sticky;
   top: 0;
   height: 100vh;
-  width: 244px;
+  width: 204px;
   flex-shrink: 0;
   background: var(--ji-surface);
   border-right: 1px solid var(--ji-border);
   padding: 16px 12px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
 }
 .aside-brand {
   display: flex;

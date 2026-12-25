@@ -1,16 +1,23 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { Plus, Setting, Check, Top } from '@element-plus/icons-vue'
 import { getAiWorkspaceApi, streamSsePost } from '@/api/ai'
 import { useAuthStore } from '@/stores/auth'
 import { sanitizeHtml } from '@/utils/sanitize'
 import BrandLogo from '@/components/BrandLogo.vue'
+import SectionSubTabs from '@/components/SectionSubTabs.vue'
 import type { AiAgentTrace, AiWorkspaceInfo, JobVO } from '@/types/api'
 import { ElMessage } from 'element-plus'
 
+const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
+
+const aiTabs = [
+  { label: 'AI 对话', to: '/ai' },
+  { label: '简历工坊', to: '/resume', badge: 'NEW' }
+]
 
 interface ChatMsg {
   role: 'user' | 'assistant'
@@ -166,6 +173,10 @@ onMounted(async () => {
     if (defModel) {
       selectedModelId.value = defModel.id
     }
+    if (typeof route.query.prompt === 'string' && route.query.prompt.trim()) {
+      selectedAgentCode.value = 'RESUME_MATCH'
+      question.value = route.query.prompt.trim()
+    }
   } finally {
     loadingWorkspace.value = false
   }
@@ -174,6 +185,7 @@ onMounted(async () => {
 
 <template>
   <div class="ji-container ai-workspace-wrap">
+    <SectionSubTabs :items="aiTabs" />
     <div class="ai-shell">
       <!-- 紧凑左侧控制栏（1440×900 一屏完整可见 Agent + 模型 + 上下文） -->
       <aside class="ai-sidebar">

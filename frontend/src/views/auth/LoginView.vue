@@ -5,11 +5,13 @@ import { loginApi } from '@/api/auth'
 import { useAuthStore } from '@/stores/auth'
 import { ElMessage } from 'element-plus'
 import BrandLogo from '@/components/BrandLogo.vue'
+import AuthMascot from '@/components/AuthMascot.vue'
 
 const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
 const loading = ref(false)
+const passwordFocused = ref(false)
 const form = reactive({
   username: '',
   password: ''
@@ -42,9 +44,13 @@ async function handleLogin() {
   <div class="g-auth-page">
     <div class="g-auth-wrapper">
       <div class="g-auth-card">
-        <!-- 左侧：谷歌分屏品牌导语 -->
+        <!-- 左侧：品牌导语 + 鼠标追踪互动小宠物 -->
         <div class="g-left-col">
-          <BrandLogo :size="46" />
+          <AuthMascot :shy="passwordFocused" mode="login" />
+          <div style="display:flex;align-items:center;gap:10px;">
+            <BrandLogo :size="30" :show-badge="false" />
+            <span style="font-size:13px;font-weight:600;color:#5e5d59;letter-spacing:0.04em;">JOBINSIGHT · 职析</span>
+          </div>
           <h1 class="g-title">登录 JobInsight</h1>
           <p class="g-subtitle">使用您的职析账号继续访问校招岗位聚合、全国热力地图与 AI 匹配工作台</p>
 
@@ -81,6 +87,8 @@ async function handleLogin() {
                 show-password
                 placeholder="请输入您的密码"
                 size="large"
+                @focus="passwordFocused = true"
+                @blur="passwordFocused = false"
               />
             </div>
 

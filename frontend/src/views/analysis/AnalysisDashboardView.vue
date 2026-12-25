@@ -5,6 +5,13 @@ import * as echarts from 'echarts'
 import { getStatsDashboardApi } from '@/api/stats'
 import { formatDateTime } from '@/utils/format'
 import type { StatsDashboardVO } from '@/types/api'
+import SectionSubTabs from '@/components/SectionSubTabs.vue'
+
+const analysisTabs = [
+  { label: '趋势大屏', to: '/analysis' },
+  { label: '热力地图', to: '/map' },
+  { label: 'Offer 对比', to: '/offers', badge: 'NEW' }
+]
 
 const router = useRouter()
 const loading = ref(true)
@@ -274,6 +281,7 @@ onUnmounted(() => {
 
 <template>
   <div class="ji-container dash-wrap">
+    <SectionSubTabs :items="analysisTabs" />
     <div class="dash-hero">
       <div>
         <span class="dash-eyebrow">JOBINSIGHT DECISION INTELLIGENCE</span>

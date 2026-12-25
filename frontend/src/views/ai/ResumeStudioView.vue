@@ -1,0 +1,884 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { Plus, Delete, CopyDocument, Search, MagicStick } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
+import { searchJobsApi } from '@/api/job'
+import type { JobVO } from '@/types/api'
+import SectionSubTabs from '@/components/SectionSubTabs.vue'
+
+interface ResumeVersion {
+  id: string
+  name: string
+  targetRole: string
+  targetCities: string[]
+  education: string
+  expectedSalaryK: number
+  skills: string[]
+  highlights: string
+  summary: string
+  updatedAt: string
+}
+
+const STORAGE_KEY = 'ji_resume_studio_v1'
+const router = useRouter()
+
+const aiTabs = [
+  { label: 'AI 对话', to: '/ai' },
+  { label: '简历工坊', to: '/resume', badge: 'NEW' }
+]
+
+const SKILL_BANK = [
+  'Java', 'Spring Boot', 'MySQL', 'Redis', 'Vue', 'TypeScript', 'Python',
+  'Go', 'C++', 'SQL', 'PyTorch', 'LLM / 大模型', 'Docker', 'Kubernetes',
+  '数据分析', 'Excel', '产品设计', '用户研究', '公文写作', '行测申论'
+]
+
+const CITY_OPTIONS = ['北京', '上海', '深圳', '杭州', '广州', '成都', '南京', '武汉', '西安', '苏州', '合肥', '重庆']
+
+const defaultResumes: ResumeVersion[] = [
+  {
+    id: 'res-java',
+    name: 'Java 后端研发版',
+    targetRole: '后端开发工程师',
+    targetCities: ['北京', '杭州', '上海'],
+    education: '本科',
+    expectedSalaryK: 16,
+    skills: ['Java', 'Spring Boot', 'MySQL', 'Redis', 'Docker'],
+    highlights: '主导校招聚合平台后端开发，完成多源飞书数据清洗与 JWT/RBAC 权限治理，接口 QPS 提升 2.4 倍。',
+    summary: '计算机相关专业应届生，具备扎实的 Java/数据库基础与全栈项目落地经验。',
+    updatedAt: new Date().toISOString().slice(0, 10)
+  },
+  {
+    id: 'res-soe',
+    name: '央国企 / 银行管培版',
+    targetRole: '信息科技 / 综合管培',
+    targetCities: ['北京', '南京', '武汉'],
+    education: '本科',
+    expectedSalaryK: 12,
+    skills: ['Python', 'SQL', '数据分析', 'Excel', '公文写作'],
+    highlights: '参与校园大数据分析竞赛获奖，熟悉数据可视化与项目文档撰写，具备良好沟通协作能力。',
+    summary: '学习能力强、踏实稳重，关注央国企信息科技与数字化转型方向。',
+    updatedAt: new Date().toISOString().slice(0, 10)
+  }
+]
+
+function loadResumes(): ResumeVersion[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed) && parsed.length) return parsed
+    }
+  } catch {
+    // ignore
+  }
+  return defaultResumes.map((r) => ({ ...r, skills: [...r.skills], targetCities: [...r.targetCities] }))
+}
+
+const resumes = ref<ResumeVersion[]>(loadResumes())
+const activeId = ref(resumes.value[0]?.id || '')
+const newSkillInput = ref('')
+
+// 右侧岗位检索与一键诊断
+const jobQuery = ref('')
+const jobResults = ref<JobVO[]>([])
+const loadingJobs = ref(false)
+const selectedJob = ref<JobVO | null>(null)
+
+const activeResume = computed(() => resumes.value.find((r) => r.id === activeId.value) || resumes.value[0])
+
+function createResume() {
+  const id = `res-${Date.now()}`
+  resumes.value.push({
+    id,
+    name: `新简历版本 ${resumes.value.length + 1}`,
+    targetRole: '',
+    targetCities: ['北京'],
+    education: '本科',
+    expectedSalaryK: 15,
+    skills: ['Python', 'SQL'],
+    highlights: '',
+    summary: '',
+    updatedAt: new Date().toISOString().slice(0, 10)
+  })
+  activeId.value = id
+}
+
+function duplicateResume() {
+  if (!activeResume.value) return
+  const id = `res-${Date.now()}`
+  resumes.value.push({
+    ...activeResume.value,
+    id,
+    name: `${activeResume.value.name} (副本)`,
+    skills: [...activeResume.value.skills],
+    targetCities: [...activeResume.value.targetCities],
+    updatedAt: new Date().toISOString().slice(0, 10)
+  })
+  activeId.value = id
+  ElMessage.success('已复制简历版本')
+}
+
+function deleteResume(id: string) {
+  if (resumes.value.length <= 1) {
+    ElMessage.warning('至少保留一份简历')
+    return
+  }
+  resumes.value = resumes.value.filter((r) => r.id !== id)
+  if (activeId.value === id) activeId.value = resumes.value[0].id
+}
+
+function toggleSkill(skill: string) {
+  if (!activeResume.value) return
+  const idx = activeResume.value.skills.indexOf(skill)
+  if (idx >= 0) activeResume.value.skills.splice(idx, 1)
+  else activeResume.value.skills.push(skill)
+}
+
+function addCustomSkill() {
+  const val = newSkillInput.value.trim()
+  if (!val || !activeResume.value) return
+  if (!activeResume.value.skills.includes(val)) {
+    activeResume.value.skills.push(val)
+  }
+  newSkillInput.value = ''
+}
+
+function toggleCity(city: string) {
+  if (!activeResume.value) return
+  const idx = activeResume.value.targetCities.indexOf(city)
+  if (idx >= 0) activeResume.value.targetCities.splice(idx, 1)
+  else activeResume.value.targetCities.push(city)
+}
+
+async function fetchJobs() {
+  loadingJobs.value = true
+  try {
+    const res = await searchJobsApi({
+      keyword: jobQuery.value.trim() || undefined,
+      status: 'ACTIVE',
+      page: 1,
+      size: 12,
+      sortBy: 'verified_desc'
+    })
+    jobResults.value = res.records
+    if (res.records.length && (!selectedJob.value || !res.records.some((j) => j.id === selectedJob.value?.id))) {
+      selectedJob.value = res.records[0]
+    }
+  } finally {
+    loadingJobs.value = false
+  }
+}
+
+const EDU_RANK: Record<string, number> = { 不限: 0, 大专: 1, 本科: 2, 硕士: 3, 博士: 4 }
+
+const diagnostic = computed(() => {
+  const r = activeResume.value
+  const j = selectedJob.value
+  if (!r || !j) return null
+
+  const jobBlob = `${j.title || ''} ${j.companyName || ''} ${j.category || ''} ${j.majorReq || ''} ${(j.skills || []).join(' ')}`.toLowerCase()
+  const resumeSkillsLower = r.skills.map((s) => s.toLowerCase())
+
+  const expectedKeywords = SKILL_BANK.filter((sk) => {
+    const base = sk.toLowerCase().split(' / ')[0]
+    return jobBlob.includes(base)
+  })
+
+  const targetKeywords = expectedKeywords.length
+    ? expectedKeywords
+    : jobBlob.includes('算法') || jobBlob.includes('ai') || jobBlob.includes('大模型')
+      ? ['Python', 'PyTorch', 'LLM / 大模型', 'SQL']
+      : jobBlob.includes('前端')
+        ? ['Vue', 'TypeScript', 'SQL']
+        : jobBlob.includes('数据') || jobBlob.includes('分析')
+          ? ['SQL', 'Python', '数据分析', 'Excel']
+          : ['Java', 'Spring Boot', 'MySQL', 'Redis']
+
+  const matchedSkills = targetKeywords.filter((k) => {
+    const kLow = k.toLowerCase().split(' / ')[0]
+    return resumeSkillsLower.some((rs) => rs.includes(kLow) || kLow.includes(rs))
+  })
+  const missingSkills = targetKeywords.filter((k) => !matchedSkills.includes(k))
+  const skillScore = Math.round((matchedSkills.length / Math.max(1, targetKeywords.length)) * 50)
+
+  const reqEduText = j.educationReq || '本科'
+  let reqRank = 2
+  if (reqEduText.includes('博士')) reqRank = 4
+  else if (reqEduText.includes('硕士') || reqEduText.includes('研')) reqRank = 3
+  else if (reqEduText.includes('大专') || reqEduText.includes('专科')) reqRank = 1
+  else if (reqEduText.includes('不限')) reqRank = 0
+  const userRank = EDU_RANK[r.education] ?? 2
+  const eduPass = userRank >= reqRank
+  const eduScore = eduPass ? 20 : 8
+
+  const cityStr = j.city || '全国'
+  const cityPass = cityStr.includes('全国') || r.targetCities.some((c) => cityStr.includes(c))
+  const cityScore = cityPass ? 15 : 6
+
+  const highlightBonus = r.highlights.length >= 25 ? 15 : r.highlights.length >= 10 ? 9 : 4
+  const totalScore = Math.min(100, skillScore + eduScore + cityScore + highlightBonus)
+
+  const tips: string[] = []
+  if (missingSkills.length) {
+    tips.push(`建议在「项目亮点」中补充并量化：${missingSkills.join('、')} 的实际使用场景与成果数据。`)
+  }
+  if (!eduPass) {
+    tips.push(`该岗位要求「${reqEduText}」，当前学历为「${r.education}」，可重点突出竞赛/实习/工程成果。`)
+  }
+  if (!cityPass) {
+    tips.push(`目标城市（${r.targetCities.join('/') || '未填'}）与岗位地点（${cityStr}）不完全重合，投递时可补充迁居意愿说明。`)
+  }
+  if (r.highlights.length < 30) {
+    tips.push('建议用 STAR 法则重写核心经历，加入量化指标（如响应时间降低 X%、准确率提升 Y%）。')
+  }
+  if (!tips.length) {
+    tips.push('当前简历与岗位核心维度高度契合，建议点击下方按钮发送到 AI 助手生成定制自我介绍。')
+  }
+
+  const ringRadius = 36
+  const ringCirc = 2 * Math.PI * ringRadius
+  const ringOffset = ringCirc * (1 - totalScore / 100)
+
+  return {
+    totalScore,
+    ringCirc,
+    ringOffset,
+    skillScore,
+    eduScore,
+    cityScore,
+    highlightBonus,
+    matchedSkills,
+    missingSkills,
+    eduPass,
+    cityPass,
+    dims: [
+      { label: '技能关键词', val: skillScore, max: 50, ok: skillScore >= 30 },
+      { label: '学历门槛', val: eduScore, max: 20, ok: eduPass },
+      { label: '城市预期', val: cityScore, max: 15, ok: cityPass },
+      { label: '亮点详实度', val: highlightBonus, max: 15, ok: highlightBonus >= 12 }
+    ],
+    tips
+  }
+})
+
+function sendToAiPolish() {
+  if (!activeResume.value || !selectedJob.value) return
+  const prompt = `请使用简历诊断模式帮我润色「${activeResume.value.name}」以投递「${selectedJob.value.companyName} - ${selectedJob.value.title}」(${selectedJob.value.city || '全国'})。我当前技能：${activeResume.value.skills.join('、')}；经历亮点：${activeResume.value.highlights || '暂无'}。请指出最需要改写的 3 个地方并给出 STAR 句式范例。`
+  router.push({ path: '/ai', query: { prompt } })
+}
+
+watch(
+  resumes,
+  (val) => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(val))
+    } catch {
+      // ignore
+    }
+  },
+  { deep: true }
+)
+
+onMounted(fetchJobs)
+</script>
+
+<template>
+  <div class="ji-container resume-page">
+    <SectionSubTabs :items="aiTabs" />
+
+    <header class="rs-header">
+      <div class="rs-head-copy">
+        <span class="eyebrow">RESUME STUDIO &amp; JOB DIAGNOSTIC</span>
+        <h1>简历工坊与岗位一键诊断</h1>
+        <p>维护多方向简历版本（研发 / 国央企 / 算法），选择任意真实在招岗位即时计算匹配缺口与改写建议。</p>
+      </div>
+      <div class="rs-head-actions">
+        <button type="button" class="rs-btn ghost" @click="duplicateResume">
+          <el-icon><CopyDocument /></el-icon><span>复制当前版本</span>
+        </button>
+        <button type="button" class="rs-btn primary" @click="createResume">
+          <el-icon><Plus /></el-icon><span>新建简历版本</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 多版本切换条 -->
+    <div class="ver-strip">
+      <button
+        v-for="ver in resumes"
+        :key="ver.id"
+        type="button"
+        class="ver-pill"
+        :class="{ active: activeId === ver.id }"
+        @click="activeId = ver.id"
+      >
+        <span class="ver-dot" />
+        <span class="ver-name">{{ ver.name }}</span>
+        <small>{{ ver.skills.length }} 项技能</small>
+      </button>
+    </div>
+
+    <!-- 主工作台：严格 minmax(0, ...) 防止长文本撑破两栏 -->
+    <div class="rs-layout">
+      <!-- 左侧：结构化简历编辑器 -->
+      <section v-if="activeResume" class="rs-card editor-card">
+        <div class="card-head">
+          <div>
+            <h3>编辑简历版本</h3>
+            <p class="card-sub">所有改动自动保存在当前浏览器</p>
+          </div>
+          <button type="button" class="del-link" @click="deleteResume(activeResume.id)">
+            <el-icon><Delete /></el-icon><span>删除</span>
+          </button>
+        </div>
+
+        <div class="form-section">
+          <div class="sec-label">基础定位</div>
+          <div class="f-row">
+            <div class="f-item">
+              <label>版本名称</label>
+              <el-input v-model="activeResume.name" placeholder="如：Java 后端研发版" />
+            </div>
+            <div class="f-item">
+              <label>目标岗位方向</label>
+              <el-input v-model="activeResume.targetRole" placeholder="如：后端开发工程师" />
+            </div>
+          </div>
+          <div class="f-row">
+            <div class="f-item">
+              <label>学历背景</label>
+              <el-select v-model="activeResume.education" style="width: 100%">
+                <el-option v-for="e in ['大专', '本科', '硕士', '博士']" :key="e" :label="e" :value="e" />
+              </el-select>
+            </div>
+            <div class="f-item">
+              <label>期望月薪 (K)</label>
+              <el-input-number v-model="activeResume.expectedSalaryK" :min="5" :max="60" controls-position="right" style="width: 100%" />
+            </div>
+          </div>
+        </div>
+
+        <div class="form-section">
+          <div class="sec-label">意向城市 <small>（已选 {{ activeResume.targetCities.length }}）</small></div>
+          <div class="chip-grid">
+            <button
+              v-for="c in CITY_OPTIONS"
+              :key="c"
+              type="button"
+              class="chip"
+              :class="{ active: activeResume.targetCities.includes(c) }"
+              @click="toggleCity(c)"
+            >
+              {{ c }}
+            </button>
+          </div>
+        </div>
+
+        <div class="form-section">
+          <div class="sec-label">核心技能栈 <small>（已选 {{ activeResume.skills.length }}）</small></div>
+          <div class="chip-grid">
+            <button
+              v-for="sk in SKILL_BANK"
+              :key="sk"
+              type="button"
+              class="chip skill"
+              :class="{ active: activeResume.skills.includes(sk) }"
+              @click="toggleSkill(sk)"
+            >
+              {{ sk }}
+            </button>
+          </div>
+          <div class="custom-skill-row">
+            <el-input v-model="newSkillInput" placeholder="输入自定义技能按回车添加..." @keyup.enter="addCustomSkill" />
+            <button type="button" class="add-mini-btn" @click="addCustomSkill">添加</button>
+          </div>
+        </div>
+
+        <div class="form-section">
+          <div class="sec-label">经历与优势</div>
+          <div class="f-item">
+            <label>核心项目 / 实习亮点（建议用 STAR + 量化数据）</label>
+            <el-input v-model="activeResume.highlights" type="textarea" :rows="4" placeholder="描述关键产出、技术栈与量化结果..." />
+          </div>
+          <div class="f-item">
+            <label>一句话自我优势</label>
+            <el-input v-model="activeResume.summary" type="textarea" :rows="2" />
+          </div>
+        </div>
+      </section>
+
+      <!-- 右侧：真实岗位一键诊断台 -->
+      <section class="rs-card diag-panel">
+        <div class="card-head">
+          <div>
+            <h3>选择真实岗位一键诊断</h3>
+            <p class="card-sub">实时拉取在招库，逐维计算匹配度</p>
+          </div>
+          <span class="live-chip">{{ jobResults.length }} 条候选</span>
+        </div>
+
+        <div class="job-search-row">
+          <el-input
+            v-model="jobQuery"
+            placeholder="搜企业或岗位，如：华为 / 银行 / Java"
+            clearable
+            @keyup.enter="fetchJobs"
+          >
+            <template #prefix><el-icon><Search /></el-icon></template>
+          </el-input>
+          <button type="button" class="search-mini-btn" :disabled="loadingJobs" @click="fetchJobs">
+            {{ loadingJobs ? '搜索中' : '检索' }}
+          </button>
+        </div>
+
+        <div class="job-pick-list">
+          <button
+            v-for="job in jobResults"
+            :key="job.id"
+            type="button"
+            class="jp-row"
+            :class="{ active: selectedJob?.id === job.id }"
+            @click="selectedJob = job"
+          >
+            <div class="jp-copy">
+              <strong class="jp-comp">{{ job.companyName }}</strong>
+              <small class="jp-title">{{ job.title }}</small>
+            </div>
+            <span class="jp-city">{{ job.city || '全国' }}</span>
+          </button>
+        </div>
+
+        <!-- 诊断结果仪表盘 -->
+        <div v-if="diagnostic && selectedJob" class="diag-console">
+          <div class="dc-target">
+            <span>当前诊断岗位</span>
+            <strong>{{ selectedJob.companyName }} · {{ selectedJob.city || '全国' }}</strong>
+          </div>
+
+          <div class="dc-score-row">
+            <div class="dc-ring-wrap">
+              <svg viewBox="0 0 88 88" class="dc-ring-svg">
+                <circle cx="44" cy="44" r="36" class="ring-track" />
+                <circle
+                  cx="44"
+                  cy="44"
+                  r="36"
+                  class="ring-fill"
+                  :stroke-dasharray="diagnostic.ringCirc"
+                  :stroke-dashoffset="diagnostic.ringOffset"
+                />
+              </svg>
+              <div class="dc-ring-val">
+                <strong>{{ diagnostic.totalScore }}</strong>
+                <small>匹配分</small>
+              </div>
+            </div>
+
+            <div class="dc-bars">
+              <div v-for="d in diagnostic.dims" :key="d.label" class="dc-bar-item">
+                <div class="dc-bar-head">
+                  <span>{{ d.label }}</span>
+                  <b :class="{ warn: !d.ok }">{{ d.val }}/{{ d.max }}</b>
+                </div>
+                <div class="dc-bar-track">
+                  <i :class="{ warn: !d.ok }" :style="{ width: `${Math.round((d.val / d.max) * 100)}%` }" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="dc-skills">
+            <div class="ds-box">
+              <label>已命中技能</label>
+              <div class="ds-tags">
+                <span v-for="s in diagnostic.matchedSkills" :key="s" class="dt ok">✓ {{ s }}</span>
+                <span v-if="!diagnostic.matchedSkills.length" class="dt muted">暂无直接命中</span>
+              </div>
+            </div>
+            <div class="ds-box">
+              <label>建议补充 / 突出</label>
+              <div class="ds-tags">
+                <span v-for="s in diagnostic.missingSkills" :key="s" class="dt miss">+ {{ s }}</span>
+                <span v-if="!diagnostic.missingSkills.length" class="dt ok">已覆盖关键技能</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="dc-tips">
+            <strong>改写与投递建议</strong>
+            <ul>
+              <li v-for="(t, i) in diagnostic.tips" :key="i">{{ t }}</li>
+            </ul>
+          </div>
+
+          <button type="button" class="ai-polish-btn" @click="sendToAiPolish">
+            <el-icon><MagicStick /></el-icon>
+            <span>发送到 AI 助手深度润色此简历 ↗</span>
+          </button>
+        </div>
+      </section>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.resume-page { padding: 24px 24px 72px; }
+
+.rs-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.rs-head-copy { min-width: 0; }
+.eyebrow {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #c96442;
+  margin-bottom: 6px;
+}
+.rs-header h1 {
+  margin: 0 0 6px;
+  font-size: 26px;
+  letter-spacing: -0.02em;
+  color: var(--ji-ink);
+}
+.rs-header p {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--ji-text-secondary);
+}
+.rs-head-actions { display: flex; gap: 10px; flex-shrink: 0; }
+.rs-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 15px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.rs-btn.ghost { background: #ffffff; border: 1px solid rgba(20, 20, 19, 0.14); color: var(--ji-ink); }
+.rs-btn.ghost:hover { background: #f2f0ea; }
+.rs-btn.primary { background: #141413; border: 0; color: #faf9f5; }
+.rs-btn.primary:hover { background: #c96442; }
+
+.ver-strip {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.ver-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(20, 20, 19, 0.1);
+  background: #ffffff;
+  color: var(--ji-ink);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.ver-dot { width: 6px; height: 6px; border-radius: 50%; background: #c8c6be; }
+.ver-pill small { font-size: 11px; color: var(--ji-text-tertiary); }
+.ver-pill.active { background: #141413; color: #faf9f5; border-color: #141413; }
+.ver-pill.active .ver-dot { background: #f4b084; }
+.ver-pill.active small { color: #f4b084; }
+
+/* 关键修复：minmax(0, ...) + min-width: 0 彻底避免长岗位名挤扁左栏 */
+.rs-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.06fr) minmax(0, 0.94fr);
+  gap: 18px;
+  align-items: start;
+}
+.rs-card {
+  min-width: 0;
+  overflow: hidden;
+  padding: 22px;
+  border-radius: 18px;
+  background: #ffffff;
+  border: 1px solid rgba(20, 20, 19, 0.09);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.diag-panel { position: sticky; top: 74px; }
+
+.card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(20, 20, 19, 0.07);
+}
+.card-head h3 { margin: 0 0 2px; font-size: 16px; font-weight: 700; color: var(--ji-ink); }
+.card-sub { margin: 0; font-size: 12px; color: var(--ji-text-tertiary); }
+.live-chip {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #f2f0ea;
+  color: var(--ji-text-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.del-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(185, 28, 28, 0.16);
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.form-section {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid rgba(20, 20, 19, 0.06);
+}
+.form-section:last-child { padding-bottom: 0; border-bottom: 0; }
+.sec-label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ji-ink);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sec-label small { font-weight: 400; color: var(--ji-text-tertiary); font-size: 11.5px; }
+
+.f-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.f-item { min-width: 0; }
+.f-item label {
+  display: block;
+  font-size: 12px;
+  color: var(--ji-text-secondary);
+  margin-bottom: 5px;
+}
+
+.chip-grid { display: flex; flex-wrap: wrap; gap: 7px; }
+.chip {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(20, 20, 19, 0.11);
+  background: #faf9f5;
+  color: var(--ji-text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.chip:hover { border-color: rgba(20, 20, 19, 0.3); color: var(--ji-ink); }
+.chip.active { background: #141413; color: #faf9f5; border-color: #141413; }
+.chip.skill.active { background: #c96442; color: #ffffff; border-color: #c96442; }
+
+.custom-skill-row { display: flex; gap: 8px; }
+.add-mini-btn {
+  padding: 0 16px;
+  border-radius: 10px;
+  border: 1px solid rgba(20, 20, 19, 0.14);
+  background: #faf9f5;
+  color: var(--ji-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.add-mini-btn:hover { background: #141413; color: #faf9f5; }
+
+.job-search-row { display: flex; gap: 8px; min-width: 0; }
+.search-mini-btn {
+  height: 32px;
+  padding: 0 16px;
+  border-radius: 9px;
+  border: 0;
+  background: #141413;
+  color: #faf9f5;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.search-mini-btn:hover { background: #c96442; }
+
+.job-pick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 224px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.jp-row {
+  width: 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(20, 20, 19, 0.08);
+  background: #faf9f5;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+.jp-row:hover { border-color: rgba(20, 20, 19, 0.2); background: #ffffff; }
+.jp-row.active { border-color: #c96442; background: #fdf7f3; }
+.jp-copy { min-width: 0; overflow: hidden; }
+.jp-comp {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ji-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-bottom: 2px;
+}
+.jp-title {
+  display: block;
+  font-size: 11.5px;
+  color: var(--ji-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jp-city {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ji-text-secondary);
+  background: #ffffff;
+  border: 1px solid rgba(20, 20, 19, 0.08);
+  padding: 2px 7px;
+  border-radius: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* 右侧深色诊断控制台 */
+.diag-console {
+  padding: 18px;
+  border-radius: 15px;
+  background: #141413;
+  color: #faf9f5;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+.dc-target {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  font-size: 11.5px;
+  color: #9c9a92;
+}
+.dc-target strong {
+  color: #faf9f5;
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-score-row {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 18px;
+  align-items: center;
+}
+.dc-ring-wrap { position: relative; width: 88px; height: 88px; }
+.dc-ring-svg { width: 88px; height: 88px; transform: rotate(-90deg); }
+.ring-track { fill: none; stroke: rgba(255, 255, 255, 0.12); stroke-width: 7; }
+.ring-fill {
+  fill: none;
+  stroke: #f4b084;
+  stroke-width: 7;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.dc-ring-val {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.dc-ring-val strong { font-size: 26px; line-height: 1; color: #f4b084; font-variant-numeric: tabular-nums; }
+.dc-ring-val small { font-size: 10px; color: #b7b5ad; margin-top: 2px; }
+
+.dc-bars { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.dc-bar-head { display: flex; justify-content: space-between; font-size: 11.5px; margin-bottom: 3px; }
+.dc-bar-head span { color: #b7b5ad; }
+.dc-bar-head b { color: #6ee7b7; font-variant-numeric: tabular-nums; }
+.dc-bar-head b.warn { color: #f4b084; }
+.dc-bar-track { height: 5px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+.dc-bar-track i { display: block; height: 100%; border-radius: 999px; background: #34d399; transition: width 0.35s ease; }
+.dc-bar-track i.warn { background: #c96442; }
+
+.dc-skills { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.ds-box { padding: 10px; border-radius: 10px; background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(255, 255, 255, 0.07); }
+.ds-box label { display: block; font-size: 11px; color: #9c9a92; margin-bottom: 6px; }
+.ds-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+.dt { font-size: 11px; font-weight: 500; padding: 2px 8px; border-radius: 5px; }
+.dt.ok { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; }
+.dt.miss { background: rgba(201, 100, 66, 0.24); color: #f4b084; }
+.dt.muted { background: rgba(255, 255, 255, 0.08); color: #a8a7a1; }
+
+.dc-tips { padding: 11px 13px; border-radius: 10px; background: rgba(255, 255, 255, 0.045); }
+.dc-tips strong { display: block; font-size: 12px; color: #f4b084; margin-bottom: 5px; }
+.dc-tips ul { margin: 0; padding-left: 16px; font-size: 12px; color: #d6d4cd; line-height: 1.65; }
+
+.ai-polish-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 40px;
+  border-radius: 10px;
+  border: 0;
+  background: #c96442;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.ai-polish-btn:hover { background: #b85334; }
+
+@media (max-width: 1024px) {
+  .rs-layout, .dc-skills, .f-row { grid-template-columns: 1fr; }
+  .diag-panel { position: static; }
+}
+</style>

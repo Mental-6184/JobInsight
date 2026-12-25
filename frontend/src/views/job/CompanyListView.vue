@@ -4,6 +4,12 @@ import { useRouter } from 'vue-router'
 import { Search } from '@element-plus/icons-vue'
 import { getCompanyCategoriesApi, listCompaniesApi, searchJobsApi } from '@/api/job'
 import type { CompanyVO, JobVO } from '@/types/api'
+import SectionSubTabs from '@/components/SectionSubTabs.vue'
+
+const companyTabs = [
+  { label: '企业名录', to: '/companies' },
+  { label: '面经情报', to: '/interviews', badge: 'NEW' }
+]
 
 const router = useRouter()
 const keyword = ref('')
@@ -83,6 +89,7 @@ onMounted(async () => {
 
 <template>
   <div class="ji-container companies-page">
+    <SectionSubTabs :items="companyTabs" />
     <div class="comp-hero">
       <div class="ch-head">
         <div>
