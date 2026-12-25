@@ -33,6 +33,11 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtUtil jwtUtil;
     private final StringRedisTemplate stringRedisTemplate;
+    private final AuditLogService auditLogService;
+
+    private static final String LOGIN_FAIL_PREFIX = "auth:login:fail:";
+    private static final int MAX_LOGIN_FAILURES = 5;
+    private static final long LOCK_MINUTES = 15L;
 
     @Transactional(rollbackFor = Exception.class)
     public void register(RegisterRequest req) {
@@ -76,14 +81,46 @@ public class AuthService {
     }
 
     public LoginVO login(LoginRequest req) {
+        String username = req.getUsername().trim();
+        String failKey = LOGIN_FAIL_PREFIX + username.toLowerCase();
+        String failRaw = null;
+        try {
+            failRaw = stringRedisTemplate.opsForValue().get(failKey);
+        } catch (Exception ignored) {
+            // Redis 短暂不可用时不阻塞正常登录
+        }
+        int fails = 0;
+        if (StringUtils.hasText(failRaw)) {
+            try { fails = Integer.parseInt(failRaw); } catch (NumberFormatException ignored) {}
+        }
+        if (fails >= MAX_LOGIN_FAILURES) {
+            auditLogService.record("AUTH", "LOGIN_LOCKED", "sys_user", username,
+                    "Consecutive failures reached " + fails, "BLOCKED");
+            throw new BusinessException(429, "密码连续错误次数过多，账号已临时锁定 " + LOCK_MINUTES + " 分钟，请稍后再试");
+        }
+
         SysUser user = userMapper.selectOne(new LambdaQueryWrapper<SysUser>()
-                .eq(SysUser::getUsername, req.getUsername().trim()));
+                .eq(SysUser::getUsername, username));
         if (user == null || !passwordEncoder.matches(req.getPassword(), user.getPasswordHash())) {
+            try {
+                Long nextFails = stringRedisTemplate.opsForValue().increment(failKey);
+                if (nextFails != null && nextFails == 1L) {
+                    stringRedisTemplate.expire(failKey, LOCK_MINUTES, TimeUnit.MINUTES);
+                }
+                if (nextFails != null && nextFails >= MAX_LOGIN_FAILURES) {
+                    stringRedisTemplate.expire(failKey, LOCK_MINUTES, TimeUnit.MINUTES);
+                    auditLogService.record("AUTH", "LOGIN_LOCKED", "sys_user", username,
+                            "Account locked after " + nextFails + " failed attempts", "BLOCKED");
+                }
+            } catch (Exception ignored) {}
             throw new BusinessException(401, "用户名或密码错误");
         }
         if (user.getStatus() == null || user.getStatus() != 1) {
             throw new BusinessException(403, "账号已被禁用，请联系管理员");
         }
+        try {
+            stringRedisTemplate.delete(failKey);
+        } catch (Exception ignored) {}
 
         List<String> roles = roleMapper.selectRolesByUserId(user.getId())
                 .stream().map(SysRole::getRoleCode).toList();

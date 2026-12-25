@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jobinsight.dto.AiQaRequest;
 import com.jobinsight.entity.AiModelConfig;
+import com.jobinsight.security.SecretCryptoUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -45,6 +46,7 @@ public class AiModelClient {
     ) {}
 
     private final ObjectMapper objectMapper;
+    private final SecretCryptoUtil secretCryptoUtil;
 
     @Value("${jobinsight.ai.enabled:false}")
     private boolean enabled;
@@ -134,8 +136,9 @@ public class AiModelClient {
         int tokens = cfg.getMaxTokens() != null ? cfg.getMaxTokens() : 16384;
         boolean think = Integer.valueOf(1).equals(cfg.getThinkingEnabled());
         String effort = StringUtils.hasText(cfg.getReasoningEffort()) ? cfg.getReasoningEffort().trim() : "high";
+        String plainKey = secretCryptoUtil.decrypt(cfg.getApiKey());
         return executeStream(
-                cfg.getBaseUrl(), cfg.getApiKey(), cfg.getModelId(), cfg.getProvider(),
+                cfg.getBaseUrl(), plainKey, cfg.getModelId(), cfg.getProvider(),
                 temp, cfgTopP, tokens, think, effort,
                 systemPrompt, history, userPrompt, emitter
         );

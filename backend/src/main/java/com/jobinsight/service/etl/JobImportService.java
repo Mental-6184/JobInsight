@@ -10,8 +10,10 @@ import com.jobinsight.mapper.*;
 import com.opencsv.CSVReader;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.poi.openxml4j.util.ZipSecureFile;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -37,6 +39,9 @@ public class JobImportService {
     private final JobSkillMapper jobSkillMapper;
     private final SyncTaskLogMapper syncTaskLogMapper;
     private final ObjectMapper objectMapper;
+    private final ApplicationEventPublisher eventPublisher;
+
+    private static final int MAX_IMPORT_ROWS = 5000;
 
     public SyncTaskLog importFile(MultipartFile file, String operatorName) {
         if (file == null || file.isEmpty()) {
@@ -291,6 +296,9 @@ public class JobImportService {
 
         String skillsRaw = dto.getSkills() == null ? "" : String.join(",", dto.getSkills());
         saveJobSkills(job.getId(), job.getTitle(), jdClean, skillsRaw);
+        if ("ACTIVE".equals(job.getStatus()) && "APPROVED".equals(job.getAuditStatus())) {
+            eventPublisher.publishEvent(new JobPublishedEvent(job));
+        }
         return job;
     }
 
@@ -376,6 +384,7 @@ public class JobImportService {
 
             saveJobSource(job.getId(), srcType, srcName, row.getSourceJobId(), row.getSourceUrl(), contentHash, now);
             saveJobSkills(job.getId(), row.getTitle(), jdClean, row.getSkillsRaw());
+            eventPublisher.publishEvent(new JobPublishedEvent(job));
             return 1;
         } else {
             existing.setLastVerifiedAt(now);
@@ -543,6 +552,9 @@ public class JobImportService {
     }
 
     private List<JobImportRow> parseExcel(MultipartFile file) {
+        // 防御高压缩比 ZIP 炸弹与恶意膨胀包（CWE-409）
+        ZipSecureFile.setMinInflateRatio(0.01d);
+        ZipSecureFile.setMaxEntrySize(20L * 1024 * 1024L);
         List<JobImportRow> list = new ArrayList<>();
         try (InputStream is = file.getInputStream(); Workbook wb = new XSSFWorkbook(is)) {
             Sheet sheet = wb.getSheetAt(0);
@@ -552,7 +564,8 @@ public class JobImportService {
             if (headerRow == null) return list;
             Map<String, Integer> colMap = buildHeaderMap(headerRow, formatter);
 
-            for (int r = 1; r <= sheet.getLastRowNum(); r++) {
+            int maxRow = Math.min(sheet.getLastRowNum(), MAX_IMPORT_ROWS);
+            for (int r = 1; r <= maxRow; r++) {
                 Row row = sheet.getRow(r);
                 if (row == null) continue;
                 JobImportRow item = mapRow(colMap, idx -> formatter.formatCellValue(row.getCell(idx)));

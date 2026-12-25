@@ -39,6 +39,7 @@ dist-ssr/
 
 # IDE
 .idea/
+.openidea/
 *.iml
 .vscode/
 *.swp

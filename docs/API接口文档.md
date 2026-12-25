@@ -3,7 +3,7 @@
 ## 1. 接口规范
 
 - **Base URL**：`/api/v1`
-- **认证方式**：`Authorization: Bearer <JWT>`（游客可访问公开查询与统计接口）
+- **认证方式**：`Authorization: Bearer <JWT>`（仅 `/api/v1/health`、`/api/v1/auth/login|register`、`/api/v1/notices/public`、`/api/v1/stats/overview|company-showcase|ip-info` 及 OpenAPI 文档可匿名访问，其余业务接口需登录认证）
 - **统一响应结构**：
 ```json
 {
@@ -50,10 +50,13 @@
 - `POST /api/v1/favorites/{jobId}` / `DELETE /api/v1/favorites/{jobId}` / `GET /api/v1/favorites` — 收藏管理
 - `POST /api/v1/applications` / `GET /api/v1/applications` / `PUT /api/v1/applications/{id}` / `DELETE /api/v1/applications/{id}` — 投递看板与状态流转
 - `POST /api/v1/subscriptions` / `GET /api/v1/subscriptions` / `PUT /api/v1/subscriptions/{id}` / `DELETE /api/v1/subscriptions/{id}` — 岗位订阅规则
+- `POST /api/v1/subscriptions/{id}/match-now` — 手动触发指定订阅规则的实时岗位匹配与站内通知推送
 - `GET /api/v1/notifications` / `PUT /api/v1/notifications/{id}/read` / `PUT /api/v1/notifications/read-all` — 站内通知
 
-### 2.5 就业统计与高德地图 (`/api/v1/stats`, `/api/v1/map`)
+### 2.5 就业统计、IP 定位与热力地图 (`/api/v1/stats`, `/api/v1/map`)
+- `GET /api/v1/stats/ip-info` — 公开接口，识别请求来源 IP 并返回归属省市、运营商与参考坐标
 - `GET /api/v1/stats/overview` — 平台 KPI 概览（岗位总数、企业数、城市覆盖数、今日新增、更新时间与样本口径）
+- `GET /api/v1/stats/company-showcase` — 首页重点招聘单位展示卡片数据
 - `GET /api/v1/stats/dashboard` — ECharts 大屏数据（城市 TOP15、类别分布、学历分布、薪资区间、技能词云、每日趋势、热门行业）
 - `GET /api/v1/map/distribution` — 地图分布数据（仅返回有效经纬度及省市聚合统计，支持筛选联动）
 
@@ -61,15 +64,19 @@
 - `POST /api/v1/ai/match/{jobId}` — 计算个人与指定岗位的 0-100 规则匹配分（含维度拆解与缺口）
 - `POST /api/v1/ai/match/{jobId}/diagnose` — SSE 流式诊断（LLM 可用时流式生成建议，不可用时返回规则降级诊断）
 - `POST /api/v1/ai/resume/parse` — 可选 PDF 简历解析（魔数校验 + 大小限制 + 即时提取不留存原文件）
-- `POST /api/v1/ai/qa/stream` — 校招 RAG 问答（SSE 流式，仅引用真实库 Top N 岗位）
+- `POST /api/v1/ai/qa/stream` — 双模式校招问答（支持 `chatMode: agent | chat`、`history` 多轮记忆、`event: thinking` 思考流、`toolSteps` 工具轨迹；前置 `PromptGuard` 注入拦截返回 400 与 `dailyQuota` 配额限流返回 429）
 
-### 2.7 后台管理与数据同步 (`/api/v1/admin`)
-- `POST /api/v1/admin/jobs/import` — CSV / Excel 岗位批量导入（运营/管理员）
+### 2.7 后台管理、AI 治理与数据同步 (`/api/v1/admin`)
+- `GET/POST/PUT/DELETE /api/v1/admin/jobs` — 岗位 CRUD 与上下架管理（`PUT /jobs/{id}/status`）
+- `POST /api/v1/admin/jobs/parse-url` / `POST /api/v1/admin/jobs/{id}/enrich-link` — 招聘链接智能抽取与补全（经 `SafeUrlValidator` 逐跳防 SSRF 校验）
+- `POST /api/v1/admin/jobs/import` — CSV / Excel (.xlsx) / JSON 岗位批量导入（ZIP 魔数与膨胀比防护，单次最多 5000 行）
 - `GET /api/v1/admin/jobs/template` — 下载标准导入模板
-- `PUT /api/v1/admin/jobs/{id}/audit` / `PUT /api/v1/admin/jobs/{id}/status` — 岗位审核与上下架
-- `POST /api/v1/admin/sync/trigger` / `GET /api/v1/admin/sync/logs` — 手动触发同步与查看同步日志
+- `POST /api/v1/admin/sync/trigger` / `POST /api/v1/admin/sync/feishu-crawler` / `GET /api/v1/admin/sync/logs` — 手动触发同步、飞书采集器与查看同步日志
 - `POST /api/v1/admin/geo/complete` — 手动触发地理编码补全（限流 QPS ≤ 2）
-- `GET/POST/PUT/DELETE /api/v1/admin/sensitive-words` — 敏感词管理
-- `GET/POST/PUT/DELETE /api/v1/admin/notices` — 系统公告管理
-- `GET /api/v1/admin/users` / `PUT /api/v1/admin/users/{id}/status` / `PUT /api/v1/admin/users/{id}/roles` — 用户与角色管理（仅管理员）
-- `GET /api/v1/admin/audit-logs` / `GET/PUT /api/v1/admin/configs` — 审计日志与脱敏参数配置（仅管理员）
+- `GET/POST/DELETE /api/v1/admin/sensitive-words` — 敏感词管理（`OPERATOR`/`ADMIN`）
+- `GET/POST/DELETE /api/v1/admin/notices` — 系统公告管理（`OPERATOR`/`ADMIN`）
+- `GET /api/v1/admin/users` / `PUT /api/v1/admin/users/{id}/status` / `PUT /api/v1/admin/users/{id}/roles` — 用户与角色管理（仅 `ADMIN`）
+- `GET /api/v1/admin/audit-logs` / `GET/PUT /api/v1/admin/configs` — 审计日志与脱敏参数配置（仅 `ADMIN`）
+- `GET/POST/PUT/DELETE /api/v1/admin/ai/models` — AI 模型配置管理（API Key AES-256-GCM 加密落库、`baseUrl` 经 SSRF 校验，仅 `ADMIN`）
+- `GET/PUT /api/v1/admin/ai/agents/{agentCode}` / `GET /api/v1/admin/ai/databases` — Agent 角色权限与授权数据库范围配置（仅 `ADMIN`）
+- `GET /api/v1/admin/ai/usage?days=7` — AI 请求次数、成功/降级/失败分布与 Token 用量统计（仅 `ADMIN`）

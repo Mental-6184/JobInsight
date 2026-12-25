@@ -84,7 +84,7 @@ async function handleRegister() {
             </div>
 
             <div class="g-field">
-              <label for="reg-password">密码（至少 6 位）*</label>
+              <label for="reg-password">密码（至少 8 位，需含字母与数字）*</label>
               <el-input
                 id="reg-password"
                 v-model="form.password"

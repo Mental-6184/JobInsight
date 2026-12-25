@@ -12,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 @Tag(name = "岗位订阅", description = "自定义校招岗位订阅规则管理")
 @RestController
@@ -44,5 +45,11 @@ public class SubscriptionController {
     public Result<Void> delete(@PathVariable Long id) {
         subscriptionService.deleteRule(SecurityUtils.getCurrentUserId(), id);
         return Result.success();
+    }
+
+    @Operation(summary = "立即按该规则回溯匹配在招岗位并推送站内通知")
+    @PostMapping("/{id}/match-now")
+    public Result<Map<String, Object>> matchNow(@PathVariable Long id) {
+        return Result.success(subscriptionService.triggerManualMatch(SecurityUtils.getCurrentUserId(), id));
     }
 }

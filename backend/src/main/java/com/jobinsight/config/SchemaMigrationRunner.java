@@ -5,6 +5,7 @@ import com.jobinsight.entity.Company;
 import com.jobinsight.entity.Job;
 import com.jobinsight.mapper.CompanyMapper;
 import com.jobinsight.mapper.JobMapper;
+import com.jobinsight.security.SecretCryptoUtil;
 import com.jobinsight.service.etl.JobCleanUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -34,6 +35,7 @@ public class SchemaMigrationRunner implements CommandLineRunner {
     private final JdbcTemplate jdbcTemplate;
     private final JobMapper jobMapper;
     private final CompanyMapper companyMapper;
+    private final SecretCryptoUtil secretCryptoUtil;
 
     @Value("${jobinsight.ai.enabled:false}")
     private boolean aiEnabled;
@@ -309,10 +311,11 @@ public class SchemaMigrationRunner implements CommandLineRunner {
             log.info("Seeded default AI model configs");
         }
 
-        // 若 .env 配置了默认外部 LLM（如智谱 GLM-4-Flash-250414），幂等写入并设为默认主力模型
+        // 若 .env 配置了默认外部 LLM（如智谱 GLM-4-Flash-250414），幂等写入（AES-GCM 加密存储）并设为默认主力模型
         if (aiEnabled && StringUtils.hasText(aiApiKey) && StringUtils.hasText(aiModel)) {
             int thinkFlag = aiThinkingEnabled ? 1 : 0;
             String effort = StringUtils.hasText(aiReasoningEffort) ? aiReasoningEffort.trim() : "high";
+            String encryptedKey = secretCryptoUtil.encrypt(aiApiKey.trim());
             Integer existingId = jdbcTemplate.query(
                     "SELECT id FROM ai_model_config WHERE LOWER(model_id) = LOWER(?) LIMIT 1",
                     rs -> rs.next() ? rs.getInt("id") : null,
@@ -325,7 +328,7 @@ public class SchemaMigrationRunner implements CommandLineRunner {
                         : aiModel.trim();
                 jdbcTemplate.update(
                         "INSERT INTO ai_model_config (name, provider, model_id, base_url, api_key, temperature, top_p, max_tokens, thinking_enabled, reasoning_effort, is_default, enabled, allowed_roles, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                        displayName, aiProvider, aiModel.trim(), aiBaseUrl.trim(), aiApiKey.trim(),
+                        displayName, aiProvider, aiModel.trim(), aiBaseUrl.trim(), encryptedKey,
                         BigDecimal.valueOf(aiTemperature), BigDecimal.valueOf(aiTopP), aiMaxTokens,
                         thinkFlag, effort, 1, 1,
                         "ROLE_USER,ROLE_PROMOTER,ROLE_OPERATOR,ROLE_ADMIN",
@@ -335,12 +338,28 @@ public class SchemaMigrationRunner implements CommandLineRunner {
             } else {
                 jdbcTemplate.update(
                         "UPDATE ai_model_config SET provider = ?, base_url = ?, api_key = ?, temperature = ?, top_p = ?, max_tokens = ?, thinking_enabled = ?, reasoning_effort = ?, is_default = 1, enabled = 1 WHERE id = ?",
-                        aiProvider, aiBaseUrl.trim(), aiApiKey.trim(),
+                        aiProvider, aiBaseUrl.trim(), encryptedKey,
                         BigDecimal.valueOf(aiTemperature), BigDecimal.valueOf(aiTopP), aiMaxTokens,
                         thinkFlag, effort, existingId
                 );
                 log.info("Refreshed default external LLM model id={} ({})", existingId, aiModel);
             }
+        }
+
+        // 将存量明文 API Key 自动迁移为 AES-256-GCM 密文
+        List<Map<String, Object>> plainKeys = jdbcTemplate.queryForList(
+                "SELECT id, api_key FROM ai_model_config WHERE api_key IS NOT NULL AND api_key != '' AND api_key NOT LIKE 'ENC:v1:%'"
+        );
+        for (Map<String, Object> row : plainKeys) {
+            Long mid = ((Number) row.get("id")).longValue();
+            String rawKey = String.valueOf(row.get("api_key")).trim();
+            if (!rawKey.isEmpty()) {
+                jdbcTemplate.update("UPDATE ai_model_config SET api_key = ? WHERE id = ?",
+                        secretCryptoUtil.encrypt(rawKey), mid);
+            }
+        }
+        if (!plainKeys.isEmpty()) {
+            log.info("Encrypted {} legacy plaintext AI API keys with AES-256-GCM", plainKeys.size());
         }
 
         Integer agentCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM ai_agent_policy", Integer.class);

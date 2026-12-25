@@ -5,6 +5,8 @@ import com.jobinsight.entity.AiAgentPolicy;
 import com.jobinsight.entity.AiModelConfig;
 import com.jobinsight.exception.BusinessException;
 import com.jobinsight.mapper.*;
+import com.jobinsight.security.SafeUrlValidator;
+import com.jobinsight.security.SecretCryptoUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -30,6 +32,7 @@ public class AdminAiService {
     private final SystemNoticeMapper noticeMapper;
     private final AuditLogService auditLogService;
     private final JdbcTemplate jdbcTemplate;
+    private final SecretCryptoUtil secretCryptoUtil;
 
     public List<AiModelConfig> listModelsMasked() {
         List<AiModelConfig> list = modelMapper.selectList(
@@ -37,11 +40,19 @@ public class AdminAiService {
         );
         for (AiModelConfig m : list) {
             if (StringUtils.hasText(m.getApiKey())) {
-                String k = m.getApiKey().trim();
+                String k = safeDecrypt(m.getApiKey()).trim();
                 m.setApiKey(k.length() > 8 ? k.substring(0, 4) + "******" + k.substring(k.length() - 4) : "******");
             }
         }
         return list;
+    }
+
+    private String safeDecrypt(String stored) {
+        try {
+            return secretCryptoUtil.decrypt(stored);
+        } catch (Exception e) {
+            return stored;
+        }
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -57,12 +68,17 @@ public class AdminAiService {
             entity = new AiModelConfig();
         }
 
+        String provider = StringUtils.hasText(req.getProvider()) ? req.getProvider().trim() : "OPENAI_COMPAT";
+        String baseUrl = StringUtils.hasText(req.getBaseUrl()) ? req.getBaseUrl().trim() : "https://open.bigmodel.cn/api/paas/v4";
+        if (!"LOCAL_RULE".equalsIgnoreCase(provider)) {
+            SafeUrlValidator.validateExternalHttpUrl(baseUrl);
+        }
         entity.setName(req.getName().trim());
-        entity.setProvider(StringUtils.hasText(req.getProvider()) ? req.getProvider().trim() : "OPENAI_COMPAT");
+        entity.setProvider(provider);
         entity.setModelId(req.getModelId().trim());
-        entity.setBaseUrl(StringUtils.hasText(req.getBaseUrl()) ? req.getBaseUrl().trim() : "https://api.openai.com/v1");
+        entity.setBaseUrl(baseUrl);
         if (StringUtils.hasText(req.getApiKey()) && !req.getApiKey().contains("******")) {
-            entity.setApiKey(req.getApiKey().trim());
+            entity.setApiKey(secretCryptoUtil.encrypt(req.getApiKey().trim()));
         }
         entity.setTemperature(req.getTemperature() != null ? req.getTemperature() : new BigDecimal("0.60"));
         entity.setTopP(req.getTopP() != null ? req.getTopP() : new BigDecimal("0.95"));

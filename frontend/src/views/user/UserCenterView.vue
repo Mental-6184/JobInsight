@@ -12,6 +12,7 @@ import {
   listNotificationsApi,
   listSubscriptionsApi,
   markAllNotificationsReadApi,
+  matchSubscriptionNowApi,
   removeFavoriteApi,
   updateApplicationApi
 } from '@/api/track'
@@ -297,6 +298,18 @@ async function removeSub(id: number) {
   ElMessage.success('已删除订阅')
 }
 
+async function runSubMatchNow(id: number) {
+  const res = await matchSubscriptionNowApi(id)
+  if (res.createdNotifications > 0) {
+    ElMessage.success(`即时扫描命中 ${res.matchedCount} 岗，新增 ${res.createdNotifications} 条站内通知`)
+  } else if (res.matchedCount > 0) {
+    ElMessage.info(`共命中 ${res.matchedCount} 岗（相关通知已推送过，未重复发送）`)
+  } else {
+    ElMessage.info('当前最新 200 条在招岗位中暂未命中该规则')
+  }
+  notifications.value = await listNotificationsApi()
+}
+
 async function readAll() {
   await markAllNotificationsReadApi()
   notifications.value.forEach((n) => (n.isRead = 1))
@@ -453,7 +466,10 @@ onMounted(() => {
               <strong>{{ s.ruleName }}</strong>
               <span>城市：{{ s.targetCities || '不限' }} · 关键词：{{ s.keywords || '不限' }} · 起薪：{{ s.minSalary || '不限' }}</span>
             </div>
-            <el-button link type="danger" @click="removeSub(s.id!)">删除</el-button>
+            <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+              <el-button link type="primary" @click="runSubMatchNow(s.id!)">立即匹配</el-button>
+              <el-button link type="danger" @click="removeSub(s.id!)">删除</el-button>
+            </div>
           </div>
         </div>
       </div>

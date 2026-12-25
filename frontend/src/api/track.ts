@@ -45,6 +45,10 @@ export function deleteSubscriptionApi(id: number) {
   return request.delete<ApiResult<void>>(`/subscriptions/${id}`)
 }
 
+export function matchSubscriptionNowApi(id: number) {
+  return request.post<ApiResult<{ matchedCount: number; createdNotifications: number }>>(`/subscriptions/${id}/match-now`).then((r) => r.data.data)
+}
+
 export function listNotificationsApi() {
   return request.get<ApiResult<NotificationItem[]>>('/notifications').then((r) => r.data.data)
 }

@@ -14,7 +14,8 @@ public class RegisterRequest {
     private String username;
 
     @NotBlank(message = "密码不能为空")
-    @Size(min = 6, max = 64, message = "密码长度需在 6-64 个字符之间")
+    @Size(min = 8, max = 64, message = "密码长度需在 8-64 个字符之间")
+    @Pattern(regexp = "^(?=.*[A-Za-z])(?=.*\\d).+$", message = "密码需同时包含字母和数字")
     private String password;
 
     @Size(max = 32, message = "昵称不能超过 32 个字符")

@@ -1,6 +1,6 @@
 # JobInsight（职析）— 校招岗位信息聚合与就业分析系统
 
-**JobInsight（职析）** 是一款面向高校应届毕业生、校招推广员及运营管理员的新一代校招岗位信息聚合与就业决策分析平台。基于 **Spring Boot 3.2 + Vue 3 + TypeScript + MySQL 8.0 + Redis 7 + Leaflet + ECharts 5** 构建，打通飞书多维表格同步、招聘链接智能抽取、高德真实路网与周边国家热力地图、实时 IP 地理定位与附近岗位推送、校招截止日历、岗位横向对比矩阵、拖拽式投递看板、16 款原创头像工坊以及可治理的多专职 AI Agent 工作台。
+**JobInsight（职析）** 是一款面向高校应届毕业生、校招推广员及运营管理员的新一代校招岗位信息聚合与就业决策分析平台。基于 **Spring Boot 3.2 + Vue 3 + TypeScript + MySQL 8.0 + Redis 7 + Leaflet + ECharts 5** 构建，打通飞书多维表格同步、招聘链接智能抽取、高德真实路网与周边国家热力地图、实时 IP 地理定位与附近岗位推送、独立全屏就业态势大屏（`/screen`）、校招截止日历、岗位横向对比矩阵、拖拽式投递看板、32 款原创/萌宠/动漫头像工坊、双模式可治理 AI Agent 工作台以及 SDL 全链路安全加固。
 
 ---
 
@@ -11,7 +11,7 @@
      - **极速暗夜背景地图**：改用本地 **Leaflet + 高德 4 分片 CDN（`webrd01–04.is.autonavi.com`）暗夜滤镜瓦片 + 本地 `/geo/china.json` 首帧轮廓**，并在 [index.html](file:///e:/Project/JobInsight/frontend/index.html) 预连接 CDN，告别外部 WebGL SDK 黑屏等待，保留流动虚线飞线与脉冲定位点；
      - **创新 `GEO-ORBIT RADAR` 地理轨迹轨道仪**：旋转雷达光晕、自动轮播进度细线（悬停暂停 + 左右切换）、2×4 可点击城市节点矩阵实时联动背景平移；
      - **图片介绍、动态演播室与 GitHub 开源专区**：内置 2 张定制高清视觉图（`frontend/public/images/`）、带时间码与 `1x/1.5x` 倍速的动态演播室、开源仓库卡片（一键复制 `git clone`、Star/Issue 入口）以及双栏 Launchpad 启动台 CTA。
-   - **互动吉祥物鉴权页**：登录/注册页（[LoginView.vue](file:///e:/Project/JobInsight/frontend/src/views/auth/LoginView.vue)、[RegisterView.vue](file:///e:/Project/JobInsight/frontend/src/views/auth/RegisterView.vue)）内置 [AuthMascot.vue](file:///e:/Project/JobInsight/frontend/src/components/AuthMascot.vue) 互动小宠物——眼神实时跟随鼠标、聚焦密码框自动捂眼、支持点击弹跳与鼓励气泡。
+   - **互动探头小猫鉴权页**：登录/注册页（[LoginView.vue](file:///e:/Project/JobInsight/frontend/src/views/auth/LoginView.vue)、[RegisterView.vue](file:///e:/Project/JobInsight/frontend/src/views/auth/RegisterView.vue)）内置 [AuthMascot.vue](file:///e:/Project/JobInsight/frontend/src/components/AuthMascot.vue) 极简简笔画小猫趴在卡片上边缘——眼珠平滑跟随鼠标且严格限制在眼眶内、聚焦密码框害羞捂眼、切换显示密码偷偷眯眼窥看、悬停提交按钮露出开心期待表情，注册页强制 8 位以上字母+数字密码策略。
    - 全站采用 Anthropic × Linear × Vercel 暖纸 `#FAF9F5` + 深炭黑 `#141413` + 陶土红 `#C96442` 编辑级设计体系，顶栏配备**全宽自适应工具栏 + 纯净黑色滑动底线导航**（无多余悬浮框），页脚采用参考 Linear / Vercel 的轻量单行底栏（含绿色数据同步状态点）。
    - 全局消息提示框（`.el-message`）重构为 Sonner 风格白底细线浮动卡片（`top: 72px`，不遮挡导航栏），公告弹窗统一抽离为 [NoticeModal.vue](file:///e:/Project/JobInsight/frontend/src/components/NoticeModal.vue)，完整保留换行与空行，并将 `【小标题】` 自动渲染为冷靛蓝竖线分节块。
 
@@ -32,22 +32,25 @@
    - **面经复盘与笔试情报专区（含后台治理）**：前台 [InterviewHubView.vue](file:///e:/Project/JobInsight/frontend/src/views/job/InterviewHubView.vue)（`/interviews`，归入「企业名录」子标签）与后台 [AdminInterviewManageView.vue](file:///e:/Project/JobInsight/frontend/src/views/admin/AdminInterviewManageView.vue)（`/admin/interviews`）共享 [interviewStore.ts](file:///e:/Project/JobInsight/frontend/src/utils/interviewStore.ts)，支持发布、查看、修改、隐藏/显示、官方核验标记与删除。
    - [JobDetailView.vue](file:///e:/Project/JobInsight/frontend/src/views/job/JobDetailView.vue) 集成迷你位置地图、企查查工商直达链接、内推码复制与**通勤路线测算**（输入学校/住址一键跳转高德公交或 Google 路线规划）。
 
-5. **个人求职工作台：拖拽看板 + 16 款头像工坊 + 画像完整度**
+5. **个人求职工作台：拖拽看板 + 32 款头像工坊 + 订阅闭环 + 画像完整度**
    - [UserCenterView.vue](file:///e:/Project/JobInsight/frontend/src/views/user/UserCenterView.vue) 投递看板升级为 **5 列 Trello 风格拖拽看板**（待投递 → 已投递 → 笔试中 → 面试中 → 已 Offer），每张卡片支持编辑保存**面试复盘笔记**。
-   - 内置 [avatars.ts](file:///e:/Project/JobInsight/frontend/src/utils/avatars.ts) 与 [UserAvatar.vue](file:///e:/Project/JobInsight/frontend/src/components/UserAvatar.vue)，提供 4 大系列共 **16 款**原创矢量头像，即时预览并同步更新顶栏及后端 `sys_user.avatar`。
+   - 内置 [avatars.ts](file:///e:/Project/JobInsight/frontend/src/utils/avatars.ts) 与 [UserAvatar.vue](file:///e:/Project/JobInsight/frontend/src/components/UserAvatar.vue)，提供 **32 款**头像风格（16 款原创矢量 + 12 款 MIT 协议 3D 萌宠/动物/二次元 WebP + 4 款定制 2D 动漫 SVG），即时预览并同步更新顶栏及后端 `sys_user.avatar`。
+   - **真实订阅匹配与截止提醒闭环**：基于 Spring `@Async` + `@TransactionalEventListener` 发布-订阅机制，新岗位导入发布自动匹配订阅规则推送站内通知（可选飞书 Webhook），支持手动「立即匹配」（`POST /api/v1/subscriptions/{id}/match-now`）与每日 09:00 定时扫描 3 天内截止岗位。
    - 配套**画像完整度进度条**、快捷技能标签库、意向城市快选芯片、期望月薪区间与**网络环境 IP 诊断卡**。
 
-6. **多专职 AI Agent 工作台与后台权限治理**
-   - 内置 4 大专职 Agent（`JOB_RAG`、`RESUME_MATCH`、`COMPANY_COMPARE`、`CAREER_PLANNER`），SSE 流式输出执行轨迹 `trace`、Markdown 回答与去重后的真实岗位引用卡片（已修复流结束挂起与 Vue 3 代理响应式问题）。
-   - 管理员可在后台 `/admin/ai` 动态管理 AI 模型配置（`ai_model_config`）、调用权限与每个 Agent 允许访问的数据库范围（`ai_agent_policy`）。
+6. **双模式 AI Agent 工作台、Token 用量统计与后台权限治理**
+   - 内置 4 大专职 Agent（`JOB_RAG`、`RESUME_MATCH`、`COMPANY_COMPARE`、`CAREER_PLANNER`），支持 **「数据库智能体」与「自由对话」双模式**、多轮对话记忆与本地多会话持久化、停止/复制/重新生成、完整 Markdown 表格/代码块渲染。
+   - 默认接入智谱 `GLM-4-Flash-250414`（`.env` 驱动，支持 `thinking.type=enabled` / `reasoning_effort=high` / `top_p=0.95` / `max_tokens=16384`），SSE 实时流式推送 `event: thinking` 思考过程、工具检索轨迹 `toolSteps`（含命中数与耗时）与真实岗位引用卡片，前置 `PromptGuard` 提示词注入拦截与 `dailyQuota` 配额限流。
+   - 管理员可在后台 `/admin/ai` 动态管理 AI 模型配置（`ai_model_config`，API Key 自动 **AES-256-GCM** 加密落库）、Agent 数据库授权范围（`ai_agent_policy`）以及 **请求次数 / Token 消耗统计看板**（`ai_usage_log`）。
 
-7. **就业分析大屏与 12 大标准行业分类**
-   - [AnalysisDashboardView.vue](file:///e:/Project/JobInsight/frontend/src/views/analysis/AnalysisDashboardView.vue) 提供 4 张智能决策洞察卡 + 城市机会与参考均薪双轴图 + 企业性质/岗位类别高区分度环形图 + 近 14 天上新脉冲趋势。
-   - [SchemaMigrationRunner.java](file:///e:/Project/JobInsight/backend/src/main/java/com/jobinsight/config/SchemaMigrationRunner.java) 自动完成 2,822 家企业的 12 大标准行业归类与异常年薪样本清洗。
+7. **就业分析、独立全屏态势大屏（`/screen`）与 12 大标准行业分类**
+   - [AnalysisDashboardView.vue](file:///e:/Project/JobInsight/frontend/src/views/analysis/AnalysisDashboardView.vue) 提供 4 张智能决策洞察卡 + 城市机会与参考均薪双轴图 + 企业性质/岗位类别高区分度环形图 + 近 14 天上新脉冲趋势，右上角支持「进入全屏大屏 ↗」。
+   - [DataScreenView.vue](file:///e:/Project/JobInsight/frontend/src/views/analysis/DataScreenView.vue)（`/screen`）延续全站暖纸极简视觉语言，展示 5 项核心 KPI、放大可缩放分档暖陶土中国地图、热门城市/性质/类别与趋势切换/高频技能图表、最新核验岗位滚屏播报，以及**终端 IP 与安全态势**卡片（实时 IP 探测、协议与管理员审计统计、6 项 SDL 防护状态）。
+   - [SchemaMigrationRunner.java](file:///e:/Project/JobInsight/backend/src/main/java/com/jobinsight/config/SchemaMigrationRunner.java) 自动完成 2,822 家企业的 12 大标准行业归类、异常年薪样本清洗及存量明文 API Key 自动加密迁移。
 
-8. **飞书多维表格同步、RBAC 权限与后台管理 UI 重构**
+8. **飞书多维表格同步、SDL 安全加固与后台管理 UI**
    - Python 采集器（[collector/feishu_collector.py](file:///e:/Project/JobInsight/collector/feishu_collector.py)）并发请求飞书 Gzip 记录接口并支持外链正文抽取。
-   - 支持 `ROLE_USER`、`ROLE_PROMOTER`、`ROLE_OPERATOR`、`ROLE_ADMIN` 四级权限控制。
+   - 支持 `ROLE_USER`、`ROLE_PROMOTER`、`ROLE_OPERATOR`、`ROLE_ADMIN` 四级权限控制，并落地 **SDL 全链路安全加固**：集中式 SSRF 逐跳校验（[SafeUrlValidator.java](file:///e:/Project/JobInsight/backend/src/main/java/com/jobinsight/security/SafeUrlValidator.java)）、AES-256-GCM 敏感字段加密（[SecretCryptoUtil.java](file:///e:/Project/JobInsight/backend/src/main/java/com/jobinsight/security/SecretCryptoUtil.java)）、OWASP LLM01 提示词注入防护（[PromptGuard.java](file:///e:/Project/JobInsight/backend/src/main/java/com/jobinsight/security/PromptGuard.java)）、CSV 公式注入防护（[CsvSecurityUtil.java](file:///e:/Project/JobInsight/backend/src/main/java/com/jobinsight/security/CsvSecurityUtil.java)）、Excel ZIP 炸弹防护、Redis 登录失败锁定（5 次/15 分钟）、JWT 注销黑名单与 CSP/安全响应头；详见 [系统脆弱性评估报告.md](file:///e:/Project/JobInsight/docs/系统脆弱性评估报告.md)。
    - 后台侧栏精简为简洁短词（`概览看板` / `岗位管理` / `数据同步` / `面经管理` / `公告敏感词` / `用户权限` / `AI 配置` / `审计参数`）；[AdminDashboardView.vue](file:///e:/Project/JobInsight/frontend/src/views/admin/AdminDashboardView.vue) 接入 4 张带覆盖率进度条的 KPI 卡与 2×2 ECharts 图表矩阵；全面重构 [AdminContentView.vue](file:///e:/Project/JobInsight/frontend/src/views/admin/AdminContentView.vue)、[AdminUsersView.vue](file:///e:/Project/JobInsight/frontend/src/views/admin/AdminUsersView.vue) 与 [AdminAuditConfigView.vue](file:///e:/Project/JobInsight/frontend/src/views/admin/AdminAuditConfigView.vue)（拨动开关、下拉角色选择器、头像列、友好 IP/时间格式）。
 
 ---
@@ -65,11 +68,11 @@
 
 ```text
 JobInsight/
-├── backend/       # Spring Boot 3.2 后端工程（含 SchemaMigrationRunner 幂等迁移、AI 治理、IP 定位）
-├── frontend/      # Vue 3 + TypeScript 前端工程（Leaflet 路网地图、16 款头像工坊、截止日历、拖拽看板）
+├── backend/       # Spring Boot 3.2 后端工程（幂等迁移、AI 治理、订阅通知、SDL 安全加固与单测）
+├── frontend/      # Vue 3 + TypeScript 前端工程（Leaflet 地图、/screen 大屏、32 款头像、双模式 AI 工作台）
 ├── deploy/        # Docker Compose、MySQL 初始化 SQL (01-schema.sql / 02-seed.sql)、Redis/Nginx 配置
 ├── collector/     # Python 飞书多维表格深度采集与外链正文抽取脚本
-├── docs/          # 系统架构设计、数据库设计、API 接口文档等
+├── docs/          # 系统架构、数据库设计、API 文档、测试说明与系统脆弱性评估报告
 ├── .env.example   # 环境变量配置模板
 ├── 交接文档.md    # 详细改造清单、问题根因与接手注意事项
 └── README.md
@@ -127,10 +130,10 @@ npm run dev
 | `/explore` | 登录 | 求职工作台（公告条、深炭黑校招脉冲终端、IP 遥测与附近岗位推送、地图预览） |
 | `/jobs` · `/jobs/:id` | 登录 | 高密度细线岗位聚合、4 岗位横向对比矩阵、详情页地图/企查查/通勤测算 |
 | `/companies` · `/interviews` | 登录 | 12 大标准行业企业名录 & 面经复盘与笔试情报专区 |
-| `/analysis` · `/map` · `/offers` | 登录 | 就业分析（趋势大屏、Leaflet 真实路网热力地图、Offer 薪酬与城市性价比对比器） |
+| `/analysis` · `/map` · `/offers` · `/screen` | 登录 | 就业分析（趋势大屏、Leaflet 真实路网热力地图、Offer 薪酬对比器、暖纸独立全屏态势大屏与 IP/安全态势） |
 | `/calendar` | 登录 | 校招截止日历、宣讲会/双选会日程、`.ics` 导出手机日历与内推码共享池 |
-| `/ai` · `/resume` | 登录 | 4 大专职 AI Agent 流式 RAG 问答 & 多版本简历工坊与岗位一键诊断 |
-| `/user` | 登录 | 5 列拖拽投递看板、复盘笔记、16 款头像工坊、画像完整度与 IP 诊断 |
+| `/ai` · `/resume` | 登录 | 4 大专职 AI Agent / 自由对话双模式工作台 & 多版本简历工坊与岗位一键诊断 |
+| `/user` | 登录 | 5 列拖拽投递看板、复盘笔记、订阅即时匹配、32 款头像工坊、画像完整度与 IP 诊断 |
 | `/admin` · `/admin/interviews` · `/admin/ai` | 后台角色 | 2×2 图表概览看板、岗位管理、面经审核、公告敏感词、用户权限、AI 配置与审计参数 |
 
 ---
@@ -143,3 +146,4 @@ npm run dev
 - [x] **Phase 10**：落地 5 项高价值功能（截止日历 `/calendar`、岗位对比矩阵、拖拽投递看板与复盘笔记、通勤路线测算、热度榜与内推池），重绘 Sonner 风格提示框，升级未登录落地页交替图文与单次滑入动效
 - [x] **Phase 11**：落地页暗夜背景提速（Leaflet + 高德多域名瓦片 + 本地边界轮廓）、重绘 `GEO-ORBIT RADAR` 与 `/explore` 深炭黑校招脉冲终端、加入高清视觉图与 GitHub 开源专区；公告换行与 `【小标题】` 分节排版修复；采用方案 B 6 项 4 字纯净滑动底线导航与极简轻量单行页脚；新增 Offer 对比器、简历诊断工坊、面经情报专区（含后台管理）、宣讲双选 `.ics` 导出；登录/注册互动小宠物；全面重构管理员概览 ECharts 图表及公告/用户/审计页面 UI
 - [x] **Phase 12**：地图初始视角精确聚焦中国全境（`zoomSnap: 0.25`）、移除大黑点改为纤细暖陶土微光点与下钻胶囊、支持国内外全球 IP 定位脉冲信标及一键「定位 IP」；截止日历高亮「今天」并新增「回到今天」按钮；宣讲会/双选会数据抽离共享 store 并严格限定仅系统管理员（`ROLE_ADMIN`）可在后台增删改隐藏；Offer 对比修复 Y 轴裁切并接入真实在招岗位库导入；AI 页面重构为融合 Claude × ChatGPT × Perplexity 的极简暖纸工作台，升级 `CompanyCard` / `CompanyAiModal`（AI 查企业）、智谱 GLM 推理思考流与 `ai_usage_log` 调用审计统计、以及全新插画头像资源包
+- [x] **Phase 13**：落地毕业设计任务书对标闭环——**真实订阅匹配与截止提醒**（`@Async` 事件监听、手动「立即匹配」与每日 09:00 定时扫描）；**SDL 全链路安全加固**（`SafeUrlValidator` 逐跳防 SSRF、`SecretCryptoUtil` AES-256-GCM 密钥加密、`PromptGuard` 防提示词注入、`CsvSecurityUtil`、Excel ZIP 炸弹防护、Redis 登录失败锁定、注册密码复杂度、CSP/安全响应头）及 `SecurityHardeningTest` 与 [系统脆弱性评估报告.md](file:///e:/Project/JobInsight/docs/系统脆弱性评估报告.md)；新增暖纸极简全屏态势大屏 `/screen`（放大分档暖陶土中国地图 + 终端 IP 与安全态势卡片）

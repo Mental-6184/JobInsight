@@ -100,6 +100,12 @@ const routes: RouteRecordRaw[] = [
     ]
   },
   {
+    path: '/screen',
+    name: 'DataScreen',
+    component: () => import('@/views/analysis/DataScreenView.vue'),
+    meta: { title: '数据可视化大屏 - JobInsight', requiresAuth: true }
+  },
+  {
     path: '/admin',
     component: () => import('@/layouts/AdminLayout.vue'),
     meta: { requiresAuth: true, requiresConsole: true },

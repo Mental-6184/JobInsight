@@ -4,8 +4,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jobinsight.dto.JobSaveDTO;
 import com.jobinsight.exception.BusinessException;
+import com.jobinsight.security.SafeUrlValidator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jsoup.Connection;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
@@ -91,43 +93,48 @@ public class UrlContentExtractorService {
     }
 
     private void validateSafeHttpUrl(String rawUrl) {
-        try {
-            URI uri = URI.create(rawUrl);
-            String scheme = uri.getScheme();
-            if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
-                throw new BusinessException("仅支持 http 或 https 协议的外部链接");
-            }
-            String host = uri.getHost();
-            if (!StringUtils.hasText(host)) {
-                throw new BusinessException("链接格式无效，缺少主机名");
-            }
-            String lowerHost = host.toLowerCase(Locale.ROOT);
-            if ("localhost".equals(lowerHost) || lowerHost.endsWith(".local")) {
-                throw new BusinessException("安全策略禁止访问本地或内网地址");
-            }
-            InetAddress addr = InetAddress.getByName(host);
-            if (addr.isAnyLocalAddress() || addr.isLoopbackAddress()
-                    || addr.isLinkLocalAddress() || addr.isSiteLocalAddress()) {
-                throw new BusinessException("安全策略禁止访问内网或回环地址");
-            }
-        } catch (BusinessException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new BusinessException("链接格式校验失败: " + e.getMessage());
-        }
+        SafeUrlValidator.validateExternalHttpUrl(rawUrl);
     }
 
     private record FetchOutcome(String status, String title, String publishDate, String body) {}
 
-    private FetchOutcome fetchViaJsoup(String url) {
-        try {
-            Document doc = Jsoup.connect(url)
+    /**
+     * 禁用自动重定向并逐跳校验 Location 目标地址，彻底防堵 302 重定向 SSRF 绕过（CWE-918）
+     */
+    private Document fetchDocumentSafely(String initialUrl) throws Exception {
+        String currentUrl = initialUrl;
+        for (int hop = 0; hop <= 3; hop++) {
+            URI currentUri = SafeUrlValidator.validateExternalHttpUrl(currentUrl);
+            Connection.Response resp = Jsoup.connect(currentUri.toString())
                     .userAgent(USER_AGENT)
                     .header("Accept-Language", "zh-CN,zh;q=0.9")
                     .timeout(9000)
-                    .followRedirects(true)
+                    .followRedirects(false)
+                    .ignoreHttpErrors(true)
                     .maxBodySize(3 * 1024 * 1024)
-                    .get();
+                    .execute();
+
+            int code = resp.statusCode();
+            if (code >= 300 && code < 400) {
+                String loc = resp.header("Location");
+                if (!StringUtils.hasText(loc)) {
+                    throw new BusinessException("目标链接重定向缺少 Location 头");
+                }
+                currentUrl = currentUri.resolve(loc.trim()).toString();
+                SafeUrlValidator.validateExternalHttpUrl(currentUrl);
+                continue;
+            }
+            if (code >= 400) {
+                throw new BusinessException("目标链接返回异常状态码: HTTP " + code);
+            }
+            return resp.parse();
+        }
+        throw new BusinessException("目标链接重定向次数过多（已超过 3 跳）");
+    }
+
+    private FetchOutcome fetchViaJsoup(String url) {
+        try {
+            Document doc = fetchDocumentSafely(url);
 
             String html = doc.html();
             String pubDate = null;

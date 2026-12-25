@@ -8,6 +8,8 @@ import com.jobinsight.dto.JobQueryDTO;
 import com.jobinsight.entity.*;
 import com.jobinsight.exception.BusinessException;
 import com.jobinsight.mapper.*;
+import com.jobinsight.security.PromptGuard;
+import com.jobinsight.service.AuditLogService;
 import com.jobinsight.service.UserService;
 import com.jobinsight.vo.AiMatchVO;
 import com.jobinsight.vo.JobVO;
@@ -60,6 +62,7 @@ public class AiMatchService {
     private final JobApplicationMapper jobApplicationMapper;
     private final SystemNoticeMapper systemNoticeMapper;
     private final JdbcTemplate jdbcTemplate;
+    private final AuditLogService auditLogService;
 
     private final ExecutorService sseExecutor = Executors.newCachedThreadPool();
 
@@ -275,6 +278,12 @@ public class AiMatchService {
     }
 
     public SseEmitter streamRagQa(Long userId, List<String> userRoles, AiQaRequest req) {
+        String injectionReason = PromptGuard.detectInjectionReason(req.getQuestion());
+        if (injectionReason != null) {
+            auditLogService.record("AI", "PROMPT_INJECTION_BLOCKED", "ai_qa", String.valueOf(userId),
+                    injectionReason, "BLOCKED");
+            throw new BusinessException(400, "检测到疑似提示词注入或越权指令，安全策略已拦截该请求");
+        }
         if ("chat".equalsIgnoreCase(req.getChatMode())) {
             return streamFreeChat(userId, userRoles, req);
         }

@@ -292,6 +292,7 @@ onUnmounted(() => {
       </div>
       <div class="dash-actions">
         <button type="button" class="da-btn" @click="router.push('/map')">切换热力地图</button>
+        <button type="button" class="da-btn" @click="router.push('/screen')">进入全屏大屏 ↗</button>
         <button type="button" class="da-btn primary" @click="router.push('/ai')">AI 深度研判 ↗</button>
       </div>
     </div>
