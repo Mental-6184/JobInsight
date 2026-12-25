@@ -10,6 +10,7 @@ import { ElMessage } from 'element-plus'
 import BrandLogo from '@/components/BrandLogo.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
 import NoticeModal, { type NoticeItem } from '@/components/NoticeModal.vue'
+import MusicPlayer from '@/components/MusicPlayer.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -587,6 +588,9 @@ async function handleLogout() {
         </div>
       </div>
     </footer>
+
+    <!-- 前台右下角悬浮温柔背景音乐播放器 -->
+    <MusicPlayer />
   </div>
 </template>
 

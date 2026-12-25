@@ -1,0 +1,474 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import { Plus, Upload, Delete, Edit } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import {
+  createMusicTrackApi,
+  deleteMusicTrackApi,
+  getAdminMusicTracksApi,
+  updateMusicTrackApi,
+  uploadMusicMp3Api
+} from '@/api/music'
+import type { MusicCategory, MusicTrack } from '@/types/api'
+
+const tracks = ref<MusicTrack[]>([])
+const loading = ref(false)
+const activeCategory = ref<'ALL' | MusicCategory>('ALL')
+const uploadingRowId = ref<number | null>(null)
+const dialogOpen = ref(false)
+const editingId = ref<number | null>(null)
+const dialogUploading = ref(false)
+const hiddenFileInput = ref<HTMLInputElement | null>(null)
+const batchFileInput = ref<HTMLInputElement | null>(null)
+const batchUploading = ref(false)
+const targetRowForUpload = ref<MusicTrack | null>(null)
+
+const categoryOptions: Array<{ value: MusicCategory; label: string }> = [
+  { value: 'INSTRUMENTAL', label: '温柔纯音' },
+  { value: 'GEM', label: '邓紫棋' },
+  { value: 'JAY', label: '周杰伦' },
+  { value: 'EMO', label: 'Emo 温柔' }
+]
+
+const categoryLabelMap: Record<string, string> = {
+  INSTRUMENTAL: '温柔纯音',
+  GEM: '邓紫棋',
+  JAY: '周杰伦',
+  EMO: 'Emo 温柔'
+}
+
+const form = reactive<{
+  title: string
+  artist: string
+  category: MusicCategory
+  fileName: string
+  fileUrl: string
+  durationSec: number
+  sortOrder: number
+  enabled: number
+}>({
+  title: '',
+  artist: '',
+  category: 'GEM',
+  fileName: '',
+  fileUrl: '',
+  durationSec: 0,
+  sortOrder: 50,
+  enabled: 1
+})
+
+const filteredTracks = computed(() => {
+  if (activeCategory.value === 'ALL') return tracks.value
+  return tracks.value.filter((t) => t.category === activeCategory.value)
+})
+
+const stats = computed(() => {
+  const total = tracks.value.length
+  const ready = tracks.value.filter((t) => Boolean(t.fileUrl)).length
+  const pending = total - ready
+  const enabled = tracks.value.filter((t) => t.enabled === 1).length
+  return { total, ready, pending, enabled }
+})
+
+function notifyPlayerRefresh() {
+  window.dispatchEvent(new Event('ji-music-updated'))
+}
+
+async function load() {
+  loading.value = true
+  try {
+    tracks.value = await getAdminMusicTracksApi()
+  } finally {
+    loading.value = false
+  }
+}
+
+function readAudioDuration(file: File): Promise<number> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file)
+    const audio = new Audio()
+    audio.preload = 'metadata'
+    audio.onloadedmetadata = () => {
+      const sec = Number.isFinite(audio.duration) ? Math.round(audio.duration) : 0
+      URL.revokeObjectURL(url)
+      resolve(sec)
+    }
+    audio.onerror = () => {
+      URL.revokeObjectURL(url)
+      resolve(0)
+    }
+    audio.src = url
+  })
+}
+
+function openCreateDialog() {
+  editingId.value = null
+  Object.assign(form, {
+    title: '',
+    artist: '',
+    category: activeCategory.value === 'ALL' ? 'GEM' : activeCategory.value,
+    fileName: '',
+    fileUrl: '',
+    durationSec: 0,
+    sortOrder: 50,
+    enabled: 1
+  })
+  dialogOpen.value = true
+}
+
+function openEditDialog(row: MusicTrack) {
+  editingId.value = row.id
+  Object.assign(form, {
+    title: row.title,
+    artist: row.artist,
+    category: row.category,
+    fileName: row.fileName || '',
+    fileUrl: row.fileUrl || '',
+    durationSec: row.durationSec || 0,
+    sortOrder: row.sortOrder ?? 50,
+    enabled: row.enabled ?? 1
+  })
+  dialogOpen.value = true
+}
+
+async function handleDialogFileChange(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  if (!file.name.toLowerCase().endsWith('.mp3')) {
+    ElMessage.warning('仅支持上传 .mp3 格式音频文件')
+    input.value = ''
+    return
+  }
+  dialogUploading.value = true
+  try {
+    const [uploaded, dur] = await Promise.all([uploadMusicMp3Api(file), readAudioDuration(file)])
+    form.fileName = uploaded.fileName
+    form.fileUrl = uploaded.fileUrl
+    form.durationSec = dur
+    if (!form.title) {
+      const rawName = file.name.replace(/\.mp3$/i, '').trim()
+      if (rawName.includes('-')) {
+        const [partA, ...rest] = rawName.split('-')
+        form.artist = form.artist || partA.trim()
+        form.title = rest.join('-').trim()
+      } else {
+        form.title = rawName
+      }
+    }
+    ElMessage.success('MP3 上传成功，点击保存生效')
+  } finally {
+    dialogUploading.value = false
+    input.value = ''
+  }
+}
+
+async function saveDialog() {
+  if (!form.title.trim()) {
+    ElMessage.warning('请输入曲目名称')
+    return
+  }
+  if (editingId.value) {
+    await updateMusicTrackApi(editingId.value, { ...form })
+    ElMessage.success('曲目已更新')
+  } else {
+    await createMusicTrackApi({ ...form })
+    ElMessage.success('已新增曲目')
+  }
+  dialogOpen.value = false
+  await load()
+  notifyPlayerRefresh()
+}
+
+function triggerRowUpload(row: MusicTrack) {
+  targetRowForUpload.value = row
+  hiddenFileInput.value?.click()
+}
+
+async function handleRowFileSelected(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  const row = targetRowForUpload.value
+  input.value = ''
+  if (!file || !row) return
+  if (!file.name.toLowerCase().endsWith('.mp3')) {
+    ElMessage.warning('仅支持上传 .mp3 格式音频文件')
+    return
+  }
+  uploadingRowId.value = row.id
+  try {
+    const [uploaded, dur] = await Promise.all([uploadMusicMp3Api(file), readAudioDuration(file)])
+    await updateMusicTrackApi(row.id, {
+      fileName: uploaded.fileName,
+      fileUrl: uploaded.fileUrl,
+      durationSec: dur || row.durationSec || 0,
+      enabled: 1
+    })
+    ElMessage.success(`《${row.title}》已绑定新 MP3`)
+    await load()
+    notifyPlayerRefresh()
+  } finally {
+    uploadingRowId.value = null
+    targetRowForUpload.value = null
+  }
+}
+
+async function handleBatchUpload(e: Event) {
+  const input = e.target as HTMLInputElement
+  const files = Array.from(input.files || []).filter((f) => f.name.toLowerCase().endsWith('.mp3'))
+  input.value = ''
+  if (!files.length) {
+    ElMessage.warning('请选择至少一个 .mp3 文件')
+    return
+  }
+  batchUploading.value = true
+  let matched = 0
+  let created = 0
+  try {
+    for (const file of files) {
+      const [uploaded, dur] = await Promise.all([uploadMusicMp3Api(file), readAudioDuration(file)])
+      const raw = file.name.replace(/\.mp3$/i, '').trim()
+      const cleanRaw = raw.replace(/\s+/g, '').toLowerCase()
+      const hit = tracks.value.find((t) => {
+        const key = t.title.replace(/\s+/g, '').toLowerCase()
+        return key && cleanRaw.includes(key)
+      })
+      if (hit) {
+        await updateMusicTrackApi(hit.id, {
+          fileName: uploaded.fileName,
+          fileUrl: uploaded.fileUrl,
+          durationSec: dur || hit.durationSec || 0,
+          enabled: 1
+        })
+        matched++
+      } else {
+        let artist = '自定义音频'
+        let title = raw
+        if (raw.includes('-')) {
+          const [a, ...rest] = raw.split('-')
+          artist = a.trim() || artist
+          title = rest.join('-').trim() || raw
+        }
+        await createMusicTrackApi({
+          title,
+          artist,
+          category: activeCategory.value === 'ALL' ? 'EMO' : activeCategory.value,
+          fileName: uploaded.fileName,
+          fileUrl: uploaded.fileUrl,
+          durationSec: dur,
+          sortOrder: 80,
+          enabled: 1
+        })
+        created++
+      }
+    }
+    ElMessage.success(`批量上传完成：自动匹配 ${matched} 首，新增 ${created} 首`)
+    await load()
+    notifyPlayerRefresh()
+  } finally {
+    batchUploading.value = false
+  }
+}
+
+async function toggleEnabled(row: MusicTrack, val: boolean | string | number) {
+  const next = val ? 1 : 0
+  await updateMusicTrackApi(row.id, { enabled: next })
+  row.enabled = next
+  ElMessage.success(next ? '已启用该曲目' : '已停用该曲目')
+  notifyPlayerRefresh()
+}
+
+async function removeTrack(row: MusicTrack) {
+  await ElMessageBox.confirm(`确认删除《${row.title}》吗？`, '删除曲目', { type: 'warning' })
+  await deleteMusicTrackApi(row.id)
+  ElMessage.success('已删除曲目')
+  await load()
+  notifyPlayerRefresh()
+}
+
+function fmtDur(sec: number) {
+  if (!sec) return '—'
+  const m = Math.floor(sec / 60)
+  const s = sec % 60
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+}
+
+onMounted(load)
+</script>
+
+<template>
+  <div class="admin-music-page">
+    <div class="am-head">
+      <div>
+        <h2>背景音乐管理</h2>
+        <p>内置 3 首原创免版权温柔纯音，并预置邓紫棋 / 周杰伦 / Emo 温柔各 5 首经典槽位；可上传个人合法 `.mp3`（单文件 ≤ 15MB），保存后前台右下角播放器实时同步。</p>
+      </div>
+      <div class="am-head-btns">
+        <el-button :icon="Upload" :loading="batchUploading" @click="batchFileInput?.click()">
+          批量上传自动匹配
+        </el-button>
+        <el-button type="primary" :icon="Plus" @click="openCreateDialog">新增曲目 / 上传 MP3</el-button>
+      </div>
+    </div>
+
+    <div class="am-kpis">
+      <div class="am-kpi"><span>全部曲目</span><strong>{{ stats.total }}</strong></div>
+      <div class="am-kpi"><span>已就绪可播放</span><strong class="ok">{{ stats.ready }}</strong></div>
+      <div class="am-kpi"><span>待上传 MP3</span><strong class="warn">{{ stats.pending }}</strong></div>
+      <div class="am-kpi"><span>前台启用中</span><strong>{{ stats.enabled }}</strong></div>
+    </div>
+
+    <div class="am-toolbar">
+      <button
+        v-for="tab in [{ key: 'ALL', label: '全部' }, ...categoryOptions.map((c) => ({ key: c.value, label: c.label }))]"
+        :key="tab.key"
+        type="button"
+        class="am-tab"
+        :class="{ active: activeCategory === tab.key }"
+        @click="activeCategory = tab.key as any"
+      >
+        {{ tab.label }}
+      </button>
+    </div>
+
+    <el-card class="am-table-card">
+      <el-table v-loading="loading" :data="filteredTracks" stripe>
+        <el-table-column prop="sortOrder" label="排序" width="72" align="center" />
+        <el-table-column label="曲目 / 歌手" min-width="200">
+          <template #default="{ row }">
+            <div class="am-title-cell">
+              <strong>{{ row.title }}</strong>
+              <small>{{ row.artist }}</small>
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="分类" width="110">
+          <template #default="{ row }">
+            <el-tag size="small" effect="plain">{{ categoryLabelMap[row.category] || row.category }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="音频状态 / 试听" min-width="240">
+          <template #default="{ row }">
+            <div v-if="row.fileUrl" class="am-audio-cell">
+              <audio :src="row.fileUrl" controls preload="none" class="am-audio" />
+              <span class="am-dur">{{ fmtDur(row.durationSec) }}</span>
+            </div>
+            <span v-else class="am-pending-pill">待上传 MP3 文件</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="启用" width="84" align="center">
+          <template #default="{ row }">
+            <el-switch :model-value="row.enabled === 1" size="small" @change="(val: any) => toggleEnabled(row, val)" />
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="230" fixed="right">
+          <template #default="{ row }">
+            <el-button
+              size="small"
+              type="primary"
+              plain
+              :icon="Upload"
+              :loading="uploadingRowId === row.id"
+              @click="triggerRowUpload(row)"
+            >
+              {{ row.fileUrl ? '替换' : '上传 MP3' }}
+            </el-button>
+            <el-button size="small" :icon="Edit" text @click="openEditDialog(row)" />
+            <el-button size="small" :icon="Delete" text type="danger" @click="removeTrack(row)" />
+          </template>
+        </el-table-column>
+      </el-table>
+    </el-card>
+
+    <input
+      ref="batchFileInput"
+      type="file"
+      accept=".mp3,audio/mpeg"
+      multiple
+      style="display: none"
+      @change="handleBatchUpload"
+    />
+
+    <input
+      ref="hiddenFileInput"
+      type="file"
+      accept=".mp3,audio/mpeg"
+      style="display: none"
+      @change="handleRowFileSelected"
+    />
+
+    <el-dialog v-model="dialogOpen" :title="editingId ? '编辑曲目' : '新增曲目并上传 MP3'" width="520px">
+      <el-form label-width="92px">
+        <el-form-item label="MP3 文件">
+          <div class="dlg-upload-row">
+            <input type="file" accept=".mp3,audio/mpeg" :disabled="dialogUploading" @change="handleDialogFileChange" />
+            <small v-if="dialogUploading">正在上传校验...</small>
+            <small v-else-if="form.fileUrl" class="ok">已绑定：{{ form.fileName || form.fileUrl }}（{{ fmtDur(form.durationSec) }}）</small>
+            <small v-else>支持拖拽或选择本地 `.mp3`（最大 15MB）</small>
+          </div>
+        </el-form-item>
+        <el-form-item label="曲目名称" required>
+          <el-input v-model="form.title" placeholder="例如：泡沫 / 晴天" />
+        </el-form-item>
+        <el-form-item label="歌手">
+          <el-input v-model="form.artist" placeholder="例如：G.E.M. 邓紫棋 / 周杰伦" />
+        </el-form-item>
+        <el-form-item label="所属分类">
+          <el-select v-model="form.category" style="width: 100%">
+            <el-option v-for="c in categoryOptions" :key="c.value" :label="c.label" :value="c.value" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="排序权重">
+          <el-input-number v-model="form.sortOrder" :min="1" :max="999" />
+        </el-form-item>
+        <el-form-item label="是否启用">
+          <el-switch :model-value="form.enabled === 1" @change="(v: any) => (form.enabled = v ? 1 : 0)" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="dialogOpen = false">取消</el-button>
+        <el-button type="primary" :loading="dialogUploading" @click="saveDialog">保存</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<style scoped>
+.admin-music-page { display: flex; flex-direction: column; gap: 16px; }
+.am-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.am-head-btns { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.am-head h2 { margin: 0 0 6px; font-size: 22px; color: var(--ji-ink); }
+.am-head p { margin: 0; font-size: 13px; color: var(--ji-text-secondary); max-width: 720px; line-height: 1.6; }
+
+.am-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.am-kpi {
+  padding: 14px 18px; border-radius: 14px; background: var(--ji-surface); border: 1px solid var(--ji-border);
+  display: flex; flex-direction: column; gap: 4px;
+}
+.am-kpi span { font-size: 12px; color: var(--ji-text-tertiary); }
+.am-kpi strong { font-size: 24px; color: var(--ji-ink); font-variant-numeric: tabular-nums; }
+.am-kpi strong.ok { color: #0f766e; }
+.am-kpi strong.warn { color: #c96442; }
+
+.am-toolbar { display: flex; gap: 6px; flex-wrap: wrap; }
+.am-tab {
+  padding: 6px 14px; border-radius: 999px; border: 1px solid var(--ji-border);
+  background: var(--ji-surface); color: var(--ji-text-secondary); font-size: 12.5px; cursor: pointer;
+}
+.am-tab.active { background: var(--ji-ink); color: #faf9f5; border-color: var(--ji-ink); font-weight: 600; }
+
+.am-title-cell { display: flex; flex-direction: column; gap: 2px; }
+.am-title-cell strong { font-size: 13.5px; color: var(--ji-ink); }
+.am-title-cell small { font-size: 11.5px; color: var(--ji-text-tertiary); }
+.am-audio-cell { display: flex; align-items: center; gap: 8px; }
+.am-audio { height: 30px; width: 196px; }
+.am-dur { font-family: ui-monospace, monospace; font-size: 11.5px; color: var(--ji-text-secondary); }
+.am-pending-pill {
+  font-size: 11.5px; padding: 3px 10px; border-radius: 999px;
+  background: #fdf3ed; color: #b85334; border: 1px solid rgba(201, 100, 66, 0.22);
+}
+.dlg-upload-row { display: flex; flex-direction: column; gap: 6px; }
+.dlg-upload-row small { color: var(--ji-text-tertiary); }
+.dlg-upload-row small.ok { color: #0f766e; font-weight: 500; }
+@media (max-width: 780px) { .am-kpis { grid-template-columns: repeat(2, 1fr); } }
+</style>

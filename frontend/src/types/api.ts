@@ -434,6 +434,23 @@ export interface AiMatchVO {
   disclaimer: string
 }
 
+export type MusicCategory = 'GEM' | 'JAY' | 'EMO' | 'INSTRUMENTAL'
+
+export interface MusicTrack {
+  id: number
+  title: string
+  artist: string
+  category: MusicCategory
+  fileName?: string | null
+  fileUrl?: string | null
+  durationSec: number
+  sortOrder: number
+  enabled: number
+  isBuiltin: number
+  createdAt?: string
+  updatedAt?: string
+}
+
 export interface SyncTaskLog {
   id: number
   sourceType: string

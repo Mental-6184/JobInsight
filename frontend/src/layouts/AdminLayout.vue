@@ -11,7 +11,8 @@ import {
   Lock,
   Plus,
   Back,
-  ChatLineSquare
+  ChatLineSquare,
+  Headset
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import BrandLogo from '@/components/BrandLogo.vue'
@@ -35,6 +36,7 @@ const navItems = computed(() => {
     { path: '/admin/sync', label: '数据同步', icon: Refresh, visible: true },
     { path: '/admin/interviews', label: '面经管理', icon: ChatLineSquare, visible: authStore.isOperator },
     { path: '/admin/content', label: '公告敏感词', icon: Bell, visible: authStore.isOperator },
+    { path: '/admin/music', label: '背景音乐', icon: Headset, visible: authStore.isOperator },
     { path: '/admin/users', label: '用户权限', icon: User, visible: authStore.isAdmin },
     { path: '/admin/ai', label: 'AI 配置', icon: MagicStick, visible: authStore.isAdmin },
     { path: '/admin/audit', label: '审计参数', icon: Lock, visible: authStore.isAdmin }

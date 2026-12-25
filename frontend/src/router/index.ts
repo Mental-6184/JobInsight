@@ -115,6 +115,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'sync', name: 'AdminSync', component: () => import('@/views/admin/AdminImportSyncView.vue'), meta: { title: '数据同步 - JobInsight' } },
       { path: 'interviews', name: 'AdminInterviews', component: () => import('@/views/admin/AdminInterviewManageView.vue'), meta: { title: '面经管理 - JobInsight', requiresOperator: true } },
       { path: 'content', name: 'AdminContent', component: () => import('@/views/admin/AdminContentView.vue'), meta: { title: '公告敏感词 - JobInsight', requiresOperator: true } },
+      { path: 'music', name: 'AdminMusic', component: () => import('@/views/admin/AdminMusicView.vue'), meta: { title: '背景音乐管理 - JobInsight', requiresOperator: true } },
       {
         path: 'users',
         name: 'AdminUsers',

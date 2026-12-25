@@ -1,0 +1,1004 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import {
+  VideoPlay,
+  VideoPause,
+  ArrowLeft,
+  ArrowRight,
+  Close,
+  List,
+  Headset
+} from '@element-plus/icons-vue'
+import { getPublicMusicTracksApi } from '@/api/music'
+import { useAuthStore } from '@/stores/auth'
+import type { MusicCategory, MusicTrack } from '@/types/api'
+import { ElMessage } from 'element-plus'
+
+type PlayMode = 'list' | 'single' | 'shuffle'
+
+const router = useRouter()
+const authStore = useAuthStore()
+
+// 后端未启动时的内置免版权兜底曲目（打开即可温柔播放）
+const fallbackTracks: MusicTrack[] = [
+  { id: -1, title: '晨光暖雾', artist: 'JobInsight 原创纯音', category: 'INSTRUMENTAL', fileName: 'warm-morning.mp3', fileUrl: '/music/warm-morning.mp3', durationSec: 45, sortOrder: 1, enabled: 1, isBuiltin: 1 },
+  { id: -2, title: '雨夜低语', artist: 'JobInsight 原创纯音', category: 'INSTRUMENTAL', fileName: 'rainy-evening.mp3', fileUrl: '/music/rainy-evening.mp3', durationSec: 52, sortOrder: 2, enabled: 1, isBuiltin: 1 },
+  { id: -3, title: '安静星辉', artist: 'JobInsight 原创纯音', category: 'INSTRUMENTAL', fileName: 'quiet-starlight.mp3', fileUrl: '/music/quiet-starlight.mp3', durationSec: 49, sortOrder: 3, enabled: 1, isBuiltin: 1 }
+]
+
+const categoryMeta: Array<{ key: 'ALL' | MusicCategory; label: string }> = [
+  { key: 'ALL', label: '全部' },
+  { key: 'INSTRUMENTAL', label: '纯音' },
+  { key: 'GEM', label: '邓紫棋' },
+  { key: 'JAY', label: '周杰伦' },
+  { key: 'EMO', label: 'Emo' }
+]
+
+const categoryNames: Record<string, string> = {
+  INSTRUMENTAL: '温柔纯音',
+  GEM: '邓紫棋',
+  JAY: '周杰伦',
+  EMO: 'Emo 温柔'
+}
+
+const dockRef = ref<HTMLElement | null>(null)
+const audioRef = ref<HTMLAudioElement | null>(null)
+const tracks = ref<MusicTrack[]>(fallbackTracks)
+const expanded = ref(false)
+const showPlaylist = ref(false)
+const activeCategory = ref<'ALL' | MusicCategory>('ALL')
+
+const currentTrackId = ref<number>(fallbackTracks[0].id)
+const isPlaying = ref(false)
+const currentTime = ref(0)
+const duration = ref(0)
+const volume = ref<number>(Number(localStorage.getItem('ji_music_vol') ?? 0.45))
+const muted = ref(false)
+const playMode = ref<PlayMode>((localStorage.getItem('ji_music_mode') as PlayMode) || 'list')
+
+const playableTracks = computed(() => tracks.value.filter((t) => Boolean(t.fileUrl)))
+const filteredTracks = computed(() => {
+  if (activeCategory.value === 'ALL') return tracks.value
+  return tracks.value.filter((t) => t.category === activeCategory.value)
+})
+
+const currentTrack = computed(() => {
+  return tracks.value.find((t) => t.id === currentTrackId.value) || playableTracks.value[0] || tracks.value[0]
+})
+
+const modeLabel = computed(() => {
+  if (playMode.value === 'single') return '单曲循环'
+  if (playMode.value === 'shuffle') return '随机播放'
+  return '列表循环'
+})
+
+const progressPct = computed(() => {
+  if (!duration.value) return 0
+  return Math.max(0, Math.min(100, (currentTime.value / duration.value) * 100))
+})
+
+function fmtTime(sec: number): string {
+  const s = Math.max(0, Math.floor(sec || 0))
+  const m = Math.floor(s / 60)
+  const r = s % 60
+  return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`
+}
+
+async function fetchTracks() {
+  try {
+    const res = await getPublicMusicTracksApi()
+    if (Array.isArray(res) && res.length) {
+      tracks.value = res
+      const exists = res.some((t) => t.id === currentTrackId.value && Boolean(t.fileUrl))
+      if (!exists) {
+        const firstPlayable = res.find((t) => Boolean(t.fileUrl)) || res[0]
+        currentTrackId.value = firstPlayable.id
+      }
+    }
+  } catch {
+    // 后端未重启或暂时不可用时保留内置 3 首原创温柔纯音
+  }
+}
+
+function applyAudioVolume() {
+  if (!audioRef.value) return
+  audioRef.value.volume = muted.value ? 0 : Math.max(0, Math.min(1, volume.value))
+}
+
+function selectTrack(track: MusicTrack, autoPlay = true) {
+  if (!track.fileUrl) {
+    ElMessage.info(`《${track.title}》尚未上传 MP3，可在管理后台「背景音乐」上传音频`)
+    return
+  }
+  currentTrackId.value = track.id
+  currentTime.value = 0
+  duration.value = track.durationSec || 0
+  const audio = audioRef.value
+  if (!audio) return
+  if (audio.getAttribute('src') !== track.fileUrl) {
+    audio.setAttribute('src', track.fileUrl)
+    audio.load()
+  }
+  applyAudioVolume()
+  if (autoPlay) {
+    audio.play().catch(() => {
+      ElMessage.warning('音频加载失败或被浏览器限制自动播放，请再点一次播放')
+    })
+  }
+}
+
+function togglePlay() {
+  const audio = audioRef.value
+  const track = currentTrack.value
+  if (!audio || !track) return
+  if (!track.fileUrl) {
+    const first = playableTracks.value[0]
+    if (first) selectTrack(first, true)
+    return
+  }
+  if (audio.getAttribute('src') !== track.fileUrl) {
+    audio.setAttribute('src', track.fileUrl)
+    audio.load()
+  }
+  applyAudioVolume()
+  if (audio.paused) {
+    audio.play().catch(() => {})
+  } else {
+    audio.pause()
+  }
+}
+
+function stepTrack(delta: number) {
+  const list = playableTracks.value
+  if (!list.length) return
+  if (playMode.value === 'shuffle' && list.length > 1) {
+    const candidates = list.filter((t) => t.id !== currentTrackId.value)
+    const next = candidates[Math.floor(Math.random() * candidates.length)]
+    selectTrack(next, true)
+    return
+  }
+  const idx = list.findIndex((t) => t.id === currentTrackId.value)
+  const nextIdx = (Math.max(0, idx) + delta + list.length) % list.length
+  selectTrack(list[nextIdx], true)
+}
+
+function cyclePlayMode() {
+  const order: PlayMode[] = ['list', 'single', 'shuffle']
+  const next = order[(order.indexOf(playMode.value) + 1) % order.length]
+  playMode.value = next
+  localStorage.setItem('ji_music_mode', next)
+}
+
+function toggleMute() {
+  muted.value = !muted.value
+  applyAudioVolume()
+}
+
+function onVolumeInput(e: Event) {
+  const val = Number((e.target as HTMLInputElement).value)
+  volume.value = val
+  muted.value = val === 0
+  localStorage.setItem('ji_music_vol', String(val))
+  applyAudioVolume()
+}
+
+function onSeekInput(e: Event) {
+  const audio = audioRef.value
+  if (!audio || !duration.value) return
+  const pct = Number((e.target as HTMLInputElement).value)
+  const nextTime = (pct / 100) * duration.value
+  audio.currentTime = nextTime
+  currentTime.value = nextTime
+}
+
+function onAudioEnded() {
+  if (playMode.value === 'single') {
+    const audio = audioRef.value
+    if (audio) {
+      audio.currentTime = 0
+      audio.play().catch(() => {})
+    }
+    return
+  }
+  stepTrack(1)
+}
+
+function onAudioTimeUpdate() {
+  if (!audioRef.value) return
+  currentTime.value = audioRef.value.currentTime
+  if (Number.isFinite(audioRef.value.duration) && audioRef.value.duration > 0) {
+    duration.value = audioRef.value.duration
+  }
+}
+
+watch(volume, () => applyAudioVolume())
+
+function openPlayer() {
+  showPlaylist.value = false
+  expanded.value = true
+}
+
+function handleOutsideClick(e: MouseEvent) {
+  if (!expanded.value) return
+  const target = e.target as Node | null
+  if (dockRef.value && target && !dockRef.value.contains(target)) {
+    expanded.value = false
+    showPlaylist.value = false
+  }
+}
+
+function handleEscKey(e: KeyboardEvent) {
+  if (e.key === 'Escape' && expanded.value) {
+    expanded.value = false
+    showPlaylist.value = false
+  }
+}
+
+onMounted(() => {
+  fetchTracks()
+  applyAudioVolume()
+  window.addEventListener('ji-music-updated', fetchTracks)
+  document.addEventListener('pointerdown', handleOutsideClick)
+  document.addEventListener('keydown', handleEscKey)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('ji-music-updated', fetchTracks)
+  document.removeEventListener('pointerdown', handleOutsideClick)
+  document.removeEventListener('keydown', handleEscKey)
+})
+</script>
+
+<template>
+  <div ref="dockRef" class="ji-music-dock">
+    <audio
+      ref="audioRef"
+      preload="metadata"
+      @play="isPlaying = true"
+      @pause="isPlaying = false"
+      @timeupdate="onAudioTimeUpdate"
+      @loadedmetadata="onAudioTimeUpdate"
+      @ended="onAudioEnded"
+    />
+
+    <!-- 收起/展开平滑弹簧过渡（以右下角黑胶圆钮为锚点缩放展开） -->
+    <Transition name="ji-music-morph" mode="out-in">
+      <!-- 收起态：右下角极简黑胶小圆钮 -->
+      <button
+        v-if="!expanded"
+        key="fab"
+        type="button"
+        class="music-fab"
+        :class="{ playing: isPlaying }"
+        :title="currentTrack ? `${isPlaying ? '正在播放' : '点击展开播放器'}：${currentTrack.title} - ${currentTrack.artist}` : '背景音乐'"
+        aria-label="打开背景音乐播放器"
+        @click="openPlayer"
+      >
+        <span class="fab-vinyl">
+          <span class="fab-groove" />
+          <span class="fab-center" />
+        </span>
+        <span v-if="isPlaying" class="fab-eq" aria-hidden="true">
+          <i /><i /><i />
+        </span>
+      </button>
+
+      <!-- 展开态：暖纸极简悬浮音乐卡片 -->
+      <div v-else key="card" class="music-card" role="region" aria-label="背景音乐播放器">
+      <div class="mc-top">
+        <div class="mc-cover" :class="{ spinning: isPlaying }">
+          <span class="mc-cover-ring" />
+          <span class="mc-cover-core" />
+        </div>
+
+        <div class="mc-meta">
+          <div class="mc-title-row">
+            <strong :title="currentTrack?.title">{{ currentTrack?.title || '暂无曲目' }}</strong>
+            <span v-if="currentTrack" class="mc-cat-tag">{{ categoryNames[currentTrack.category] || '纯音' }}</span>
+          </div>
+          <small>{{ currentTrack?.artist || '请在后台上传 MP3' }}</small>
+        </div>
+
+        <div class="mc-win-btns">
+          <button
+            type="button"
+            class="mc-icon-btn"
+            :class="{ active: showPlaylist }"
+            title="歌单"
+            @click="showPlaylist = !showPlaylist"
+          >
+            <el-icon><List /></el-icon>
+          </button>
+          <button
+            type="button"
+            class="mc-icon-btn"
+            title="收起"
+            @click="expanded = false; showPlaylist = false"
+          >
+            <el-icon><Close /></el-icon>
+          </button>
+        </div>
+      </div>
+
+      <!-- 进度拖动条 -->
+      <div class="mc-progress">
+        <span class="mc-time">{{ fmtTime(currentTime) }}</span>
+        <div class="mc-range-wrap">
+          <input
+            type="range"
+            min="0"
+            max="100"
+            step="0.5"
+            :value="progressPct"
+            class="mc-range"
+            aria-label="播放进度"
+            @input="onSeekInput"
+          />
+          <i class="mc-range-fill" :style="{ width: `${progressPct}%` }" />
+        </div>
+        <span class="mc-time">{{ fmtTime(duration || currentTrack?.durationSec || 0) }}</span>
+      </div>
+
+      <!-- 播放控制 + 音量调节 -->
+      <div class="mc-controls">
+        <button type="button" class="mc-mode-btn" :title="`当前模式：${modeLabel}（点击切换）`" @click="cyclePlayMode">
+          {{ playMode === 'single' ? '单曲' : (playMode === 'shuffle' ? '随机' : '顺序') }}
+        </button>
+
+        <div class="mc-transport">
+          <button type="button" class="mc-nav-btn" aria-label="上一首" @click="stepTrack(-1)">
+            <el-icon><ArrowLeft /></el-icon>
+          </button>
+          <button
+            type="button"
+            class="mc-play-btn"
+            :class="{ playing: isPlaying }"
+            :aria-label="isPlaying ? '暂停' : '播放'"
+            @click="togglePlay"
+          >
+            <el-icon><VideoPause v-if="isPlaying" /><VideoPlay v-else /></el-icon>
+          </button>
+          <button type="button" class="mc-nav-btn" aria-label="下一首" @click="stepTrack(1)">
+            <el-icon><ArrowRight /></el-icon>
+          </button>
+        </div>
+
+        <div class="mc-vol">
+          <button type="button" class="mc-vol-btn" :title="muted || volume === 0 ? '取消静音' : '静音'" @click="toggleMute">
+            <el-icon><Headset /></el-icon>
+            <span v-if="muted || volume === 0" class="vol-slash" />
+          </button>
+          <input
+            type="range"
+            min="0"
+            max="1"
+            step="0.02"
+            :value="muted ? 0 : volume"
+            class="mc-vol-slider"
+            aria-label="音量"
+            @input="onVolumeInput"
+          />
+        </div>
+      </div>
+
+      <!-- 歌单与分类（平滑展开/收起） -->
+      <Transition name="ji-playlist-slide">
+        <div v-if="showPlaylist" class="mc-playlist-wrap">
+          <div class="mc-cats">
+            <button
+              v-for="cat in categoryMeta"
+              :key="cat.key"
+              type="button"
+              class="mc-cat-btn"
+              :class="{ active: activeCategory === cat.key }"
+              @click="activeCategory = cat.key"
+            >
+              {{ cat.label }}
+            </button>
+          </div>
+
+          <Transition name="ji-list-fade" mode="out-in">
+            <div :key="activeCategory" class="mc-list">
+              <div
+                v-if="activeCategory !== 'ALL' && activeCategory !== 'INSTRUMENTAL' && !filteredTracks.some((t) => Boolean(t.fileUrl))"
+                class="mc-copyright-banner"
+              >
+                <span>受版权保护未预置商用音源，上传本地 MP3 后即可播放</span>
+                <button v-if="authStore.isOperator" type="button" @click="router.push('/admin/music')">去上传 ↗</button>
+              </div>
+              <button
+                v-for="t in filteredTracks"
+                :key="t.id"
+                type="button"
+                class="mc-track-row"
+                :class="{ active: t.id === currentTrackId, empty: !t.fileUrl }"
+                @click="selectTrack(t, true)"
+              >
+                <span class="mtr-indicator">
+                  <template v-if="t.id === currentTrackId && isPlaying">♪</template>
+                  <template v-else-if="t.fileUrl">▶</template>
+                  <template v-else>·</template>
+                </span>
+                <span class="mtr-info">
+                  <strong>{{ t.title }}</strong>
+                  <small>{{ t.artist }}</small>
+                </span>
+                <span v-if="t.fileUrl" class="mtr-dur">{{ t.durationSec ? fmtTime(t.durationSec) : 'MP3' }}</span>
+                <span v-else class="mtr-pending">待上传</span>
+              </button>
+            </div>
+          </Transition>
+
+          <div v-if="authStore.isOperator" class="mc-admin-tip">
+            <span>支持后台批量上传 MP3 自动匹配</span>
+            <button type="button" @click="router.push('/admin/music')">去管理 ↗</button>
+          </div>
+        </div>
+      </Transition>
+      </div>
+    </Transition>
+  </div>
+</template>
+
+<style scoped>
+.ji-music-dock {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 185;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+/* 展开 / 收起丝滑弹性过渡 */
+.ji-music-morph-enter-active {
+  transition: opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+              transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: bottom right;
+}
+.ji-music-morph-leave-active {
+  transition: opacity 0.18s cubic-bezier(0.4, 0, 1, 1),
+              transform 0.2s cubic-bezier(0.4, 0, 1, 1);
+  transform-origin: bottom right;
+}
+.ji-music-morph-enter-from {
+  opacity: 0;
+  transform: translate3d(6px, 12px, 0) scale(0.84);
+}
+.ji-music-morph-leave-to {
+  opacity: 0;
+  transform: translate3d(4px, 8px, 0) scale(0.9);
+}
+
+/* 歌单展开/收起平滑过渡 */
+.ji-playlist-slide-enter-active,
+.ji-playlist-slide-leave-active {
+  transition: opacity 0.24s ease, max-height 0.3s cubic-bezier(0.22, 1, 0.36, 1), transform 0.24s ease;
+  overflow: hidden;
+  max-height: 300px;
+}
+.ji-playlist-slide-enter-from,
+.ji-playlist-slide-leave-to {
+  opacity: 0;
+  max-height: 0;
+  transform: translateY(-6px);
+}
+
+/* 分类切换淡入过渡 */
+.ji-list-fade-enter-active,
+.ji-list-fade-leave-active {
+  transition: opacity 0.16s ease, transform 0.18s ease;
+}
+.ji-list-fade-enter-from {
+  opacity: 0;
+  transform: translateY(4px);
+}
+.ji-list-fade-leave-to {
+  opacity: 0;
+  transform: translateY(-3px);
+}
+
+.mc-copyright-banner {
+  padding: 7px 9px;
+  margin-bottom: 4px;
+  border-radius: 8px;
+  background: #fdf6f1;
+  border: 1px dashed rgba(201, 100, 66, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: #9a5136;
+}
+.mc-copyright-banner button {
+  flex-shrink: 0;
+  border: 0;
+  background: #c96442;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+/* 收起态：极简旋转黑胶圆钮 */
+.music-fab {
+  position: relative;
+  width: 50px;
+  height: 50px;
+  padding: 0;
+  border: 1px solid rgba(250, 249, 245, 0.16);
+  border-radius: 50%;
+  background: #141413;
+  box-shadow: 0 10px 26px -8px rgba(20, 20, 19, 0.42);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.music-fab:hover {
+  transform: translateY(-2px) scale(1.04);
+  box-shadow: 0 14px 30px -8px rgba(20, 20, 19, 0.5);
+}
+.fab-vinyl {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #2a2926 0%, #141413 55%, #232220 100%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.music-fab.playing .fab-vinyl {
+  animation: jiVinylSpin 6.5s linear infinite;
+}
+.fab-groove {
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  border: 1px dashed rgba(250, 249, 245, 0.22);
+}
+.fab-center {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #c96442;
+  border: 2px solid #faf9f5;
+}
+.fab-eq {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #c96442;
+  border: 2px solid #faf9f5;
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 1.5px;
+  padding-bottom: 4px;
+}
+.fab-eq i {
+  width: 2px;
+  height: 6px;
+  border-radius: 1px;
+  background: #ffffff;
+  animation: jiEqBounce 0.8s ease-in-out infinite alternate;
+}
+.fab-eq i:nth-child(2) { animation-delay: 0.2s; height: 8px; }
+.fab-eq i:nth-child(3) { animation-delay: 0.4s; height: 5px; }
+
+/* 展开态：暖纸极简卡片 */
+.music-card {
+  width: 320px;
+  border-radius: 20px;
+  background: rgba(252, 251, 248, 0.96);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(20, 20, 19, 0.11);
+  box-shadow: 0 20px 50px -18px rgba(20, 20, 19, 0.26), 0 2px 8px rgba(20, 20, 19, 0.06);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.mc-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mc-cover {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: #141413;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.mc-cover.spinning {
+  animation: jiVinylSpin 7s linear infinite;
+}
+.mc-cover-ring {
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  border: 1px dashed rgba(250, 249, 245, 0.26);
+}
+.mc-cover-core {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #c96442;
+  border: 2px solid #faf9f5;
+}
+.mc-meta {
+  flex: 1;
+  min-width: 0;
+}
+.mc-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mc-title-row strong {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #141413;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mc-cat-tag {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #fdf3ed;
+  color: #b85334;
+}
+.mc-meta small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: #7c7b74;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mc-win-btns {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.mc-icon-btn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #7c7b74;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.mc-icon-btn:hover,
+.mc-icon-btn.active {
+  background: #f2f0ea;
+  color: #141413;
+}
+
+/* 进度条 */
+.mc-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mc-time {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+  color: #87867f;
+  width: 32px;
+  text-align: center;
+  flex-shrink: 0;
+}
+.mc-range-wrap {
+  position: relative;
+  flex: 1;
+  height: 16px;
+  display: flex;
+  align-items: center;
+}
+.mc-range {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 3px;
+  margin: 0;
+  padding: 0;
+  appearance: none;
+  background: rgba(20, 20, 19, 0.12);
+  border-radius: 999px;
+  outline: none;
+  cursor: pointer;
+}
+.mc-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #c96442;
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(20, 20, 19, 0.3);
+}
+.mc-range-fill {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  height: 3px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  background: #c96442;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* 控制栏 */
+.mc-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.mc-mode-btn {
+  padding: 3px 7px;
+  border: 1px solid rgba(20, 20, 19, 0.1);
+  border-radius: 6px;
+  background: #faf9f5;
+  color: #5e5d59;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.mc-mode-btn:hover {
+  border-color: rgba(20, 20, 19, 0.28);
+  color: #141413;
+}
+.mc-transport {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.mc-nav-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #3d3d3a;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.mc-nav-btn:hover {
+  background: #f2f0ea;
+  color: #141413;
+}
+.mc-play-btn {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #141413;
+  color: #faf9f5;
+  font-size: 16px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.15s ease, transform 0.15s ease;
+}
+.mc-play-btn.playing {
+  background: #c96442;
+}
+.mc-play-btn:hover {
+  transform: scale(1.06);
+}
+.mc-vol {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.mc-vol-btn {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #5e5d59;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.vol-slash {
+  position: absolute;
+  width: 15px;
+  height: 1.5px;
+  background: #c96442;
+  transform: rotate(-45deg);
+}
+.mc-vol-slider {
+  width: 58px;
+  height: 3px;
+  appearance: none;
+  border-radius: 999px;
+  background: rgba(20, 20, 19, 0.14);
+  cursor: pointer;
+  outline: none;
+}
+.mc-vol-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #141413;
+}
+
+/* 歌单列表 */
+.mc-playlist-wrap {
+  padding-top: 9px;
+  border-top: 1px solid rgba(20, 20, 19, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mc-cats {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.mc-cat-btn {
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #7c7b74;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.mc-cat-btn:hover {
+  color: #141413;
+}
+.mc-cat-btn.active {
+  background: #141413;
+  color: #faf9f5;
+}
+.mc-list {
+  max-height: 188px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mc-track-row {
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+.mc-track-row:hover {
+  background: #f2f0ea;
+}
+.mc-track-row.active {
+  background: #fdf3ed;
+}
+.mc-track-row.empty {
+  opacity: 0.65;
+}
+.mtr-indicator {
+  width: 14px;
+  font-size: 11px;
+  color: #c96442;
+  text-align: center;
+  flex-shrink: 0;
+}
+.mtr-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.mtr-info strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: #141413;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mtr-info small {
+  font-size: 10.5px;
+  color: #87867f;
+  white-space: nowrap;
+}
+.mtr-dur {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+  color: #87867f;
+  flex-shrink: 0;
+}
+.mtr-pending {
+  font-size: 10px;
+  color: #a8a7a1;
+  background: #f2f0ea;
+  padding: 1px 5px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+.mc-admin-tip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(20, 20, 19, 0.08);
+  font-size: 11px;
+  color: #87867f;
+}
+.mc-admin-tip button {
+  border: 0;
+  background: transparent;
+  color: #c96442;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@keyframes jiVinylSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes jiEqBounce {
+  from { transform: scaleY(0.5); }
+  to { transform: scaleY(1.2); }
+}
+
+@media (max-width: 640px) {
+  .ji-music-dock {
+    right: 12px;
+    bottom: 12px;
+  }
+  .music-card {
+    width: calc(100vw - 24px);
+    max-width: 320px;
+  }
+}
+</style>

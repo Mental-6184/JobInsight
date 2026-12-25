@@ -88,6 +88,7 @@ public class SchemaMigrationRunner implements CommandLineRunner {
         migrateJobColumns();
         migratePromoterRole();
         migrateAiTables();
+        migrateMusicTable();
         reclassifyCompanies();
         fixAnnualSalaryOutliers();
         reparseUnparsedSalaries();
@@ -536,5 +537,67 @@ public class SchemaMigrationRunner implements CommandLineRunner {
         if (fixed > 0) {
             log.info("Backfilled province/coordinates/publishDate for {} existing jobs", fixed);
         }
+    }
+
+    private void migrateMusicTable() {
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS music_track (
+                  id BIGINT NOT NULL AUTO_INCREMENT,
+                  title VARCHAR(120) NOT NULL COMMENT '曲目名称',
+                  artist VARCHAR(80) NOT NULL DEFAULT '未知歌手' COMMENT '歌手',
+                  category VARCHAR(32) NOT NULL DEFAULT 'INSTRUMENTAL' COMMENT '分类: GEM / JAY / EMO / INSTRUMENTAL',
+                  file_name VARCHAR(128) DEFAULT NULL COMMENT '上传后的文件名',
+                  file_url VARCHAR(255) DEFAULT NULL COMMENT '可播放音频 URL（空表示待管理员上传 MP3）',
+                  duration_sec INT NOT NULL DEFAULT 0 COMMENT '时长（秒）',
+                  sort_order INT NOT NULL DEFAULT 100 COMMENT '排序权重（越小越靠前）',
+                  enabled TINYINT NOT NULL DEFAULT 1 COMMENT '1启用 0停用',
+                  is_builtin TINYINT NOT NULL DEFAULT 0 COMMENT '1内置免版权纯音乐 0管理员曲目/待传槽位',
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                  deleted TINYINT NOT NULL DEFAULT 0,
+                  PRIMARY KEY (id),
+                  KEY idx_music_cat_sort (category, sort_order)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='前台背景音乐与歌单配置表'
+                """);
+
+        Integer count = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM music_track WHERE deleted = 0", Integer.class);
+        if (count != null && count > 0) {
+            return;
+        }
+
+        // 1. 预置 3 首原创免版权温柔氛围纯音乐（打开即播，零版权风险）
+        Object[][] seedTracks = new Object[][]{
+                // 内置可立即播放的温柔纯音乐
+                {"晨光暖雾", "JobInsight 原创纯音", "INSTRUMENTAL", "warm-morning.mp3", "/music/warm-morning.mp3", 45, 1, 1, 1},
+                {"雨夜低语", "JobInsight 原创纯音", "INSTRUMENTAL", "rainy-evening.mp3", "/music/rainy-evening.mp3", 52, 2, 1, 1},
+                {"安静星辉", "JobInsight 原创纯音", "INSTRUMENTAL", "quiet-starlight.mp3", "/music/quiet-starlight.mp3", 49, 3, 1, 1},
+                // 邓紫棋 · 5 首温柔经典槽位（需管理员在后台上传个人合法 MP3）
+                {"泡沫", "G.E.M. 邓紫棋", "GEM", null, null, 0, 11, 1, 0},
+                {"光年之外", "G.E.M. 邓紫棋", "GEM", null, null, 0, 12, 1, 0},
+                {"喜欢你", "G.E.M. 邓紫棋", "GEM", null, null, 0, 13, 1, 0},
+                {"多远都要在一起", "G.E.M. 邓紫棋", "GEM", null, null, 0, 14, 1, 0},
+                {"很久以后", "G.E.M. 邓紫棋", "GEM", null, null, 0, 15, 1, 0},
+                // 周杰伦 · 5 首温柔经典槽位（需管理员在后台上传个人合法 MP3）
+                {"晴天", "周杰伦", "JAY", null, null, 0, 21, 1, 0},
+                {"七里香", "周杰伦", "JAY", null, null, 0, 22, 1, 0},
+                {"安静", "周杰伦", "JAY", null, null, 0, 23, 1, 0},
+                {"搁浅", "周杰伦", "JAY", null, null, 0, 24, 1, 0},
+                {"最长的电影", "周杰伦", "JAY", null, null, 0, 25, 1, 0},
+                // Emo 温柔经典 · 5 首槽位（需管理员在后台上传个人合法 MP3）
+                {"慢慢喜欢你", "莫文蔚", "EMO", null, null, 0, 31, 1, 0},
+                {"起风了", "买辣椒也用券", "EMO", null, null, 0, 32, 1, 0},
+                {"体面", "于文文", "EMO", null, null, 0, 33, 1, 0},
+                {"说散就散", "袁娅维", "EMO", null, null, 0, 34, 1, 0},
+                {"嘉宾", "张远", "EMO", null, null, 0, 35, 1, 0}
+        };
+
+        for (Object[] row : seedTracks) {
+            jdbcTemplate.update(
+                    "INSERT INTO music_track (title, artist, category, file_name, file_url, duration_sec, sort_order, enabled, is_builtin) " +
+                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    row
+            );
+        }
+        log.info("Seeded {} music tracks (3 original gentle ambient MP3s + 15 upload slots)", seedTracks.length);
     }
 }
