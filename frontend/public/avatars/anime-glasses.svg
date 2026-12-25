@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#D1FAE5"/>
+      <stop offset="55%" stop-color="#F7F4EC"/>
+      <stop offset="100%" stop-color="#FDE68A"/>
+    </linearGradient>
+    <linearGradient id="hair" x1="64" y1="16" x2="64" y2="90" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#784B27"/>
+      <stop offset="58%" stop-color="#4E3119"/>
+      <stop offset="100%" stop-color="#36210F"/>
+    </linearGradient>
+    <linearGradient id="skin" x1="64" y1="40" x2="64" y2="94" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFF4EC"/>
+      <stop offset="100%" stop-color="#F7D4BE"/>
+    </linearGradient>
+    <linearGradient id="eye" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#451A03"/>
+      <stop offset="55%" stop-color="#92400E"/>
+      <stop offset="100%" stop-color="#D97706"/>
+    </linearGradient>
+    <linearGradient id="sweater" x1="64" y1="92" x2="64" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4D7C72"/>
+      <stop offset="100%" stop-color="#2F544C"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="128" height="128" fill="url(#bg)"/>
+  <circle cx="22" cy="28" r="7" fill="#FFFFFF" opacity="0.5"/>
+  <circle cx="106" cy="96" r="10" fill="#FFFFFF" opacity="0.45"/>
+  <circle cx="102" cy="28" r="3" fill="#F59E0B" opacity="0.5"/>
+
+  <!-- Back hair with slight anime side tufts -->
+  <path d="M29 63c-5-17 4-35 25-41 18-5 38 2 45 20 5 11 4 24-2 35l-6-4H37l-8-10Z" fill="url(#hair)"/>
+
+  <!-- Rich sage knit sweater + crisp white collar -->
+  <path d="M22 128c3-19 16-31 34-34h16c18 3 31 15 34 34H22Z" fill="url(#sweater)"/>
+  <path d="M51 94l13 13 13-13" fill="#FFFFFF"/>
+  <path d="M51 94l13 13 13-13" stroke="#E2E8F0" stroke-width="1.5" stroke-linejoin="round" fill="none"/>
+  <path d="M40 110v18M52 114v14M76 114v14M88 110v18" stroke="#A7C4B5" stroke-width="1.2" opacity="0.35"/>
+
+  <!-- Neck -->
+  <path d="M56 85h16v12c0 3-16 3-16 0V85Z" fill="#EFC3AC"/>
+
+  <!-- Ears -->
+  <ellipse cx="38" cy="67" rx="4.8" ry="6.2" fill="#F7D4BE"/>
+  <ellipse cx="90" cy="67" rx="4.8" ry="6.2" fill="#F7D4BE"/>
+
+  <!-- Face -->
+  <path d="M39 60c0-16 10-26 25-26s25 10 25 26c0 16-9 29-25 30C48 89 39 76 39 60Z" fill="url(#skin)"/>
+
+  <ellipse cx="47.5" cy="75" rx="6.5" ry="3.4" fill="#F97316" opacity="0.16"/>
+  <ellipse cx="80.5" cy="75" rx="6.5" ry="3.4" fill="#F97316" opacity="0.16"/>
+
+  <!-- Warm friendly eyes -->
+  <g transform="translate(50.5,65.5)">
+    <ellipse cx="0" cy="0" rx="6.4" ry="7.2" fill="#FFFFFF"/>
+    <ellipse cx="0" cy="0.8" rx="5.1" ry="5.7" fill="url(#eye)"/>
+    <ellipse cx="0" cy="1.2" rx="2.3" ry="2.7" fill="#2A1205"/>
+    <circle cx="-1.8" cy="-1.8" r="2" fill="#FFFFFF"/>
+    <circle cx="1.8" cy="2.4" r="1" fill="#FEF3C7"/>
+    <path d="M-7-2.4C-4.4-7.2 4.4-7.2 7-2.2" stroke="#36210F" stroke-width="2.4" stroke-linecap="round" fill="none"/>
+    <path d="M-5.8-10c3-1.3 6.8-1.3 9.6-.2" stroke="#4E3119" stroke-width="1.8" stroke-linecap="round" fill="none"/>
+  </g>
+  <g transform="translate(77.5,65.5)">
+    <ellipse cx="0" cy="0" rx="6.4" ry="7.2" fill="#FFFFFF"/>
+    <ellipse cx="0" cy="0.8" rx="5.1" ry="5.7" fill="url(#eye)"/>
+    <ellipse cx="0" cy="1.2" rx="2.3" ry="2.7" fill="#2A1205"/>
+    <circle cx="-1.8" cy="-1.8" r="2" fill="#FFFFFF"/>
+    <circle cx="1.8" cy="2.4" r="1" fill="#FEF3C7"/>
+    <path d="M-7-2.2C-4.4-7.2 4.4-7.2 7-2.4" stroke="#36210F" stroke-width="2.4" stroke-linecap="round" fill="none"/>
+    <path d="M-3.8-10.2c2.8-1.1 6.6-1.1 9.6.2" stroke="#4E3119" stroke-width="1.8" stroke-linecap="round" fill="none"/>
+  </g>
+
+  <!-- Round thin gold glasses -->
+  <g stroke="#B47B38" stroke-width="1.8" fill="none">
+    <circle cx="50.5" cy="65.8" r="10.8" fill="#FFFFFF" fill-opacity="0.16"/>
+    <circle cx="77.5" cy="65.8" r="10.8" fill="#FFFFFF" fill-opacity="0.16"/>
+    <path d="M61.3 64.8c1.8-1.4 3.6-1.4 5.4 0"/>
+    <path d="M39.7 64.8L37 63.4"/>
+    <path d="M88.3 64.8L91 63.4"/>
+  </g>
+  <path d="M43.5 59.5l2.8 2.8M70.5 59.5l2.8 2.8" stroke="#FFFFFF" stroke-width="1.4" stroke-linecap="round" opacity="0.65"/>
+
+  <circle cx="64" cy="73.5" r="0.85" fill="#DDA995"/>
+  <path d="M59 79.4c3.2 2.4 6.8 2.4 10 0" stroke="#9A5C48" stroke-width="1.8" stroke-linecap="round" fill="none"/>
+
+  <!-- Dynamic layered bangs + subtle anime crown tuft -->
+  <path d="M33 59C32 38 45 24 64 24c19 0 32 14 31 35-4-4-7-10-10-16-2 7-6 13-11 17-1-6-3-11-5-16-3 7-7 13-12 17-1-6-2-11-3-16-4 7-10 12-16 14-1-3-1-6-1-9-1 4-2 7-4 9Z" fill="url(#hair)"/>
+  <path d="M58 26c-2-7 5-12 11-9-4 2-6 5-5 9Z" fill="#5A371C"/>
+  <path d="M45 40c6-5 14-8 23-7M74 36c4 1 8 3 11 7" stroke="#B07D50" stroke-width="2.4" stroke-linecap="round" opacity="0.58" fill="none"/>
+</svg>

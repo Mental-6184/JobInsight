@@ -882,12 +882,12 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- 4. 右图左文：拖拽投递看板与 16 款头像工坊 -->
+      <!-- 4. 右图左文：拖拽投递看板与 32 款头像工坊 -->
       <div class="split-showcase reverse ji-reveal">
         <div class="ss-copy">
           <span class="ss-tag">04 · KANBAN &amp; PROFILE STUDIO</span>
-          <h3>拖拽式投递进度看板，搭配 16 款个性化头像工坊</h3>
-          <p>将每条校招申请变成直观的 5 列进度卡片，从待投递一路拖拽到笔试、面试与 Offer，随时记录面试复盘笔记；同时提供 4 大系列共 16 款原创矢量头像实时预览同步。</p>
+          <h3>拖拽式投递进度看板，搭配 32 款个性化头像工坊</h3>
+          <p>将每条校招申请变成直观的 5 列进度卡片，从待投递一路拖拽到笔试、面试与 Offer，随时记录面试复盘笔记；同时提供萌宠动物、二次元动漫、次元幻想等 8 大系列共 32 款头像实时预览同步。</p>
           <ul class="ss-list">
             <li>跨列拖拽即时保存状态，复盘笔记记录面试高频问题</li>
             <li>画像完整度进度条实时引导完善，提升 AI 匹配分精度</li>
@@ -901,8 +901,11 @@ onUnmounted(() => {
             <div class="vk-col"><b>已 Offer</b><div class="vk-card done">阿里巴巴 · AI 工程</div></div>
           </div>
           <div class="vk-avatars">
-            <span class="av1" /><span class="av2" /><span class="av3" /><span class="av4" />
-            <small>16 款原创头像风格实时切换</small>
+            <span class="av1"><img src="/avatars/animal-fox.webp" alt="赤狐萌主" /></span>
+            <span class="av2"><img src="/avatars/anime-neko-girl.svg" alt="猫耳少女" /></span>
+            <span class="av3"><img src="/avatars/animal-panda.webp" alt="团子熊猫" /></span>
+            <span class="av4"><img src="/avatars/acg-robot.webp" alt="机甲小宝" /></span>
+            <small>32 款萌宠 / 二次元 / 几何头像实时切换</small>
           </div>
         </div>
       </div>
@@ -2083,11 +2086,13 @@ onUnmounted(() => {
 .vk-card.active { border-color: rgba(201,100,66,0.45); }
 .vk-card.done { background: #f0f9f4; border-color: rgba(15,118,110,0.22); color: #0f766e; }
 .vk-avatars { display: flex; align-items: center; gap: 8px; padding-top: 8px; border-top: 1px solid rgba(20,20,19,0.06); font-size: 11.5px; color: var(--ji-text-secondary); }
-.vk-avatars span { width: 24px; height: 24px; border-radius: 7px; }
-.av1 { background: #141413; }
-.av2 { background: #c96442; }
-.av3 { background: #2f4842; }
-.av4 { background: linear-gradient(135deg,#0f172a,#38bdf8); }
+.vk-avatars span { width: 28px; height: 28px; border-radius: 8px; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.vk-avatars span img { width: 88%; height: 88%; object-fit: contain; display: block; }
+.av1 { background: linear-gradient(135deg,#FFF4E6,#FFD8A8); }
+.av2 { background: #FCE7F3; }
+.av2 img { width: 100% !important; height: 100% !important; object-fit: cover !important; }
+.av3 { background: linear-gradient(135deg,#F1F5F9,#CBD5E1); }
+.av4 { background: linear-gradient(135deg,#1E293B,#334155); }
 
 .ss-photo-frame {
   position: relative;

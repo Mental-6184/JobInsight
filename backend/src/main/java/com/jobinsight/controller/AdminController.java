@@ -271,4 +271,10 @@ public class AdminController {
     public Result<List<Map<String, Object>>> listAiDatabases() {
         return Result.success(adminAiService.listDatabaseCatalog());
     }
+
+    @Operation(summary = "获取 AI 请求次数与 Token 用量统计（仅管理员）")
+    @GetMapping("/ai/usage")
+    public Result<Map<String, Object>> getAiUsage(@RequestParam(defaultValue = "7") int days) {
+        return Result.success(adminAiService.getUsageStats(days));
+    }
 }

@@ -1,5 +1,5 @@
 import request from '@/utils/request'
-import type { AiAgentPolicyItem, AiModelConfigItem, ApiResult, JobSaveDTO, JobVO, PageResult, SyncTaskLog } from '@/types/api'
+import type { AiAgentPolicyItem, AiModelConfigItem, AiUsageStatsVO, ApiResult, JobSaveDTO, JobVO, PageResult, SyncTaskLog } from '@/types/api'
 
 export function adminListJobsApi(params: Record<string, unknown>) {
   return request.get<ApiResult<PageResult<JobVO>>>('/admin/jobs', { params }).then((r) => r.data.data)
@@ -136,4 +136,8 @@ export function adminListAiDatabasesApi() {
   return request
     .get<ApiResult<Array<{ key: string; name: string; description: string; recordCount: number }>>>('/admin/ai/databases')
     .then((r) => r.data.data)
+}
+
+export function adminGetAiUsageApi(days = 7) {
+  return request.get<ApiResult<AiUsageStatsVO>>('/admin/ai/usage', { params: { days } }).then((r) => r.data.data)
 }

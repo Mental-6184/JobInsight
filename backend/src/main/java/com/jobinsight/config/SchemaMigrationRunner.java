@@ -8,6 +8,7 @@ import com.jobinsight.mapper.JobMapper;
 import com.jobinsight.service.etl.JobCleanUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -33,6 +34,36 @@ public class SchemaMigrationRunner implements CommandLineRunner {
     private final JdbcTemplate jdbcTemplate;
     private final JobMapper jobMapper;
     private final CompanyMapper companyMapper;
+
+    @Value("${jobinsight.ai.enabled:false}")
+    private boolean aiEnabled;
+
+    @Value("${jobinsight.ai.provider:ZHIPU_GLM}")
+    private String aiProvider;
+
+    @Value("${jobinsight.ai.base-url:https://open.bigmodel.cn/api/paas/v4}")
+    private String aiBaseUrl;
+
+    @Value("${jobinsight.ai.api-key:}")
+    private String aiApiKey;
+
+    @Value("${jobinsight.ai.model:GLM-4-Flash-250414}")
+    private String aiModel;
+
+    @Value("${jobinsight.ai.thinking-enabled:true}")
+    private boolean aiThinkingEnabled;
+
+    @Value("${jobinsight.ai.reasoning-effort:high}")
+    private String aiReasoningEffort;
+
+    @Value("${jobinsight.ai.max-tokens:16384}")
+    private int aiMaxTokens;
+
+    @Value("${jobinsight.ai.temperature:0.60}")
+    private double aiTemperature;
+
+    @Value("${jobinsight.ai.top-p:0.95}")
+    private double aiTopP;
 
     private static final Map<String, String> JOB_COLUMNS = Map.ofEntries(
             Map.entry("major_req", "VARCHAR(255) DEFAULT NULL COMMENT '专业要求'"),
@@ -201,7 +232,10 @@ public class SchemaMigrationRunner implements CommandLineRunner {
                   `base_url` VARCHAR(255) DEFAULT NULL COMMENT '接口地址',
                   `api_key` VARCHAR(255) DEFAULT NULL COMMENT 'API Key',
                   `temperature` DECIMAL(3,2) NOT NULL DEFAULT 0.30 COMMENT '采样温度',
+                  `top_p` DECIMAL(3,2) NOT NULL DEFAULT 0.95 COMMENT '核采样Top-P',
                   `max_tokens` INT NOT NULL DEFAULT 2048 COMMENT '最大Token',
+                  `thinking_enabled` TINYINT NOT NULL DEFAULT 0 COMMENT '是否启用深度思考',
+                  `reasoning_effort` VARCHAR(16) NOT NULL DEFAULT 'medium' COMMENT '思考强度: low/medium/high',
                   `is_default` TINYINT NOT NULL DEFAULT 0 COMMENT '是否默认',
                   `enabled` TINYINT NOT NULL DEFAULT 1 COMMENT '是否启用',
                   `allowed_roles` VARCHAR(255) NOT NULL DEFAULT 'ROLE_USER,ROLE_PROMOTER,ROLE_OPERATOR,ROLE_ADMIN' COMMENT '允许角色',
@@ -231,21 +265,82 @@ public class SchemaMigrationRunner implements CommandLineRunner {
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='AI Agent权限与数据库授权表'
                 """);
 
+        ensureTableColumn("ai_model_config", "top_p", "DECIMAL(3,2) NOT NULL DEFAULT 0.95 COMMENT '核采样Top-P'");
+        ensureTableColumn("ai_model_config", "thinking_enabled", "TINYINT NOT NULL DEFAULT 0 COMMENT '是否启用深度思考'");
+        ensureTableColumn("ai_model_config", "reasoning_effort", "VARCHAR(16) NOT NULL DEFAULT 'medium' COMMENT '思考强度: low/medium/high'");
+
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS `ai_usage_log` (
+                  `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '记录ID',
+                  `user_id` BIGINT DEFAULT NULL COMMENT '调用用户ID',
+                  `agent_code` VARCHAR(32) NOT NULL DEFAULT 'JOB_RAG' COMMENT 'Agent代码',
+                  `model_config_id` BIGINT DEFAULT NULL COMMENT '模型配置ID',
+                  `model_id` VARCHAR(64) NOT NULL COMMENT '实际模型ID',
+                  `provider` VARCHAR(32) NOT NULL DEFAULT 'LOCAL_RULE' COMMENT '服务商类型',
+                  `prompt_tokens` INT NOT NULL DEFAULT 0 COMMENT '输入Token数',
+                  `completion_tokens` INT NOT NULL DEFAULT 0 COMMENT '输出Token数',
+                  `total_tokens` INT NOT NULL DEFAULT 0 COMMENT '总Token数',
+                  `latency_ms` INT NOT NULL DEFAULT 0 COMMENT '耗时(毫秒)',
+                  `status` VARCHAR(16) NOT NULL DEFAULT 'SUCCESS' COMMENT '状态: SUCCESS/FALLBACK/ERROR',
+                  `error_msg` VARCHAR(255) DEFAULT NULL COMMENT '错误摘要',
+                  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '调用时间',
+                  PRIMARY KEY (`id`),
+                  KEY `idx_ai_usage_created` (`created_at`),
+                  KEY `idx_ai_usage_model` (`model_id`),
+                  KEY `idx_ai_usage_agent` (`agent_code`),
+                  KEY `idx_ai_usage_status` (`status`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='AI调用与Token用量统计表'
+                """);
+
         Integer modelCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM ai_model_config", Integer.class);
         if (modelCount == null || modelCount == 0) {
             jdbcTemplate.update(
-                    "INSERT INTO ai_model_config (name, provider, model_id, base_url, api_key, temperature, max_tokens, is_default, enabled, allowed_roles, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO ai_model_config (name, provider, model_id, base_url, api_key, temperature, top_p, max_tokens, thinking_enabled, reasoning_effort, is_default, enabled, allowed_roles, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     "JobInsight 规则推理引擎 (内置)", "LOCAL_RULE", "rule-engine-v2", "internal://rule-engine", "",
-                    0.20, 2048, 1, 1, "ROLE_USER,ROLE_PROMOTER,ROLE_OPERATOR,ROLE_ADMIN",
+                    0.20, 0.90, 2048, 0, "medium", 1, 1, "ROLE_USER,ROLE_PROMOTER,ROLE_OPERATOR,ROLE_ADMIN",
                     "零幻觉本地可解释检索与四维诊断引擎，无外部 Key 时自动作为主力兜底"
             );
             jdbcTemplate.update(
-                    "INSERT INTO ai_model_config (name, provider, model_id, base_url, api_key, temperature, max_tokens, is_default, enabled, allowed_roles, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO ai_model_config (name, provider, model_id, base_url, api_key, temperature, top_p, max_tokens, thinking_enabled, reasoning_effort, is_default, enabled, allowed_roles, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     "DeepSeek-V3 / OpenAI 兼容模型", "OPENAI_COMPAT", "deepseek-chat", "https://api.deepseek.com/v1", "",
-                    0.30, 4096, 0, 0, "ROLE_USER,ROLE_PROMOTER,ROLE_OPERATOR,ROLE_ADMIN",
+                    0.30, 0.95, 4096, 0, "medium", 0, 0, "ROLE_USER,ROLE_PROMOTER,ROLE_OPERATOR,ROLE_ADMIN",
                     "填入 API Key 并启用后即可解锁大模型流式深度推演"
             );
             log.info("Seeded default AI model configs");
+        }
+
+        // 若 .env 配置了默认外部 LLM（如智谱 GLM-4-Flash-250414），幂等写入并设为默认主力模型
+        if (aiEnabled && StringUtils.hasText(aiApiKey) && StringUtils.hasText(aiModel)) {
+            int thinkFlag = aiThinkingEnabled ? 1 : 0;
+            String effort = StringUtils.hasText(aiReasoningEffort) ? aiReasoningEffort.trim() : "high";
+            Integer existingId = jdbcTemplate.query(
+                    "SELECT id FROM ai_model_config WHERE LOWER(model_id) = LOWER(?) LIMIT 1",
+                    rs -> rs.next() ? rs.getInt("id") : null,
+                    aiModel.trim()
+            );
+            jdbcTemplate.update("UPDATE ai_model_config SET is_default = 0");
+            if (existingId == null) {
+                String displayName = "ZHIPU_GLM".equalsIgnoreCase(aiProvider)
+                        ? "智谱 " + aiModel.trim() + "（深度思考 · 最强）"
+                        : aiModel.trim();
+                jdbcTemplate.update(
+                        "INSERT INTO ai_model_config (name, provider, model_id, base_url, api_key, temperature, top_p, max_tokens, thinking_enabled, reasoning_effort, is_default, enabled, allowed_roles, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        displayName, aiProvider, aiModel.trim(), aiBaseUrl.trim(), aiApiKey.trim(),
+                        BigDecimal.valueOf(aiTemperature), BigDecimal.valueOf(aiTopP), aiMaxTokens,
+                        thinkFlag, effort, 1, 1,
+                        "ROLE_USER,ROLE_PROMOTER,ROLE_OPERATOR,ROLE_ADMIN",
+                        "已开启最高思考强度（reasoning_effort=high）与 16384 最大输出 Token，异常时自动降级本地规则引擎"
+                );
+                log.info("Configured default external LLM model: {} ({})", aiModel, aiProvider);
+            } else {
+                jdbcTemplate.update(
+                        "UPDATE ai_model_config SET provider = ?, base_url = ?, api_key = ?, temperature = ?, top_p = ?, max_tokens = ?, thinking_enabled = ?, reasoning_effort = ?, is_default = 1, enabled = 1 WHERE id = ?",
+                        aiProvider, aiBaseUrl.trim(), aiApiKey.trim(),
+                        BigDecimal.valueOf(aiTemperature), BigDecimal.valueOf(aiTopP), aiMaxTokens,
+                        thinkFlag, effort, existingId
+                );
+                log.info("Refreshed default external LLM model id={} ({})", existingId, aiModel);
+            }
         }
 
         Integer agentCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM ai_agent_policy", Integer.class);
@@ -293,6 +388,17 @@ public class SchemaMigrationRunner implements CommandLineRunner {
         }
         ensureIndex("idx_publish_date", "ALTER TABLE `job` ADD INDEX `idx_publish_date` (`publish_date`)");
         ensureIndex("idx_province_city", "ALTER TABLE `job` ADD INDEX `idx_province_city` (`province`, `city`)");
+    }
+
+    private void ensureTableColumn(String table, String col, String definition) {
+        Integer count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?",
+                Integer.class, table, col
+        );
+        if (count == null || count == 0) {
+            jdbcTemplate.execute("ALTER TABLE `" + table + "` ADD COLUMN `" + col + "` " + definition);
+            log.info("Added missing column {}.{}", table, col);
+        }
     }
 
     private void ensureIndex(String indexName, String alterSql) {

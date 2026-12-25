@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { Plus, Delete, EditPen, Check } from '@element-plus/icons-vue'
+import { useRoute } from 'vue-router'
+import { Plus, Delete, EditPen, Check, Hide, View } from '@element-plus/icons-vue'
 import {
   adminDeleteNoticeApi,
   adminDeleteSensitiveWordApi,
@@ -9,7 +10,119 @@ import {
   adminSaveNoticeApi,
   adminSaveSensitiveWordApi
 } from '@/api/admin'
+import { useAuthStore } from '@/stores/auth'
+import { loadCampusTalks, saveCampusTalks, type CampusTalkEvent } from '@/utils/campusTalkStore'
 import { ElMessage, ElMessageBox } from 'element-plus'
+
+const route = useRoute()
+const authStore = useAuthStore()
+const adminTab = ref<'notice' | 'talks'>(route.query.tab === 'talks' && authStore.isAdmin ? 'talks' : 'notice')
+const talks = ref<CampusTalkEvent[]>(loadCampusTalks())
+const editingTalkId = ref<string | null>(null)
+const talkForm = reactive({
+  title: '',
+  organizer: '',
+  date: new Date().toISOString().slice(0, 10),
+  startTime: '19:00',
+  endTime: '20:30',
+  mode: '线上宣讲' as CampusTalkEvent['mode'],
+  location: '',
+  isOfficial: true,
+  status: 'PUBLISHED' as 'PUBLISHED' | 'HIDDEN'
+})
+
+function resetTalkForm() {
+  editingTalkId.value = null
+  talkForm.title = ''
+  talkForm.organizer = ''
+  talkForm.date = new Date().toISOString().slice(0, 10)
+  talkForm.startTime = '19:00'
+  talkForm.endTime = '20:30'
+  talkForm.mode = '线上宣讲'
+  talkForm.location = ''
+  talkForm.isOfficial = true
+  talkForm.status = 'PUBLISHED'
+}
+
+function editTalk(row: CampusTalkEvent) {
+  editingTalkId.value = row.id
+  talkForm.title = row.title
+  talkForm.organizer = row.organizer
+  talkForm.date = row.date
+  talkForm.startTime = row.startTime
+  talkForm.endTime = row.endTime
+  talkForm.mode = row.mode
+  talkForm.location = row.location
+  talkForm.isOfficial = Boolean(row.isOfficial)
+  talkForm.status = row.status || 'PUBLISHED'
+}
+
+function saveTalkRow() {
+  if (!authStore.isAdmin) {
+    ElMessage.error('仅系统管理员有权新增或修改双选会/宣讲会信息')
+    return
+  }
+  if (!talkForm.title.trim() || !talkForm.date) {
+    ElMessage.warning('请填写宣讲标题和日期')
+    return
+  }
+  if (editingTalkId.value) {
+    const idx = talks.value.findIndex((t) => t.id === editingTalkId.value)
+    if (idx >= 0) {
+      talks.value[idx] = {
+        ...talks.value[idx],
+        title: talkForm.title.trim(),
+        organizer: talkForm.organizer.trim() || '招聘单位',
+        date: talkForm.date,
+        startTime: talkForm.startTime || '19:00',
+        endTime: talkForm.endTime || '20:30',
+        mode: talkForm.mode,
+        location: talkForm.location.trim() || '待通知',
+        isOfficial: talkForm.isOfficial,
+        status: talkForm.status
+      }
+      saveCampusTalks(talks.value)
+      ElMessage.success('宣讲日程已更新')
+    }
+  } else {
+    talks.value.unshift({
+      id: `tk-${Date.now()}`,
+      title: talkForm.title.trim(),
+      organizer: talkForm.organizer.trim() || '招聘单位',
+      date: talkForm.date,
+      startTime: talkForm.startTime || '19:00',
+      endTime: talkForm.endTime || '20:30',
+      mode: talkForm.mode,
+      location: talkForm.location.trim() || '待通知',
+      isOfficial: talkForm.isOfficial,
+      status: talkForm.status
+    })
+    saveCampusTalks(talks.value)
+    ElMessage.success('已发布新宣讲/双选日程')
+  }
+  resetTalkForm()
+}
+
+function toggleTalkStatus(row: CampusTalkEvent) {
+  if (!authStore.isAdmin) {
+    ElMessage.error('仅系统管理员有权操作宣讲/双选会状态')
+    return
+  }
+  row.status = (row.status || 'PUBLISHED') === 'PUBLISHED' ? 'HIDDEN' : 'PUBLISHED'
+  saveCampusTalks(talks.value)
+  ElMessage.success(row.status === 'PUBLISHED' ? '已恢复前台展示' : '已隐藏该日程')
+}
+
+async function deleteTalkRow(row: CampusTalkEvent) {
+  if (!authStore.isAdmin) {
+    ElMessage.error('仅系统管理员有权删除宣讲/双选会信息')
+    return
+  }
+  await ElMessageBox.confirm(`确认删除「${row.title}」？`, '删除确认', { type: 'warning' })
+  talks.value = talks.value.filter((t) => t.id !== row.id)
+  saveCampusTalks(talks.value)
+  ElMessage.success('已删除日程')
+}
 
 interface WordItem { id: number; word: string; category: string; level: number }
 interface NoticeRow { id: number; title: string; content: string; noticeType: string; status: string }
@@ -96,13 +209,19 @@ onMounted(load)
         <h2>公告与敏感词治理</h2>
         <p>管理前台公告发布与排版（支持换行及【小标题】自动蓝线分节），维护内容安全敏感词库。</p>
       </div>
-      <div class="ac-pills">
-        <span>已发布公告 <b>{{ publishedCount }}</b></span>
-        <span>敏感词 <b>{{ words.length }}</b></span>
+      <div class="ac-head-right">
+        <div class="ac-tab-switch">
+          <button type="button" :class="{ active: adminTab === 'notice' }" @click="adminTab = 'notice'">公告与敏感词</button>
+          <button v-if="authStore.isAdmin" type="button" :class="{ active: adminTab === 'talks' }" @click="adminTab = 'talks'">宣讲双选管理 ({{ talks.length }})</button>
+        </div>
+        <div class="ac-pills">
+          <span>已发布公告 <b>{{ publishedCount }}</b></span>
+          <span>敏感词 <b>{{ words.length }}</b></span>
+        </div>
       </div>
     </div>
 
-    <div class="ac-grid">
+    <div v-if="adminTab === 'notice'" class="ac-grid">
       <!-- 左侧：敏感词词云面板 -->
       <section class="ac-panel">
         <div class="ap-head">
@@ -195,6 +314,66 @@ onMounted(load)
         </div>
       </section>
     </div>
+
+    <!-- 宣讲会 / 双选会统一治理面板（仅系统管理员可操作，与前台 /calendar 实时互通） -->
+    <div v-else-if="authStore.isAdmin" class="ac-panel">
+      <div class="ap-head">
+        <h3>{{ editingTalkId ? '编辑宣讲 / 双选日程' : '新增官方宣讲 / 双选日程' }}</h3>
+        <button v-if="editingTalkId" type="button" class="cancel-edit" @click="resetTalkForm">取消编辑</button>
+      </div>
+      <div class="notice-form">
+        <div class="nf-row">
+          <el-input v-model="talkForm.title" placeholder="活动标题" style="flex: 1.5; min-width: 220px" />
+          <el-input v-model="talkForm.organizer" placeholder="主办单位" style="flex: 1; min-width: 150px" />
+          <el-select v-model="talkForm.mode" style="width: 112px">
+            <el-option v-for="m in ['线上宣讲', '线下宣讲', '双选会']" :key="m" :label="m" :value="m" />
+          </el-select>
+        </div>
+        <div class="nf-row">
+          <el-date-picker v-model="talkForm.date" type="date" value-format="YYYY-MM-DD" style="width: 150px" />
+          <el-input v-model="talkForm.startTime" placeholder="开始 19:00" style="width: 110px" />
+          <el-input v-model="talkForm.endTime" placeholder="结束 20:30" style="width: 110px" />
+          <el-input v-model="talkForm.location" placeholder="地点 / 直播链接说明" style="flex: 1; min-width: 180px" />
+        </div>
+        <div class="nf-foot">
+          <div style="display:flex;align-items:center;gap:14px;">
+            <el-checkbox v-model="talkForm.isOfficial">标记官方核验</el-checkbox>
+            <el-select v-model="talkForm.status" size="small" style="width: 100px">
+              <el-option label="展示中" value="PUBLISHED" />
+              <el-option label="已隐藏" value="HIDDEN" />
+            </el-select>
+          </div>
+          <button type="button" class="pub-btn" @click="saveTalkRow">
+            <el-icon><Check /></el-icon>
+            <span>{{ editingTalkId ? '保存修改' : '发布日程' }}</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="notice-list">
+        <article v-for="t in talks" :key="t.id" class="nl-item">
+          <div class="nli-main">
+            <div class="nli-top">
+              <span class="type-pill" :class="t.mode === '双选会' ? 'warn' : 'upd'">{{ t.mode }}</span>
+              <strong>{{ t.title }}</strong>
+              <span v-if="t.isOfficial" class="st-pill pub">官方</span>
+              <span class="st-pill" :class="(t.status || 'PUBLISHED') === 'PUBLISHED' ? 'pub' : 'dft'">
+                {{ (t.status || 'PUBLISHED') === 'PUBLISHED' ? '展示中' : '已隐藏' }}
+              </span>
+            </div>
+            <p>{{ t.organizer }} · {{ t.date }} {{ t.startTime }}–{{ t.endTime }} · {{ t.location }}</p>
+          </div>
+          <div class="nli-acts">
+            <button type="button" class="mini-btn" @click="editTalk(t)"><el-icon><EditPen /></el-icon> 编辑</button>
+            <button type="button" class="mini-btn" @click="toggleTalkStatus(t)">
+              <el-icon><component :is="(t.status || 'PUBLISHED') === 'PUBLISHED' ? Hide : View" /></el-icon>
+              {{ (t.status || 'PUBLISHED') === 'PUBLISHED' ? '隐藏' : '显示' }}
+            </button>
+            <button type="button" class="mini-btn danger" @click="deleteTalkRow(t)"><el-icon><Delete /></el-icon></button>
+          </div>
+        </article>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -203,6 +382,10 @@ onMounted(load)
 .ac-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
 .ac-head h2 { margin: 0 0 3px; font-size: 20px; font-weight: 700; color: #141413; }
 .ac-head p { margin: 0; font-size: 13px; color: #5e5d59; }
+.ac-head-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ac-tab-switch { display: inline-flex; padding: 3px; border-radius: 9px; background: #f2f0ea; border: 1px solid rgba(20,20,19,0.08); }
+.ac-tab-switch button { border: 0; background: transparent; padding: 5px 12px; border-radius: 6px; font-size: 12px; font-weight: 500; color: #5e5d59; cursor: pointer; }
+.ac-tab-switch button.active { background: #141413; color: #faf9f5; font-weight: 600; }
 .ac-pills { display: flex; gap: 8px; }
 .ac-pills span { padding: 6px 12px; border-radius: 999px; background: #fff; border: 1px solid rgba(20,20,19,0.09); font-size: 12px; color: #5e5d59; }
 .ac-pills b { color: #141413; margin-left: 4px; }

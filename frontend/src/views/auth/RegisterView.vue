@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { Hide, View } from '@element-plus/icons-vue'
 import { registerApi } from '@/api/auth'
 import { ElMessage } from 'element-plus'
 import BrandLogo from '@/components/BrandLogo.vue'
@@ -9,12 +10,18 @@ import AuthMascot from '@/components/AuthMascot.vue'
 const router = useRouter()
 const loading = ref(false)
 const passwordFocused = ref(false)
+const showPassword = ref(false)
+const submitHovered = ref(false)
 const form = reactive({
   username: '',
   password: '',
   nickname: '',
   email: ''
 })
+
+function togglePassword() {
+  showPassword.value = !showPassword.value
+}
 
 async function handleRegister() {
   if (!form.username || !form.password) {
@@ -36,8 +43,15 @@ async function handleRegister() {
   <div class="g-auth-page">
     <div class="g-auth-wrapper">
       <div class="g-auth-card">
+        <!-- 趴在卡片上边框偷看的互动小猫 -->
+        <AuthMascot
+          :shy="passwordFocused"
+          :peeking="showPassword"
+          :excited="submitHovered"
+          mode="register"
+        />
+
         <div class="g-left-col">
-          <AuthMascot :shy="passwordFocused" mode="register" />
           <div style="display:flex;align-items:center;gap:10px;">
             <BrandLogo :size="30" :show-badge="false" />
             <span style="font-size:13px;font-weight:600;color:#5e5d59;letter-spacing:0.04em;">JOBINSIGHT · 职析</span>
@@ -70,21 +84,43 @@ async function handleRegister() {
             </div>
 
             <div class="g-field">
-              <label>密码（至少 6 位）*</label>
+              <label for="reg-password">密码（至少 6 位）*</label>
               <el-input
+                id="reg-password"
                 v-model="form.password"
-                type="password"
-                show-password
+                :type="showPassword ? 'text' : 'password'"
                 placeholder="请设置密码"
                 size="large"
                 @focus="passwordFocused = true"
                 @blur="passwordFocused = false"
-              />
+              >
+                <template #suffix>
+                  <button
+                    type="button"
+                    class="pwd-eye-btn"
+                    :aria-label="showPassword ? '隐藏密码' : '显示密码'"
+                    :title="showPassword ? '隐藏密码' : '显示密码'"
+                    @mousedown.prevent
+                    @click="togglePassword"
+                  >
+                    <el-icon><View v-if="showPassword" /><Hide v-else /></el-icon>
+                  </button>
+                </template>
+              </el-input>
             </div>
 
             <div class="g-actions">
               <router-link to="/login" class="g-text-link">已有账号，去登录</router-link>
-              <el-button type="primary" class="g-next-btn" :loading="loading" native-type="submit">
+              <el-button
+                type="primary"
+                class="g-next-btn"
+                :loading="loading"
+                native-type="submit"
+                @mouseenter="submitHovered = true"
+                @mouseleave="submitHovered = false"
+                @focus="submitHovered = true"
+                @blur="submitHovered = false"
+              >
                 下一步 · 完成注册
               </el-button>
             </div>
@@ -111,17 +147,18 @@ async function handleRegister() {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 40px 20px;
+  padding: 96px 20px 44px;
 }
 .g-auth-wrapper {
   width: 100%;
   max-width: 940px;
 }
 .g-auth-card {
+  position: relative;
   background: #fcfbf8;
   border-radius: 28px;
   border: 1px solid rgba(28, 25, 23, 0.08);
-  padding: 44px 48px;
+  padding: 48px 48px 44px;
   display: grid;
   grid-template-columns: 0.95fr 1.05fr;
   gap: 52px;
@@ -184,6 +221,24 @@ async function handleRegister() {
   align-items: center;
   justify-content: space-between;
 }
+.pwd-eye-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #5f6368;
+  font-size: 16px;
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+.pwd-eye-btn:hover {
+  color: #1f1f1f;
+  background: rgba(28, 25, 23, 0.06);
+}
 .g-text-link {
   font-size: 14px;
   font-weight: 600;
@@ -224,10 +279,13 @@ async function handleRegister() {
   gap: 20px;
 }
 @media (max-width: 780px) {
+  .g-auth-page {
+    padding: 112px 16px 32px;
+  }
   .g-auth-card,
   .g-field-row {
     grid-template-columns: 1fr;
-    padding: 28px 22px;
+    padding: 36px 22px 28px;
     gap: 20px;
   }
 }

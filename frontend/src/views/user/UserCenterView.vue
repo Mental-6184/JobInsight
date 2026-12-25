@@ -32,7 +32,7 @@ const subscriptions = ref<SubscriptionRule[]>([])
 const notifications = ref<NotificationItem[]>([])
 
 const selectedAvatar = ref<string>(authStore.user?.avatar || getSavedAvatar(authStore.user?.userId))
-const activeAvatarGroup = ref<AvatarPreset['group']>('极简几何')
+const activeAvatarGroup = ref<AvatarPreset['group']>('萌宠动物')
 const ipInfo = ref<IpGeoInfo | null>(null)
 const ipLoading = ref(false)
 
@@ -476,10 +476,10 @@ onMounted(() => {
     <!-- 4. 丰富版：头像工坊 + 画像完整度 + 技能标签库 + 意向偏好 + IP 定位诊断 -->
     <div v-else class="hub-panel forms-grid">
       <div class="form-col-left">
-        <!-- 16款风格头像实时预览选择器 -->
+        <!-- 多风格头像实时预览选择器 -->
         <div class="form-card">
           <div class="card-title-row">
-            <h3>个性化头像工坊（16 款风格）</h3>
+            <h3>个性化头像工坊（{{ AVATAR_PRESETS.length }} 款风格）</h3>
             <span class="sub-badge">点击即刻预览并同步顶栏</span>
           </div>
 
@@ -765,11 +765,11 @@ onMounted(() => {
 .av-gtab.active { background: #141413; color: #faf9f5; border-color: #141413; }
 .av-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .av-option {
-  position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px;
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px;
   padding: 10px 6px; border-radius: 10px; border: 1px solid var(--ji-border);
-  background: #faf9f5; cursor: pointer; transition: border-color 0.14s ease, background-color 0.14s ease;
+  background: #faf9f5; cursor: pointer; transition: border-color 0.14s ease, background-color 0.14s ease, transform 0.14s ease;
 }
-.av-option:hover { border-color: rgba(20,20,19,0.28); background: #ffffff; }
+.av-option:hover { border-color: rgba(20,20,19,0.28); background: #ffffff; transform: translateY(-1px); }
 .av-option.selected { border-color: #c96442; background: #fdf7f3; }
 .av-option span { font-size: 11px; color: var(--ji-text-secondary); }
 .av-check {

@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Plus, Setting, Check, Top } from '@element-plus/icons-vue'
+import {
+  Plus, Setting, Check, Top, Document, Delete, CopyDocument,
+  RefreshRight, ArrowDown, ArrowRight, VideoPause, Cpu
+} from '@element-plus/icons-vue'
 import { getAiWorkspaceApi, streamSsePost } from '@/api/ai'
 import { useAuthStore } from '@/stores/auth'
 import { sanitizeHtml } from '@/utils/sanitize'
 import BrandLogo from '@/components/BrandLogo.vue'
-import SectionSubTabs from '@/components/SectionSubTabs.vue'
 import type { AiAgentTrace, AiWorkspaceInfo, JobVO } from '@/types/api'
 import { ElMessage } from 'element-plus'
 
@@ -14,82 +16,270 @@ const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 
-const aiTabs = [
-  { label: 'AI 对话', to: '/ai' },
-  { label: '简历工坊', to: '/resume', badge: 'NEW' }
-]
-
 interface ChatMsg {
   role: 'user' | 'assistant'
   content: string
+  thinking?: string
+  thinkingOpen?: boolean
+  traceOpen?: boolean
   refs?: JobVO[]
   trace?: AiAgentTrace
 }
 
+type ChatMode = 'agent' | 'chat'
+
+interface ChatThread {
+  id: string
+  title: string
+  mode?: ChatMode
+  agentCode: string
+  updatedAt: number
+  messages: ChatMsg[]
+}
+
+const STORAGE_KEY = computed(() => `ji_ai_threads_v2:${authStore.user?.userId || 'guest'}`)
+
 const workspace = ref<AiWorkspaceInfo | null>(null)
 const loadingWorkspace = ref(true)
+const chatMode = ref<ChatMode>('agent')
 const selectedAgentCode = ref('JOB_RAG')
 const selectedModelId = ref<number | undefined>(undefined)
+
+const threads = ref<ChatThread[]>([])
+const activeThreadId = ref<string>('')
+const messages = ref<ChatMsg[]>([])
 
 const question = ref('')
 const streaming = ref(false)
 const chatScrollEl = ref<HTMLElement | null>(null)
-const messages = ref<ChatMsg[]>([])
+let abortCtrl: AbortController | null = null
+
+const greetingText = computed(() => {
+  const h = new Date().getHours()
+  if (h < 12) return '早上好'
+  if (h < 18) return '下午好'
+  return '晚上好'
+})
+
+const userDisplayName = computed(() => authStore.user?.nickname || authStore.user?.username || '同学')
+
+const agentShortDesc: Record<string, string> = {
+  JOB_RAG: '多条件检索 + JD/内推引用',
+  RESUME_MATCH: '画像四维打分排序 + 改写',
+  COMPANY_COMPARE: '实时 SQL 薪酬与性质对比',
+  CAREER_PLANNER: '截止日历 + 看板联动规划'
+}
 
 const agentPrompts: Record<string, Array<{ title: string; prompt: string }>> = {
   JOB_RAG: [
-    { title: '城市 + 技术栈检索', prompt: '北京有哪些 Java 后端或大模型开发校招岗位？' },
-    { title: '高薪机会筛选', prompt: '15K 以上的算法或 AI 工程师岗位有哪些？' },
-    { title: '区域定向搜索', prompt: '杭州或上海有哪些在招研发或产品岗位？' }
+    { title: '北京 Java / 大模型', prompt: '北京有哪些 Java 后端或大模型开发校招岗位？请列出城市、薪资和截止时间。' },
+    { title: '15K+ 高薪算法岗', prompt: '15K 以上的算法或 AI 工程师岗位有哪些？帮我整理成表格。' },
+    { title: '杭州 / 上海研发岗', prompt: '杭州或上海有哪些在招研发或产品岗位？有内推码的话请标注。' }
   ],
   RESUME_MATCH: [
-    { title: '结合我的技能匹配', prompt: '请结合我的个人技能画像和意向城市，推荐最契合的在招岗位并说明差距。' },
-    { title: '后端方向诊断', prompt: '我熟悉 Java 和 MySQL，投递秋招后端研发需要重点补充哪些能力？' },
-    { title: '免笔试直通机会', prompt: '帮我筛选适合我当前学历背景的免笔试或高契合岗位。' }
+    { title: '按我的画像打分排序', prompt: '请结合我的个人技能画像和意向城市，给我最契合的在招岗位打分并分析缺口。' },
+    { title: 'Java 后端差距诊断', prompt: '我熟悉 Java 和 MySQL，投递秋招后端研发需要重点补充哪些能力与项目亮点？' },
+    { title: '27届实习匹配推荐', prompt: '帮我筛选适合我当前学历背景的实习岗位并给出投递优先级。' }
   ],
   COMPANY_COMPARE: [
-    { title: '央国企 vs 民企对比', prompt: '对比一下北京和上海的央国企、银行与互联网研发岗位薪资与特点。' },
-    { title: '城市薪酬横向分析', prompt: '杭州、深圳、成都的技术岗位在薪资和机会数上有什么差异？' },
-    { title: '事业单位与研究院', prompt: '平台中有哪些研究所或事业单位在招？待遇和要求如何？' }
+    { title: '央国企 vs 互联网 vs 银行', prompt: '请用真实统计数据表格对比央国企、银行与民营企业的岗位数量和平均薪资。' },
+    { title: '北上杭深蓉横向对比', prompt: '对比一下北京、上海、杭州、深圳、成都的技术岗位数量与平均薪资水位。' },
+    { title: '事业单位与研究所', prompt: '平台中有哪些研究所或事业单位在招？薪资和学历门槛如何？' }
   ],
   CAREER_PLANNER: [
-    { title: '近期投递冲刺计划', prompt: '结合我的投递看板和近期即将截止的岗位，给我一份本周校招投递规划。' },
-    { title: '最新校招公告梳理', prompt: '帮我梳理当前平台最新公告提醒和值得优先跟进的秋招批次。' },
-    { title: '面试准备优先级', prompt: '根据平台热门技术栈和截止时间，建议我优先投递哪些岗位？' }
+    { title: '本周投递冲刺计划', prompt: '结合我的投递看板和近期即将截止的岗位，给我一份可执行的本周校招投递计划。' },
+    { title: '即将截止岗位预警', prompt: '列出近期最先截止的校招岗位，按紧迫程度给我排序和准备建议。' },
+    { title: '最新校招公告梳理', prompt: '帮我梳理当前平台最新公告提醒和值得优先跟进的秋招节点。' }
   ]
 }
+
+const freeChatPrompts = [
+  { title: '模拟后端面试八股', prompt: '请模拟一名大厂后端面试官，先问我 3 道高频的 Java 并发与 MySQL 索引面试题，并等我作答。' },
+  { title: '1 分钟自我介绍润色', prompt: '帮我写一份适合秋招技术岗的 1 分钟自我介绍模板，突出项目成果与解决问题的思路。' },
+  { title: '谈薪与 Offer 沟通', prompt: '校招拿到多个 Offer 后，如何礼貌且专业地向 HR 询问薪资结构、年终奖和年假细节？' },
+  { title: '手写算法题讲解', prompt: '请用 Python 实现快速排序并解释平均/最坏时间复杂度，以及工程上如何避免退化。' }
+]
 
 const currentAgent = computed(() => {
   return workspace.value?.agents.find((a) => a.agentCode === selectedAgentCode.value) || workspace.value?.agents[0]
 })
 
 const currentPrompts = computed(() => {
+  if (chatMode.value === 'chat') return freeChatPrompts
   return agentPrompts[selectedAgentCode.value] || agentPrompts.JOB_RAG
 })
 
+const currentModel = computed(() => workspace.value?.models.find((m) => m.id === selectedModelId.value))
+
 const dbLabels: Record<string, string> = {
-  job: '岗位主库',
-  company: '企业名录',
+  job: '岗位库',
+  company: '企业库',
   job_skill: '技能图谱',
   user_profile: '个人画像',
   job_application: '投递看板',
   system_notice: '公告政策'
 }
 
-function formatRichMarkdown(raw: string): string {
-  if (!raw) return ''
-  const escaped = raw
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-  const html = escaped
-    .replace(/^### (.+)$/gm, '<h4>$1</h4>')
+// ---------- 本地多会话持久化 ----------
+function loadThreads() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY.value)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed)) {
+        threads.value = parsed
+      }
+    }
+  } catch {
+    threads.value = []
+  }
+}
+
+function persistThreads() {
+  try {
+    localStorage.setItem(STORAGE_KEY.value, JSON.stringify(threads.value.slice(0, 25)))
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function syncCurrentThread(titleHint?: string) {
+  if (!messages.value.length) return
+  if (!activeThreadId.value) {
+    activeThreadId.value = `t-${Date.now()}`
+  }
+  const idx = threads.value.findIndex((t) => t.id === activeThreadId.value)
+  const cleanTitle =
+    (titleHint || threads.value[idx]?.title || messages.value[0]?.content || '新对话')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 20)
+  const snapshot: ChatThread = {
+    id: activeThreadId.value,
+    title: cleanTitle || '新对话',
+    mode: chatMode.value,
+    agentCode: selectedAgentCode.value,
+    updatedAt: Date.now(),
+    messages: messages.value.map((m) => ({ ...m }))
+  }
+  if (idx >= 0) {
+    threads.value.splice(idx, 1)
+  }
+  threads.value.unshift(snapshot)
+  persistThreads()
+}
+
+function openThread(t: ChatThread) {
+  if (streaming.value) stopStreaming()
+  activeThreadId.value = t.id
+  chatMode.value = t.mode || 'agent'
+  selectedAgentCode.value = t.agentCode || 'JOB_RAG'
+  messages.value = t.messages.map((m) => ({ ...m, thinkingOpen: false, traceOpen: false }))
+  scrollToBottom()
+}
+
+function switchMode(mode: ChatMode) {
+  if (chatMode.value === mode) return
+  if (streaming.value) stopStreaming()
+  chatMode.value = mode
+  // 切换模式时开启干净新会话，避免上下文语义混淆
+  activeThreadId.value = ''
+  messages.value = []
+}
+
+function deleteThread(id: string) {
+  threads.value = threads.value.filter((t) => t.id !== id)
+  if (activeThreadId.value === id) {
+    resetConversation()
+  }
+  persistThreads()
+}
+
+// ---------- 增强 Markdown 渲染（支持表格 / 代码块 / 标题 / 有序无序列表） ----------
+function escapeHtml(str: string): string {
+  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+function inlineMd(text: string): string {
+  return text
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
     .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/^- (.+)$/gm, '<li>$1</li>')
-    .replace(/(<li>.*<\/li>)/gs, '<ul>$1</ul>')
-    .replace(/\n/g, '<br/>')
-  return sanitizeHtml(html)
+}
+
+function formatRichMarkdown(raw: string): string {
+  if (!raw) return ''
+  // 先抽出 fenced code block
+  const codeBlocks: string[] = []
+  let s = raw.replace(/```([\w-]*)\n([\s\S]*?)```/g, (_m, lang, code) => {
+    const idx = codeBlocks.length
+    codeBlocks.push(`<pre class="md-pre"><code data-lang="${escapeHtml(lang || '')}">${escapeHtml(code.trimEnd())}</code></pre>`)
+    return `\n@@CODEBLOCK_${idx}@@\n`
+  })
+
+  const lines = escapeHtml(s).split(/\r?\n/)
+  const out: string[] = []
+  let i = 0
+  while (i < lines.length) {
+    const line = lines[i]
+    const trimmed = line.trim()
+
+    if (!trimmed) {
+      i++
+      continue
+    }
+    const cbMatch = trimmed.match(/^@@CODEBLOCK_(\d+)@@$/)
+    if (cbMatch) {
+      out.push(codeBlocks[Number(cbMatch[1])] || '')
+      i++
+      continue
+    }
+    // Markdown 表格
+    if (trimmed.startsWith('|') && i + 1 < lines.length && /^\|?[\s:|-]+\|/.test(lines[i + 1].trim())) {
+      const headers = trimmed.split('|').map((c) => c.trim()).filter((_, idx, arr) => !(idx === 0 && _ === '') && !(idx === arr.length - 1 && _ === ''))
+      i += 2
+      const rows: string[][] = []
+      while (i < lines.length && lines[i].trim().startsWith('|')) {
+        const cols = lines[i].trim().split('|').map((c) => c.trim()).filter((_, idx, arr) => !(idx === 0 && _ === '') && !(idx === arr.length - 1 && _ === ''))
+        rows.push(cols)
+        i++
+      }
+      const thead = `<thead><tr>${headers.map((h) => `<th>${inlineMd(h)}</th>`).join('')}</tr></thead>`
+      const tbody = `<tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${inlineMd(c)}</td>`).join('')}</tr>`).join('')}</tbody>`
+      out.push(`<div class="md-table-wrap"><table class="md-table">${thead}${tbody}</table></div>`)
+      continue
+    }
+    // 标题
+    const hMatch = trimmed.match(/^(#{1,4})\s+(.+)$/)
+    if (hMatch) {
+      const level = Math.min(4, Math.max(3, hMatch[1].length))
+      out.push(`<h${level} class="md-h">${inlineMd(hMatch[2])}</h${level}>`)
+      i++
+      continue
+    }
+    // 无序列表
+    if (/^[-*]\s+/.test(trimmed)) {
+      const items: string[] = []
+      while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) {
+        items.push(`<li>${inlineMd(lines[i].trim().replace(/^[-*]\s+/, ''))}</li>`)
+        i++
+      }
+      out.push(`<ul class="md-ul">${items.join('')}</ul>`)
+      continue
+    }
+    // 有序列表
+    if (/^\d+\.\s+/.test(trimmed)) {
+      const items: string[] = []
+      while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
+        items.push(`<li>${inlineMd(lines[i].trim().replace(/^\d+\.\s+/, ''))}</li>`)
+        i++
+      }
+      out.push(`<ol class="md-ol">${items.join('')}</ol>`)
+      continue
+    }
+    out.push(`<p class="md-p">${inlineMd(trimmed)}</p>`)
+    i++
+  }
+  return sanitizeHtml(out.join(''))
 }
 
 function scrollToBottom() {
@@ -101,6 +291,7 @@ function scrollToBottom() {
 }
 
 function selectAgent(agentCode: string) {
+  chatMode.value = 'agent'
   selectedAgentCode.value = agentCode
   const found = workspace.value?.agents.find((a) => a.agentCode === agentCode)
   if (found?.defaultModelId && workspace.value?.models.some((m) => m.id === found.defaultModelId)) {
@@ -109,39 +300,84 @@ function selectAgent(agentCode: string) {
 }
 
 function resetConversation() {
+  if (streaming.value) stopStreaming()
+  activeThreadId.value = ''
   messages.value = []
+  question.value = ''
 }
 
-async function sendQuestion(text?: string) {
-  const q = (text ?? question.value).trim()
+function stopStreaming() {
+  abortCtrl?.abort()
+  abortCtrl = null
+  streaming.value = false
+}
+
+function copyReply(text: string) {
+  navigator.clipboard?.writeText(text)
+  ElMessage.success('已复制回复内容')
+}
+
+function regenerateLast(assistantIdx: number) {
+  if (streaming.value || assistantIdx <= 0) return
+  const userMsg = messages.value[assistantIdx - 1]
+  if (!userMsg || userMsg.role !== 'user') return
+  const q = userMsg.content
+  messages.value.splice(assistantIdx - 1, 2)
+  sendQuestion(q)
+}
+
+async function sendQuestion(customPrompt?: string) {
+  const q = (customPrompt ?? question.value).trim()
   if (!q || streaming.value) return
-  if (!authStore.isAuthenticated) {
-    ElMessage.warning('请先登录后使用 AI 助手')
-    router.push({ path: '/login', query: { redirect: '/ai' } })
-    return
-  }
   question.value = ''
+
+  // 组装最近 10 条有效多轮对话历史（在推入新问题之前）
+  const history = messages.value
+    .filter((m) => m.content.trim().length > 0)
+    .slice(-10)
+    .map((m) => ({ role: m.role, content: m.content }))
+
+  const isFirst = messages.value.length === 0
   messages.value.push({ role: 'user', content: q })
-  messages.value.push({ role: 'assistant', content: '', refs: [] })
-  // 关键：获取 Vue 响应式 Proxy 对象，避免直接修改原始字面量导致视图不更新
-  const activeIdx = messages.value.length - 1
+  const assistantIndex = messages.value.length
+  messages.value.push({
+    role: 'assistant',
+    content: '',
+    thinking: '',
+    thinkingOpen: true,
+    traceOpen: false,
+    refs: []
+  })
   streaming.value = true
   scrollToBottom()
+
+  abortCtrl = new AbortController()
+  let collapsedOnContent = false
 
   try {
     await streamSsePost(
       '/ai/qa/stream',
       {
         question: q,
-        agentCode: selectedAgentCode.value,
-        modelId: selectedModelId.value
+        chatMode: chatMode.value,
+        agentCode: chatMode.value === 'agent' ? selectedAgentCode.value : 'FREE_CHAT',
+        modelId: selectedModelId.value,
+        history
       },
       (chunk) => {
-        messages.value[activeIdx].content += chunk
+        const cur = messages.value[assistantIndex]
+        if (!cur) return
+        if (!collapsedOnContent && cur.thinking) {
+          cur.thinkingOpen = false
+          collapsedOnContent = true
+        }
+        cur.content += chunk
         scrollToBottom()
       },
       (refs) => {
-        messages.value[activeIdx].refs = refs
+        const cur = messages.value[assistantIndex]
+        if (!cur) return
+        cur.refs = refs
         scrollToBottom()
       },
       () => {
@@ -149,19 +385,51 @@ async function sendQuestion(text?: string) {
         scrollToBottom()
       },
       (trace) => {
-        messages.value[activeIdx].trace = trace
+        const cur = messages.value[assistantIndex]
+        if (!cur) return
+        cur.trace = trace
         scrollToBottom()
+      },
+      {
+        signal: abortCtrl.signal,
+        onThinking: (text) => {
+          const cur = messages.value[assistantIndex]
+          if (!cur) return
+          cur.thinking = (cur.thinking || '') + text
+          scrollToBottom()
+        }
       }
     )
-  } catch (err) {
-    messages.value[activeIdx].content = err instanceof Error ? err.message : '问答服务暂时不可用'
+    // 更新前端配额显示（仅智能体模式）
+    if (chatMode.value === 'agent' && currentAgent.value) {
+      currentAgent.value.todayUsed = (currentAgent.value.todayUsed || 0) + 1
+    }
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      const cur = messages.value[assistantIndex]
+      if (cur && !cur.content) cur.content = '（已手动停止生成）'
+    } else {
+      ElMessage.error(err?.message || 'AI 服务调用失败')
+      const cur = messages.value[assistantIndex]
+      if (cur && !cur.content) {
+        cur.content = err?.message || '当前 AI 服务连接异常，请检查网络或联系管理员配置可用模型。'
+      }
+    }
   } finally {
     streaming.value = false
+    abortCtrl = null
+    syncCurrentThread(isFirst ? q : undefined)
     scrollToBottom()
   }
 }
 
+watch(
+  () => authStore.user?.userId,
+  () => loadThreads()
+)
+
 onMounted(async () => {
+  loadThreads()
   loadingWorkspace.value = true
   try {
     const info = await getAiWorkspaceApi()
@@ -175,7 +443,13 @@ onMounted(async () => {
     }
     if (typeof route.query.prompt === 'string' && route.query.prompt.trim()) {
       selectedAgentCode.value = 'RESUME_MATCH'
-      question.value = route.query.prompt.trim()
+      const incoming = route.query.prompt.trim()
+      if (route.query.autoSend === '1') {
+        await nextTick()
+        sendQuestion(incoming)
+      } else {
+        question.value = incoming
+      }
     }
   } finally {
     loadingWorkspace.value = false
@@ -184,560 +458,652 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="ji-container ai-workspace-wrap">
-    <SectionSubTabs :items="aiTabs" />
-    <div class="ai-shell">
-      <!-- 紧凑左侧控制栏（1440×900 一屏完整可见 Agent + 模型 + 上下文） -->
-      <aside class="ai-sidebar">
-        <div class="sb-top">
-          <div class="sb-brand">
-            <BrandLogo :size="26" :show-badge="false" />
-            <strong>职析 AI Agents</strong>
-          </div>
-          <button type="button" class="new-chat-btn" @click="resetConversation">
-            <el-icon><Plus /></el-icon>
-            <span>新对话</span>
+  <div class="claude-ai-shell">
+    <!-- 左侧栏：新对话 + 专职 Agent + 历史会话 -->
+    <aside class="cai-sidebar">
+      <div class="csb-top">
+        <button type="button" class="new-thread-btn" @click="resetConversation">
+          <el-icon><Plus /></el-icon>
+          <span>开启新对话</span>
+        </button>
+
+        <router-link to="/resume" class="resume-jump-link">
+          <el-icon><Document /></el-icon>
+          <span>简历诊断工坊</span>
+          <em>NEW</em>
+        </router-link>
+      </div>
+
+      <div class="csb-group">
+        <div class="csb-label">对话模式</div>
+        <div class="mode-switch-sidebar">
+          <button
+            type="button"
+            class="ms-btn"
+            :class="{ active: chatMode === 'agent' }"
+            @click="switchMode('agent')"
+          >
+            数据库智能体
+          </button>
+          <button
+            type="button"
+            class="ms-btn"
+            :class="{ active: chatMode === 'chat' }"
+            @click="switchMode('chat')"
+          >
+            自由对话
           </button>
         </div>
+      </div>
 
-        <div class="sb-section">
-          <div class="sb-sec-title">专职 Agent</div>
-          <el-skeleton v-if="loadingWorkspace" :rows="3" animated />
-          <div v-else class="agent-list">
+      <div v-if="chatMode === 'agent'" class="csb-group">
+        <div class="csb-label">专职智能体</div>
+        <el-skeleton v-if="loadingWorkspace" :rows="4" animated />
+        <div v-else class="csb-agents">
+          <button
+            v-for="ag in workspace?.agents || []"
+            :key="ag.agentCode"
+            type="button"
+            class="csb-agent-row"
+            :class="{ active: selectedAgentCode === ag.agentCode }"
+            @click="selectAgent(ag.agentCode)"
+          >
+            <span class="car-dot" />
+            <div class="car-copy">
+              <strong>{{ ag.agentName.replace(/\s*Agent$/, '') }}</strong>
+              <small>{{ agentShortDesc[ag.agentCode] || '真实数据库 RAG 助手' }}</small>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      <div v-else class="csb-group">
+        <div class="csb-label">自由对话说明</div>
+        <div class="free-chat-note">
+          <strong>直连当前所选大模型</strong>
+          <p>不强制检索岗位库，适合刷面试八股、写代码、改自我介绍、谈薪沟通与通用问答。</p>
+        </div>
+      </div>
+
+      <!-- 本地多会话历史 -->
+      <div v-if="threads.length" class="csb-group threads-group">
+        <div class="csb-label">历史对话</div>
+        <div class="csb-threads">
+          <div
+            v-for="t in threads"
+            :key="t.id"
+            class="thread-item"
+            :class="{ active: activeThreadId === t.id }"
+            @click="openThread(t)"
+          >
+            <span class="ti-mode" :class="t.mode === 'chat' ? 'is-chat' : 'is-agent'">
+              {{ t.mode === 'chat' ? '聊' : '库' }}
+            </span>
+            <span class="ti-title" :title="t.title">{{ t.title }}</span>
             <button
-              v-for="ag in workspace?.agents || []"
-              :key="ag.agentCode"
               type="button"
-              class="agent-item"
-              :class="{ active: selectedAgentCode === ag.agentCode }"
-              @click="selectAgent(ag.agentCode)"
+              class="ti-del"
+              title="删除会话"
+              @click.stop="deleteThread(t.id)"
             >
-              <div class="ag-head">
-                <strong>{{ ag.agentName }}</strong>
-                <span class="ag-quota">{{ ag.dailyQuota }}/日</span>
-              </div>
-              <div class="ag-dbs">
-                <span v-for="db in ag.allowedDatabases" :key="db" class="db-pill">
-                  {{ dbLabels[db] || db }}
-                </span>
-              </div>
+              <el-icon><Delete /></el-icon>
             </button>
           </div>
         </div>
+      </div>
 
-        <div class="sb-section">
-          <div class="sb-sec-title">推理模型</div>
-          <el-select v-model="selectedModelId" size="default" style="width: 100%" placeholder="选择可用模型">
+      <div class="csb-bottom">
+        <div v-if="workspace?.userContext" class="ctx-mini" @click="router.push('/user')">
+          <div class="cm-top">
+            <span>个人求职画像</span>
+            <em>编辑 ↗</em>
+          </div>
+          <small>
+            {{ workspace.userContext.education || '本科' }} ·
+            {{ workspace.userContext.skills?.length ? workspace.userContext.skills.slice(0, 3).join(' / ') : '待补充技能' }} ·
+            {{ workspace.userContext.applicationCount }} 条投递
+          </small>
+        </div>
+
+        <button v-if="authStore.isAdmin" type="button" class="adm-link" @click="router.push('/admin/ai')">
+          <el-icon><Setting /></el-icon>
+          <span>模型、配额与 Token 统计</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- 中央开放式阅读与对话舞台 -->
+    <main class="cai-stage">
+      <header class="cs-topbar">
+        <div class="cst-left">
+          <div class="topbar-mode-pills">
+            <button type="button" :class="{ active: chatMode === 'agent' }" @click="switchMode('agent')">
+              数据库智能体
+            </button>
+            <button type="button" :class="{ active: chatMode === 'chat' }" @click="switchMode('chat')">
+              自由对话
+            </button>
+          </div>
+          <template v-if="chatMode === 'agent'">
+            <span class="cst-name">{{ currentAgent?.agentName || '职析 AI 助手' }}</span>
+            <span v-if="currentAgent?.allowedDatabases?.length" class="cst-scope">
+              授权库：{{ currentAgent.allowedDatabases.slice(0, 3).map((d) => dbLabels[d] || d).join(' · ') }}
+              <template v-if="currentAgent.allowedDatabases.length > 3">等 {{ currentAgent.allowedDatabases.length }} 库</template>
+            </span>
+          </template>
+          <span v-else class="cst-scope">直连大模型 · 无数据库检索限制</span>
+        </div>
+
+        <div class="cst-right">
+          <span v-if="chatMode === 'agent' && currentAgent && currentAgent.dailyQuota" class="quota-pill">
+            今日 {{ currentAgent.todayUsed || 0 }} / {{ currentAgent.dailyQuota }} 次
+          </span>
+          <el-select v-model="selectedModelId" size="small" class="model-select" placeholder="选择模型">
             <el-option
               v-for="m in workspace?.models || []"
               :key="m.id"
-              :label="`${m.name}${m.externalReady ? ' · 云端' : ' · 本地'}`"
+              :label="`${m.name}${m.externalReady ? (m.thinkingEnabled ? ' · 思考' : ' · 云端') : ' · 本地'}`"
               :value="m.id"
             />
           </el-select>
         </div>
+      </header>
 
-        <div v-if="workspace?.userContext" class="ctx-card">
-          <div class="ctx-head">
-            <span>个人求职上下文</span>
-            <button type="button" @click="router.push('/user')">编辑</button>
+      <!-- 空状态 -->
+      <section v-if="messages.length === 0" class="cs-welcome">
+        <div class="welcome-inner">
+          <div class="w-mark">
+            <BrandLogo :size="38" :show-badge="false" />
           </div>
-          <div class="ctx-line">
-            {{ workspace.userContext.education || '本科' }} · {{ workspace.userContext.major || '未填专业' }}
-          </div>
-          <div class="ctx-line">
-            技能：{{ workspace.userContext.skills?.length ? workspace.userContext.skills.slice(0, 4).join('、') : '暂未填写' }}
-          </div>
-          <div class="ctx-line">投递看板：{{ workspace.userContext.applicationCount }} 条记录</div>
-        </div>
-      </aside>
+          <h1 class="w-title">
+            {{ greetingText }}，<span>{{ userDisplayName }}</span>
+          </h1>
+          <p class="w-sub">
+            {{
+              chatMode === 'chat'
+                ? '直连当前所选大模型（已开启多轮记忆与深度思考），无数据库检索限制，像正常 AI 聊天一样自由解答。'
+                : (currentAgent?.description || '支持多轮上下文追问、深度思考展示与真实数据库 SQL/RAG 工具调用。')
+            }}
+          </p>
 
-      <!-- 右侧对话舞台 -->
-      <main class="ai-stage">
-        <header class="stage-head">
-          <div class="sh-left">
-            <span class="sh-title">{{ currentAgent?.agentName || '校招智能助手' }}</span>
-            <span v-if="currentAgent?.allowedDatabases?.length" class="sh-dbs">
-              已授权：{{ currentAgent.allowedDatabases.map((d) => dbLabels[d] || d).join(' · ') }}
-            </span>
-          </div>
-          <button v-if="authStore.isAdmin" type="button" class="admin-ai-link" @click="router.push('/admin/ai')">
-            <el-icon><Setting /></el-icon>
-            <span>模型与库权限</span>
-          </button>
-        </header>
-
-        <div ref="chatScrollEl" class="stage-messages">
-          <div v-if="messages.length === 0" class="welcome-stage">
-            <BrandLogo :size="44" :show-badge="false" />
-            <h2>{{ currentAgent?.agentName || '职析校招助手' }}</h2>
-            <p>{{ currentAgent?.description || '严格基于管理员授权的平台真实数据库作答，附带岗位引用。' }}</p>
-
-            <div class="prompt-grid">
+          <div class="composer-shell centered">
+            <textarea
+              v-model="question"
+              rows="3"
+              class="composer-textarea"
+              :disabled="streaming"
+              :placeholder="
+                chatMode === 'chat'
+                  ? '自由畅聊，支持写代码、面试八股模拟、文案润色或任意问题…'
+                  : '支持多轮追问，例如：对比北京和杭州的央国企与互联网研发岗位薪资？'
+              "
+              @keydown.enter.exact.prevent="sendQuestion()"
+            />
+            <div class="composer-bar">
+              <span class="cb-meta">
+                <i class="cb-dot" />
+                {{ chatMode === 'chat' ? '自由对话模式 · 直连 LLM' : (currentModel?.thinkingEnabled ? '深度思考已开启' : '真实库工具增强') }}
+                · 支持多轮记忆 · Enter 发送
+              </span>
               <button
-                v-for="p in currentPrompts"
-                :key="p.title"
                 type="button"
-                class="prompt-card"
-                @click="sendQuestion(p.prompt)"
+                class="cb-send"
+                :disabled="streaming || !question.trim()"
+                aria-label="发送"
+                @click="sendQuestion()"
               >
-                <strong>{{ p.title }}</strong>
-                <span>{{ p.prompt }}</span>
+                <el-icon><Top /></el-icon>
               </button>
             </div>
           </div>
 
-          <template v-else>
-            <div v-for="(msg, idx) in messages" :key="idx" class="msg-row" :class="msg.role">
-              <div v-if="msg.role === 'user'" class="user-bubble">{{ msg.content }}</div>
+          <div class="prompt-pills">
+            <button
+              v-for="p in currentPrompts"
+              :key="p.title"
+              type="button"
+              class="prompt-pill"
+              @click="sendQuestion(p.prompt)"
+            >
+              <span>{{ p.title }}</span>
+              <i>↗</i>
+            </button>
+          </div>
+        </div>
+      </section>
 
-              <div v-else class="assistant-bubble">
-                <div v-if="msg.trace" class="trace-box">
-                  <div class="trace-head">
-                    <span>{{ msg.trace.agentName }}</span>
-                    <span class="trace-model">{{ msg.trace.modelName }}</span>
-                  </div>
-                  <div class="trace-steps">
-                    <span v-for="(s, si) in msg.trace.steps" :key="si">
-                      <el-icon><Check /></el-icon> {{ s }}
-                    </span>
+      <!-- 对话进行中 -->
+      <template v-else>
+        <div ref="chatScrollEl" class="cs-thread">
+          <div class="thread-inner">
+            <div v-for="(msg, idx) in messages" :key="idx" class="msg-block" :class="msg.role">
+              <div v-if="msg.role === 'user'" class="user-msg-pill">
+                {{ msg.content }}
+              </div>
+
+              <div v-else class="ai-msg-col">
+                <div class="amc-head">
+                  <BrandLogo :size="18" :show-badge="false" />
+                  <strong>{{ chatMode === 'chat' ? (currentModel?.name || 'AI 助手') : (msg.trace?.agentName || currentAgent?.agentName || '职析助手') }}</strong>
+                  <span v-if="msg.trace?.modelName && chatMode === 'agent'" class="amc-model">{{ msg.trace.modelName }}</span>
+                </div>
+
+                <!-- 真实工具调用轨迹（可展开查看每步耗时与命中数） -->
+                <div v-if="msg.trace" class="tool-trace-card">
+                  <button type="button" class="tt-toggle" @click="msg.traceOpen = !msg.traceOpen">
+                    <el-icon><ArrowDown v-if="msg.traceOpen" /><ArrowRight v-else /></el-icon>
+                    <el-icon class="tt-cpu"><Cpu /></el-icon>
+                    <span>已调用 {{ msg.trace.toolSteps?.length || msg.trace.steps.length }} 项真实工具完成数据检索</span>
+                  </button>
+                  <div v-if="msg.traceOpen" class="tt-body">
+                    <template v-if="msg.trace.toolSteps?.length">
+                      <div v-for="(ts, ti) in msg.trace.toolSteps" :key="ti" class="ts-row">
+                        <span class="ts-name"><el-icon><Check /></el-icon> {{ ts.label }}</span>
+                        <span class="ts-detail">{{ ts.detail }}</span>
+                        <span class="ts-meta">命中 {{ ts.count }} · {{ ts.latencyMs }}ms</span>
+                      </div>
+                    </template>
+                    <template v-else>
+                      <div v-for="(s, si) in msg.trace.steps" :key="si" class="ts-row">
+                        <span class="ts-name"><el-icon><Check /></el-icon> {{ s }}</span>
+                      </div>
+                    </template>
                   </div>
                 </div>
 
-                <div v-if="msg.content" class="rich-answer" v-html="formatRichMarkdown(msg.content)" />
-                <span v-if="streaming && idx === messages.length - 1" class="cursor-blink">▌</span>
+                <!-- 可折叠「深度思考过程」抽屉 -->
+                <div v-if="msg.thinking" class="thinking-card">
+                  <button type="button" class="th-toggle" @click="msg.thinkingOpen = !msg.thinkingOpen">
+                    <el-icon><ArrowDown v-if="msg.thinkingOpen" /><ArrowRight v-else /></el-icon>
+                    <span>深度思考过程（{{ msg.thinking.length }} 字）</span>
+                  </button>
+                  <div v-if="msg.thinkingOpen" class="th-body">{{ msg.thinking }}</div>
+                </div>
 
-                <div v-if="msg.refs && msg.refs.length" class="refs-section">
-                  <div class="refs-title">引用真实在招岗位（点击查看详情与投递）：</div>
-                  <div class="refs-grid">
-                    <div
+                <div v-if="msg.content" class="ai-prose" v-html="formatRichMarkdown(msg.content)" />
+                <div v-else-if="streaming && idx === messages.length - 1" class="ai-thinking">
+                  <i /><i /><i />
+                  <span>{{ msg.thinking ? '深度思考中…' : (chatMode === 'chat' ? '正在生成回复…' : '正在编排数据库工具并生成回答…') }}</span>
+                </div>
+
+                <!-- 消息快捷操作 -->
+                <div v-if="msg.content && !(streaming && idx === messages.length - 1)" class="msg-actions">
+                  <button type="button" class="ma-btn" @click="copyReply(msg.content)">
+                    <el-icon><CopyDocument /></el-icon><span>复制</span>
+                  </button>
+                  <button v-if="idx === messages.length - 1" type="button" class="ma-btn" @click="regenerateLast(idx)">
+                    <el-icon><RefreshRight /></el-icon><span>重新生成</span>
+                  </button>
+                </div>
+
+                <div v-if="msg.refs && msg.refs.length" class="refs-wrap">
+                  <div class="rw-label">引用真实岗位（{{ msg.refs.length }}）</div>
+                  <div class="rw-grid">
+                    <button
                       v-for="r in msg.refs"
                       :key="r.id"
-                      class="ref-job-card"
+                      type="button"
+                      class="ref-card"
                       @click="router.push(`/jobs/${r.id}`)"
                     >
-                      <div class="rjc-top">
+                      <div class="rc-top">
                         <strong>{{ r.companyName }}</strong>
                         <span>{{ r.salaryRaw || '面议' }}</span>
                       </div>
-                      <div class="rjc-title">{{ r.title }}</div>
-                      <div class="rjc-meta">{{ r.city || '全国' }} · {{ r.recruitBatch || '校招' }}</div>
-                    </div>
+                      <small>{{ r.title }}</small>
+                      <em>{{ r.city || '全国' }} · {{ r.deadlineRaw ? `截止 ${r.deadlineRaw}` : (r.recruitBatch || '校招') }}</em>
+                    </button>
                   </div>
                 </div>
               </div>
             </div>
-          </template>
+          </div>
         </div>
 
-        <div class="composer-wrap">
-          <div class="composer-box">
+        <div class="cs-dock">
+          <div class="composer-shell docked">
             <textarea
               v-model="question"
               rows="2"
-              class="composer-input"
+              class="composer-textarea compact"
               :disabled="streaming"
-              placeholder="输入校招问题，Enter 发送，Shift + Enter 换行..."
+              placeholder="继续基于上文追问，Enter 发送，Shift + Enter 换行..."
               @keydown.enter.exact.prevent="sendQuestion()"
             />
-            <div class="composer-foot">
-              <span class="composer-hint">严格基于授权真实库推理 · 结果仅供参考</span>
-              <button
-                type="button"
-                class="send-btn"
-                :disabled="streaming || !question.trim()"
-                @click="sendQuestion()"
-              >
-                <span>{{ streaming ? '检索中…' : '发送' }}</span>
-                <el-icon v-if="!streaming"><Top /></el-icon>
-              </button>
+            <div class="composer-bar">
+              <span class="cb-meta">
+                <i class="cb-dot" />
+                {{ chatMode === 'chat' ? '自由对话模式 · ' : '' }}多轮记忆已携带最近 {{ Math.min(messages.length, 10) }} 条消息
+                {{ chatMode === 'chat' ? '' : ' · 结果均来自授权库' }}
+              </span>
+              <div style="display: flex; gap: 8px; align-items: center;">
+                <button v-if="streaming" type="button" class="cb-stop" @click="stopStreaming">
+                  <el-icon><VideoPause /></el-icon><span>停止</span>
+                </button>
+                <button
+                  v-else
+                  type="button"
+                  class="cb-send"
+                  :disabled="!question.trim()"
+                  aria-label="发送"
+                  @click="sendQuestion()"
+                >
+                  <el-icon><Top /></el-icon>
+                </button>
+              </div>
             </div>
           </div>
         </div>
-      </main>
-    </div>
+      </template>
+    </main>
   </div>
 </template>
 
 <style scoped>
-.ai-workspace-wrap {
-  padding-top: 16px;
-  padding-bottom: 28px;
-}
-.ai-shell {
+.claude-ai-shell {
   display: grid;
-  grid-template-columns: 276px minmax(0, 1fr);
-  gap: 16px;
-  height: calc(100vh - 102px);
-  min-height: 580px;
+  grid-template-columns: 264px minmax(0, 1fr);
+  height: calc(100vh - 58px);
+  min-height: 560px;
+  background: #faf9f5;
+  overflow: hidden;
 }
-.ai-sidebar {
-  background: var(--ji-surface);
-  border-radius: 18px;
-  border: 1px solid var(--ji-border);
-  padding: 14px;
+
+.cai-sidebar {
+  background: #f2f0ea;
+  border-right: 1px solid rgba(20, 20, 19, 0.08);
+  padding: 16px 12px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  min-width: 0;
+  gap: 16px;
   overflow-y: auto;
 }
-.sb-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--ji-border);
+.csb-top { display: flex; flex-direction: column; gap: 7px; }
+.new-thread-btn {
+  width: 100%; height: 38px; padding: 0 13px; border-radius: 10px;
+  border: 1px solid rgba(20, 20, 19, 0.12); background: #ffffff; color: #141413;
+  font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 8px;
+  cursor: pointer; transition: background-color 0.15s ease, border-color 0.15s ease;
 }
-.sb-brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.new-thread-btn:hover { border-color: rgba(20, 20, 19, 0.28); background: #faf9f5; }
+.resume-jump-link {
+  width: 100%; height: 34px; padding: 0 12px; border-radius: 9px; color: #5e5d59;
+  font-size: 12.5px; font-weight: 500; display: inline-flex; align-items: center; gap: 8px;
 }
-.sb-brand strong {
-  font-size: 13.5px;
-  color: var(--ji-ink);
-  white-space: nowrap;
+.resume-jump-link:hover { background: rgba(20, 20, 19, 0.055); color: #141413; }
+.resume-jump-link em {
+  margin-left: auto; font-style: normal; font-size: 9.5px; font-weight: 700;
+  padding: 1px 6px; border-radius: 999px; background: #fdf2ec; color: #c96442;
 }
-.new-chat-btn {
-  display: inline-flex;
-  align-items: center;
+
+.csb-group { display: flex; flex-direction: column; gap: 6px; }
+.csb-label { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; color: #87867f; padding: 0 8px; }
+.csb-agents { display: flex; flex-direction: column; gap: 2px; }
+.csb-agent-row {
+  width: 100%; padding: 9px 10px; border: 0; border-radius: 9px; background: transparent;
+  display: flex; align-items: flex-start; gap: 9px; text-align: left; cursor: pointer;
+}
+.csb-agent-row:hover { background: rgba(20, 20, 19, 0.05); }
+.csb-agent-row.active { background: #ffffff; box-shadow: 0 1px 3px rgba(20, 20, 19, 0.06); }
+.car-dot { width: 6px; height: 6px; border-radius: 50%; background: #c8c6be; margin-top: 6px; flex-shrink: 0; }
+.csb-agent-row.active .car-dot { background: #c96442; }
+.car-copy { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.car-copy strong { font-size: 13px; font-weight: 600; color: #141413; }
+.car-copy small { font-size: 11px; color: #7c7b74; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.threads-group { max-height: 220px; overflow-y: auto; }
+.mode-switch-sidebar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 4px;
-  height: 28px;
-  padding: 0 10px;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(20, 20, 19, 0.06);
+}
+.ms-btn {
+  height: 30px;
+  border: 0;
   border-radius: 8px;
-  border: 1px solid var(--ji-border);
-  background: var(--ji-bg);
-  color: var(--ji-ink);
-  font-size: 12px;
+  background: transparent;
+  color: #5e5d59;
+  font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
-  white-space: nowrap;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
-.new-chat-btn:hover {
-  background: var(--ji-surface-soft);
-}
-.sb-sec-title {
-  font-size: 11px;
+.ms-btn.active {
+  background: #ffffff;
+  color: #141413;
   font-weight: 600;
-  color: var(--ji-text-tertiary);
-  letter-spacing: 0.04em;
-  margin-bottom: 6px;
+  box-shadow: 0 1px 2px rgba(20, 20, 19, 0.08);
 }
-.agent-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.agent-item {
-  width: 100%;
-  text-align: left;
-  padding: 9px 11px;
+.free-chat-note {
+  padding: 12px;
   border-radius: 10px;
-  border: 1px solid var(--ji-border);
-  background: var(--ji-bg);
-  cursor: pointer;
-  transition: all 0.14s ease;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(20, 20, 19, 0.06);
 }
-.agent-item:hover {
-  background: var(--ji-surface-soft);
-}
-.agent-item.active {
-  background: var(--ji-surface);
-  border-color: var(--ji-ink);
-}
-.ag-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 5px;
-}
-.ag-head strong {
+.free-chat-note strong {
+  display: block;
   font-size: 12.5px;
-  color: var(--ji-ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: #141413;
+  margin-bottom: 4px;
 }
-.ag-quota {
-  font-size: 10px;
-  color: var(--ji-text-tertiary);
-  white-space: nowrap;
-}
-.ag-dbs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 3px;
-}
-.db-pill {
-  font-size: 10px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--ji-surface);
-  color: var(--ji-text-secondary);
-  border: 1px solid var(--ji-border);
-}
-.ctx-card {
-  margin-top: auto;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--ji-bg);
-  border: 1px solid var(--ji-border);
+.free-chat-note p {
+  margin: 0;
   font-size: 11.5px;
-  color: var(--ji-text-secondary);
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
+  line-height: 1.55;
+  color: #6c6a63;
 }
-.ctx-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+.ti-mode {
+  flex-shrink: 0;
+  width: 17px;
+  height: 17px;
+  border-radius: 4px;
+  font-size: 10px;
   font-weight: 600;
-  color: var(--ji-ink);
-  margin-bottom: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
-.ctx-head button {
+.ti-mode.is-agent { background: #fdf3ed; color: #c96442; }
+.ti-mode.is-chat { background: #ecfdf5; color: #0f766e; }
+.topbar-mode-pills {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: #f2f0ea;
+  border: 1px solid rgba(20, 20, 19, 0.08);
+  gap: 2px;
+  flex-shrink: 0;
+}
+.topbar-mode-pills button {
   border: 0;
   background: transparent;
-  color: var(--ji-data-blue);
+  padding: 4px 11px;
+  border-radius: 999px;
   font-size: 11.5px;
   font-weight: 500;
-  cursor: pointer;
-}
-
-.ai-stage {
-  background: var(--ji-surface);
-  border-radius: 18px;
-  border: 1px solid var(--ji-border);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  min-width: 0;
-}
-.stage-head {
-  padding: 12px 20px;
-  border-bottom: 1px solid var(--ji-border);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-}
-.sh-left {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-.sh-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ji-ink);
-  white-space: nowrap;
-}
-.sh-dbs {
-  font-size: 12px;
-  color: var(--ji-text-tertiary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.admin-ai-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 11px;
-  border-radius: 8px;
-  border: 1px solid var(--ji-border);
-  background: var(--ji-bg);
-  color: var(--ji-ink);
-  font-size: 12px;
-  font-weight: 500;
+  color: #5e5d59;
   cursor: pointer;
   white-space: nowrap;
 }
-.admin-ai-link:hover {
-  background: var(--ji-surface-soft);
-}
-
-.stage-messages {
-  flex: 1;
-  overflow-y: auto;
-  padding: 20px 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.welcome-stage {
-  margin: auto;
-  max-width: 660px;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-.welcome-stage h2 {
-  margin: 14px 0 6px;
-  font-size: 22px;
-  letter-spacing: -0.02em;
-  color: var(--ji-ink);
-}
-.welcome-stage p {
-  margin: 0 0 24px;
-  font-size: 13.5px;
-  color: var(--ji-text-secondary);
-}
-.prompt-grid {
-  width: 100%;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-.prompt-card {
-  padding: 14px;
-  border-radius: 12px;
-  border: 1px solid var(--ji-border);
-  background: var(--ji-bg);
-  text-align: left;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  transition: border-color 0.16s ease, background-color 0.16s ease;
-}
-.prompt-card:hover {
-  background: var(--ji-surface-soft);
-  border-color: var(--ji-border-strong);
-}
-.prompt-card strong {
-  font-size: 13px;
-  color: var(--ji-ink);
-}
-.prompt-card span {
-  font-size: 12px;
-  color: var(--ji-text-secondary);
-  line-height: 1.5;
-}
-
-.msg-row { display: flex; }
-.msg-row.user { justify-content: flex-end; }
-.user-bubble {
-  max-width: 72%;
-  padding: 10px 15px;
-  border-radius: 14px 14px 4px 14px;
-  background: var(--ji-ink);
+.topbar-mode-pills button.active {
+  background: #141413;
   color: #faf9f5;
-  font-size: 13.5px;
-  line-height: 1.6;
-}
-.assistant-bubble {
-  width: 100%;
-  max-width: 92%;
-  padding: 16px 18px;
-  border-radius: 14px;
-  background: var(--ji-bg);
-  border: 1px solid var(--ji-border);
-}
-.trace-box {
-  padding: 9px 12px;
-  border-radius: 10px;
-  background: var(--ji-surface);
-  border: 1px solid var(--ji-border);
-  margin-bottom: 12px;
-}
-.trace-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 12px;
   font-weight: 600;
-  color: var(--ji-ink);
-  margin-bottom: 5px;
 }
-.trace-model {
-  padding: 1px 7px;
-  border-radius: 5px;
-  background: var(--ji-surface-soft);
-  color: var(--ji-text-secondary);
-  font-size: 11px;
+.csb-threads { display: flex; flex-direction: column; gap: 2px; }
+.thread-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 6px 8px; border-radius: 8px; cursor: pointer; font-size: 12px; color: #5e5d59;
 }
-.trace-steps {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  font-size: 11.5px;
-  color: var(--ji-text-secondary);
+.thread-item:hover { background: rgba(20, 20, 19, 0.05); color: #141413; }
+.thread-item.active { background: #ffffff; color: #141413; font-weight: 500; }
+.ti-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+.ti-del {
+  border: 0; background: transparent; color: #9c9a92; cursor: pointer;
+  padding: 2px; border-radius: 4px; opacity: 0; transition: opacity 0.14s ease;
 }
-.trace-steps span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-.rich-answer {
-  font-size: 13.5px;
-  line-height: 1.75;
-  color: var(--ji-ink);
-}
-.rich-answer :deep(h4) { margin: 10px 0 5px; font-size: 14.5px; }
-.rich-answer :deep(ul) { margin: 5px 0; padding-left: 18px; }
-.rich-answer :deep(code) { padding: 1px 5px; border-radius: 4px; background: var(--ji-surface-soft); color: var(--ji-ink); font-size: 12px; }
-.cursor-blink { color: var(--ji-ink); font-weight: 700; }
+.thread-item:hover .ti-del { opacity: 1; }
+.ti-del:hover { color: #b91c1c; }
 
-.refs-section {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--ji-border);
+.csb-bottom { margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
+.ctx-mini {
+  padding: 10px 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.65);
+  border: 1px solid rgba(20, 20, 19, 0.06); cursor: pointer;
 }
-.refs-title {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--ji-text-tertiary);
-  margin-bottom: 8px;
+.ctx-mini:hover { background: #ffffff; }
+.cm-top { display: flex; justify-content: space-between; font-size: 11.5px; font-weight: 600; color: #141413; margin-bottom: 3px; }
+.cm-top em { font-style: normal; color: #c96442; font-weight: 500; }
+.ctx-mini small { display: block; font-size: 11px; color: #7c7b74; line-height: 1.45; }
+.adm-link {
+  display: inline-flex; align-items: center; gap: 7px; padding: 7px 10px; border-radius: 8px;
+  border: 0; background: transparent; color: #5e5d59; font-size: 12px; cursor: pointer;
 }
-.refs-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 8px;
-}
-.ref-job-card {
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--ji-surface);
-  border: 1px solid var(--ji-border);
-  cursor: pointer;
-  min-width: 0;
-}
-.ref-job-card:hover { border-color: var(--ji-ink); }
-.rjc-top { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; margin-bottom: 3px; }
-.rjc-top strong { color: var(--ji-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rjc-top span { color: var(--ji-emerald); font-weight: 600; white-space: nowrap; }
-.rjc-title { font-size: 12px; color: var(--ji-text-secondary); margin-bottom: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rjc-meta { font-size: 11px; color: var(--ji-text-tertiary); }
+.adm-link:hover { background: rgba(20, 20, 19, 0.055); color: #141413; }
 
-.composer-wrap { padding: 12px 20px 16px; border-top: 1px solid var(--ji-border); }
-.composer-box { padding: 10px 14px; border-radius: 14px; background: var(--ji-bg); border: 1px solid var(--ji-border-strong); }
-.composer-input { width: 100%; border: 0; outline: none; resize: none; background: transparent; font-family: inherit; font-size: 13.5px; color: var(--ji-ink); }
-.composer-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
-.composer-hint { font-size: 11px; color: var(--ji-text-tertiary); }
-.send-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 32px;
-  padding: 0 14px;
-  border-radius: 8px;
-  border: 0;
-  background: var(--ji-ink);
-  color: #faf9f5;
-  font-size: 12.5px;
-  font-weight: 500;
-  cursor: pointer;
+.cai-stage { display: flex; flex-direction: column; min-width: 0; height: 100%; overflow: hidden; background: #faf9f5; }
+.cs-topbar { height: 52px; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; }
+.cst-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.cst-name { font-size: 13.5px; font-weight: 600; color: #141413; white-space: nowrap; }
+.cst-scope { font-size: 11.5px; color: #87867f; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cst-right { display: flex; align-items: center; gap: 10px; }
+.quota-pill {
+  font-size: 11px; font-weight: 600; padding: 3px 10px; border-radius: 999px;
+  background: #f2f0ea; color: #5e5d59; white-space: nowrap; font-variant-numeric: tabular-nums;
 }
-.send-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.model-select { width: 228px; }
+:deep(.model-select .el-select__wrapper) {
+  border-radius: 999px !important; background: #ffffff !important;
+  box-shadow: 0 0 0 1px rgba(20, 20, 19, 0.1) inset !important;
+}
 
-@media (max-width: 960px) {
-  .ai-shell, .prompt-grid { grid-template-columns: 1fr; height: auto; }
+.cs-welcome { flex: 1; display: flex; align-items: center; justify-content: center; padding: 20px 24px 60px; overflow-y: auto; }
+.welcome-inner { width: 100%; max-width: 740px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.w-mark { margin-bottom: 14px; }
+.w-title { margin: 0 0 10px; font-size: clamp(28px, 3vw, 36px); font-weight: 600; letter-spacing: -0.025em; color: #141413; }
+.w-title span { color: #c96442; }
+.w-sub { margin: 0 0 28px; font-size: 14.5px; line-height: 1.65; color: #5e5d59; max-width: 560px; }
+
+.composer-shell {
+  width: 100%; background: #ffffff; border: 1px solid rgba(20, 20, 19, 0.12); border-radius: 22px;
+  padding: 14px 16px 10px 18px; box-shadow: 0 8px 30px -12px rgba(20, 20, 19, 0.12), 0 1px 3px rgba(20, 20, 19, 0.04);
+  text-align: left; transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.composer-shell:focus-within { border-color: rgba(201, 100, 66, 0.55); box-shadow: 0 12px 36px -14px rgba(201, 100, 66, 0.18), 0 0 0 3px rgba(201, 100, 66, 0.08); }
+.composer-textarea { width: 100%; border: 0; outline: none; resize: none; background: transparent; font-family: inherit; font-size: 14.5px; line-height: 1.6; color: #141413; }
+.composer-textarea::placeholder { color: #9c9a92; }
+.composer-textarea.compact { font-size: 14px; }
+.composer-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 8px; }
+.cb-meta { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: #87867f; }
+.cb-dot { width: 6px; height: 6px; border-radius: 50%; background: #10b981; }
+.cb-send {
+  width: 34px; height: 34px; border-radius: 50%; border: 0; background: #141413; color: #faf9f5;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 16px; cursor: pointer;
+}
+.cb-send:hover:not(:disabled) { background: #c96442; transform: scale(1.06); }
+.cb-send:disabled { background: #e5e3dc; color: #a8a7a1; cursor: not-allowed; }
+.cb-stop {
+  height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid rgba(185, 28, 28, 0.3);
+  background: #fef2f2; color: #b91c1c; font-size: 12px; font-weight: 600;
+  display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
+}
+
+.prompt-pills { margin-top: 18px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.prompt-pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 999px;
+  border: 1px solid rgba(20, 20, 19, 0.1); background: rgba(255, 255, 255, 0.72);
+  color: #3f3e3b; font-size: 12.5px; font-weight: 500; cursor: pointer;
+}
+.prompt-pill:hover { border-color: #c96442; color: #c96442; background: #ffffff; }
+.prompt-pill i { font-style: normal; font-size: 11px; opacity: 0.7; }
+
+.cs-thread { flex: 1; overflow-y: auto; padding: 12px 24px 20px; }
+.thread-inner { max-width: 780px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
+.msg-block.user { display: flex; justify-content: flex-end; }
+.user-msg-pill {
+  max-width: 78%; padding: 11px 16px; border-radius: 18px 18px 4px 18px;
+  background: #f2f0ea; color: #141413; font-size: 14px; line-height: 1.6; white-space: pre-wrap;
+}
+.ai-msg-col { display: flex; flex-direction: column; gap: 10px; }
+.amc-head { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #141413; }
+.amc-model { font-size: 11px; color: #87867f; padding: 1px 7px; border-radius: 999px; background: #f2f0ea; }
+
+/* 工具调用轨迹 */
+.tool-trace-card, .thinking-card {
+  border-radius: 12px; border: 1px solid rgba(20, 20, 19, 0.08); background: #ffffff; overflow: hidden;
+}
+.tt-toggle, .th-toggle {
+  width: 100%; padding: 7px 12px; border: 0; background: #faf9f5; color: #5e5d59;
+  font-size: 12px; font-weight: 500; display: flex; align-items: center; gap: 6px; cursor: pointer; text-align: left;
+}
+.tt-cpu { color: #0f766e; }
+.th-toggle { background: #fdf7f3; color: #9a5136; }
+.tt-body { padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
+.ts-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 12px; }
+.ts-name { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; color: #0f766e; }
+.ts-detail { color: #5e5d59; flex: 1; min-width: 140px; }
+.ts-meta { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11px; color: #87867f; }
+.th-body {
+  padding: 10px 14px; font-size: 12.5px; line-height: 1.65; color: #6c6a63;
+  white-space: pre-wrap; max-height: 260px; overflow-y: auto; border-top: 1px solid rgba(201, 100, 66, 0.12);
+}
+
+/* 增强 Markdown 正文样式 */
+.ai-prose { font-size: 14.5px; line-height: 1.75; color: #141413; }
+.ai-prose :deep(.md-h) { margin: 14px 0 6px; font-size: 15px; font-weight: 700; color: #141413; }
+.ai-prose :deep(.md-p) { margin: 6px 0; }
+.ai-prose :deep(.md-ul), .ai-prose :deep(.md-ol) { margin: 6px 0; padding-left: 20px; }
+.ai-prose :deep(li) { margin: 4px 0; }
+.ai-prose :deep(code) {
+  padding: 1px 6px; border-radius: 5px; background: #f2f0ea; color: #b85334;
+  font-family: ui-monospace, SFMono-Regular, monospace; font-size: 12.5px;
+}
+.ai-prose :deep(.md-pre) {
+  margin: 10px 0; padding: 12px 14px; border-radius: 10px; background: #1c1b1a; color: #f4f2ec;
+  overflow-x: auto; font-size: 12.5px; line-height: 1.55;
+}
+.ai-prose :deep(.md-pre code) { background: transparent; color: inherit; padding: 0; }
+.ai-prose :deep(.md-table-wrap) { margin: 10px 0; overflow-x: auto; border: 1px solid rgba(20,20,19,0.1); border-radius: 10px; background: #ffffff; }
+.ai-prose :deep(.md-table) { width: 100%; border-collapse: collapse; font-size: 13px; }
+.ai-prose :deep(.md-table th), .ai-prose :deep(.md-table td) { padding: 8px 12px; border-bottom: 1px solid rgba(20,20,19,0.06); text-align: left; }
+.ai-prose :deep(.md-table th) { background: #faf9f5; font-weight: 600; color: #141413; }
+
+.ai-thinking { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: #87867f; padding: 6px 0; }
+.ai-thinking i { width: 6px; height: 6px; border-radius: 50%; background: #c96442; animation: dotPulse 1.2s ease-in-out infinite; }
+.ai-thinking i:nth-child(2) { animation-delay: 0.2s; }
+.ai-thinking i:nth-child(3) { animation-delay: 0.4s; }
+@keyframes dotPulse { 0%, 80%, 100% { opacity: 0.25; transform: scale(0.8); } 40% { opacity: 1; transform: scale(1.1); } }
+
+.msg-actions { display: flex; gap: 6px; margin-top: 2px; }
+.ma-btn {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 7px;
+  border: 1px solid rgba(20,20,19,0.08); background: transparent; color: #7c7b74;
+  font-size: 11.5px; cursor: pointer;
+}
+.ma-btn:hover { background: #ffffff; color: #141413; border-color: rgba(20,20,19,0.18); }
+
+.refs-wrap { margin-top: 8px; }
+.rw-label { font-size: 11.5px; font-weight: 600; color: #7c7b74; margin-bottom: 8px; }
+.rw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.ref-card {
+  padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(20,20,19,0.09); background: #ffffff;
+  text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 3px;
+}
+.ref-card:hover { border-color: #c96442; }
+.rc-top { display: flex; justify-content: space-between; gap: 6px; font-size: 12.5px; }
+.rc-top strong { color: #141413; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-top span { color: #c96442; font-weight: 600; white-space: nowrap; }
+.ref-card small { font-size: 12px; color: #5e5d59; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ref-card em { font-style: normal; font-size: 11px; color: #87867f; }
+
+.cs-dock { padding: 8px 24px 16px; flex-shrink: 0; background: linear-gradient(180deg, rgba(250,249,245,0) 0%, #faf9f5 28%); }
+.cs-dock .composer-shell { max-width: 780px; margin: 0 auto; }
+
+@media (max-width: 860px) {
+  .claude-ai-shell { grid-template-columns: 1fr; height: auto; min-height: calc(100vh - 58px); overflow: visible; }
+  .cai-sidebar { border-right: 0; border-bottom: 1px solid rgba(20,20,19,0.08); }
+  .model-select { width: 170px; }
 }
 </style>

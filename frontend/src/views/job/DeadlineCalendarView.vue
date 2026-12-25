@@ -1,105 +1,23 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Calendar, ArrowLeft, ArrowRight, CopyDocument, Download, Plus, Delete } from '@element-plus/icons-vue'
+import { Calendar, ArrowLeft, ArrowRight, CopyDocument, Download } from '@element-plus/icons-vue'
 import { searchJobsApi, listCompaniesApi } from '@/api/job'
+import { useAuthStore } from '@/stores/auth'
 import { downloadIcsFile, type CalendarExportEvent } from '@/utils/exportIcs'
+import { loadCampusTalks, type CampusTalkEvent } from '@/utils/campusTalkStore'
 import type { CompanyVO, JobVO } from '@/types/api'
 import { ElMessage } from 'element-plus'
 
-interface CampusTalkEvent {
-  id: string
-  title: string
-  organizer: string
-  date: string
-  startTime: string
-  endTime: string
-  mode: '线上宣讲' | '线下宣讲' | '双选会'
-  location: string
-  link?: string
-  isSample?: boolean
-}
-
-const TALK_STORAGE_KEY = 'ji_campus_talks_v1'
 const router = useRouter()
+const authStore = useAuthStore()
 const activeTab = ref<'calendar' | 'talks' | 'referrals'>('calendar')
 const loading = ref(true)
 const deadlineJobs = ref<JobVO[]>([])
 const hotCompanies = ref<CompanyVO[]>([])
 
-const sampleTalks: CampusTalkEvent[] = [
-  {
-    id: 'tk-1',
-    title: '2027 届秋招核心研发专场空中宣讲会',
-    organizer: '华为技术有限公司',
-    date: '2026-12-28',
-    startTime: '19:00',
-    endTime: '20:30',
-    mode: '线上宣讲',
-    location: '线上直播（腾讯会议 / 官方校招频道）',
-    isSample: true
-  },
-  {
-    id: 'tk-2',
-    title: '高校毕业生央国企 / 银行科技岗冬季双选会',
-    organizer: '校就业指导中心',
-    date: '2026-12-30',
-    startTime: '13:30',
-    endTime: '17:00',
-    mode: '双选会',
-    location: '大学生活动中心一楼招聘大厅',
-    isSample: true
-  },
-  {
-    id: 'tk-3',
-    title: 'AI 与云计算工程专场技术分享 & 答疑',
-    organizer: '阿里云智能',
-    date: '2027-01-04',
-    startTime: '19:30',
-    endTime: '21:00',
-    mode: '线上宣讲',
-    location: '线上直播间',
-    isSample: true
-  }
-]
-
-function loadTalks(): CampusTalkEvent[] {
-  try {
-    const raw = localStorage.getItem(TALK_STORAGE_KEY)
-    if (raw) {
-      const parsed = JSON.parse(raw)
-      if (Array.isArray(parsed) && parsed.length) return parsed
-    }
-  } catch {
-    // ignore
-  }
-  return sampleTalks.map((t) => ({ ...t }))
-}
-
-const campusTalks = ref<CampusTalkEvent[]>(loadTalks())
-const talkDialogOpen = ref(false)
-const talkForm = reactive({
-  title: '',
-  organizer: '',
-  date: '',
-  startTime: '19:00',
-  endTime: '20:30',
-  mode: '线上宣讲' as CampusTalkEvent['mode'],
-  location: '',
-  link: ''
-})
-
-watch(
-  campusTalks,
-  (val) => {
-    try {
-      localStorage.setItem(TALK_STORAGE_KEY, JSON.stringify(val))
-    } catch {
-      // ignore
-    }
-  },
-  { deep: true }
-)
+const campusTalks = ref<CampusTalkEvent[]>(loadCampusTalks())
+const visibleTalks = computed(() => campusTalks.value.filter((t) => (t.status || 'PUBLISHED') === 'PUBLISHED'))
 
 function exportSingleJobIcs(job: JobVO) {
   const date = parseDeadlineDate(job)
@@ -135,7 +53,7 @@ function exportMonthAllIcs() {
       })
     }
   }
-  for (const t of campusTalks.value) {
+  for (const t of visibleTalks.value) {
     if (t.date.startsWith(monthPrefix)) {
       events.push({
         uid: `talk-${t.id}`,
@@ -174,46 +92,17 @@ function exportTalkIcs(t: CampusTalkEvent) {
   ElMessage.success('已导出宣讲/双选会日程 .ics')
 }
 
-function openAddTalk() {
-  talkForm.title = ''
-  talkForm.organizer = ''
-  talkForm.date = `${viewYear.value}-${pad(viewMonth.value + 1)}-${pad(Math.min(28, now.getDate() + 2))}`
-  talkForm.startTime = '19:00'
-  talkForm.endTime = '20:30'
-  talkForm.mode = '线上宣讲'
-  talkForm.location = ''
-  talkForm.link = ''
-  talkDialogOpen.value = true
-}
-
-function saveTalk() {
-  if (!talkForm.title.trim() || !talkForm.date) {
-    ElMessage.warning('请填写宣讲标题与日期')
-    return
-  }
-  campusTalks.value.unshift({
-    id: `tk-${Date.now()}`,
-    title: talkForm.title.trim(),
-    organizer: talkForm.organizer.trim() || '招聘单位',
-    date: talkForm.date,
-    startTime: talkForm.startTime || '19:00',
-    endTime: talkForm.endTime || '20:30',
-    mode: talkForm.mode,
-    location: talkForm.location.trim() || '待通知',
-    link: talkForm.link.trim() || undefined
-  })
-  talkDialogOpen.value = false
-  ElMessage.success('已添加宣讲/双选会日程')
-}
-
-function removeTalk(id: string) {
-  campusTalks.value = campusTalks.value.filter((t) => t.id !== id)
-}
-
 const now = new Date()
+const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
 const viewYear = ref(now.getFullYear())
 const viewMonth = ref(now.getMonth()) // 0-based
 const selectedDateStr = ref('')
+
+function jumpToToday() {
+  viewYear.value = now.getFullYear()
+  viewMonth.value = now.getMonth()
+  selectedDateStr.value = todayStr
+}
 
 const monthTitle = computed(() => `${viewYear.value} 年 ${viewMonth.value + 1} 月`)
 
@@ -345,7 +234,10 @@ onMounted(async () => {
       <div class="cal-board">
         <div class="cal-nav">
           <button type="button" @click="prevMonth"><el-icon><ArrowLeft /></el-icon></button>
-          <strong>{{ monthTitle }}</strong>
+          <div class="cal-nav-center">
+            <strong>{{ monthTitle }}</strong>
+            <button type="button" class="today-jump-btn" @click="jumpToToday">回到今天 ({{ todayStr.slice(5) }})</button>
+          </div>
           <button type="button" @click="nextMonth"><el-icon><ArrowRight /></el-icon></button>
         </div>
 
@@ -362,13 +254,17 @@ onMounted(async () => {
             :class="{
               empty: !c.inMonth,
               selected: selectedDateStr === c.dateStr,
+              isToday: c.dateStr === todayStr,
               hasJobs: c.count > 0
             }"
             :disabled="!c.inMonth"
             @click="selectedDateStr = selectedDateStr === c.dateStr ? '' : c.dateStr"
           >
             <template v-if="c.inMonth">
-              <span class="d-num">{{ c.day }}</span>
+              <div class="d-top-row">
+                <span class="d-num">{{ c.day }}</span>
+                <span v-if="c.dateStr === todayStr" class="d-today-tag">今天</span>
+              </div>
               <span v-if="c.count > 0" class="d-badge">{{ c.count }} 截止</span>
             </template>
           </button>
@@ -406,16 +302,16 @@ onMounted(async () => {
         <div class="talks-head">
           <div>
             <h3>近期宣讲会与线下双选会</h3>
-            <p class="talks-sub">支持一键导出 `.ics` 文件到 iPhone / Android / Outlook 系统日历（提前 1 天自动提醒）</p>
+            <p class="talks-sub">日程由平台管理员在后台统一审核发布，支持一键导出 .ics 文件到 iPhone / Android / Outlook 系统日历（提前 1 天提醒）</p>
           </div>
-          <button type="button" class="add-talk-btn" @click="openAddTalk">
-            <el-icon><Plus /></el-icon>
-            <span>新增日程</span>
+          <button v-if="authStore.isAdmin" type="button" class="add-talk-btn" @click="router.push('/admin/content?tab=talks')">
+            前往后台管理 ↗
           </button>
         </div>
 
-        <div class="talks-list">
-          <article v-for="t in campusTalks" :key="t.id" class="talk-item">
+        <el-empty v-if="!visibleTalks.length" description="暂无已发布的宣讲会或双选会日程" :image-size="60" />
+        <div v-else class="talks-list">
+          <article v-for="t in visibleTalks" :key="t.id" class="talk-item">
             <div class="tk-date-box">
               <strong>{{ t.date.slice(5) }}</strong>
               <span>{{ t.startTime }}</span>
@@ -423,7 +319,8 @@ onMounted(async () => {
             <div class="tk-main">
               <div class="tk-tags">
                 <span class="tk-mode" :class="{ fair: t.mode === '双选会' }">{{ t.mode }}</span>
-                <span v-if="t.isSample" class="tk-sample">示例日程</span>
+                <span v-if="t.isOfficial" class="tk-sample official">官方核验</span>
+                <span v-else-if="t.isSample" class="tk-sample">示例日程</span>
                 <strong class="tk-org">{{ t.organizer }}</strong>
               </div>
               <h4>{{ t.title }}</h4>
@@ -433,39 +330,10 @@ onMounted(async () => {
               <button type="button" class="copy-btn" @click="exportTalkIcs(t)">
                 <el-icon><Download /></el-icon> 导出 .ics
               </button>
-              <button v-if="!t.isSample" type="button" class="tk-del" title="删除" @click="removeTalk(t.id)">
-                <el-icon><Delete /></el-icon>
-              </button>
             </div>
           </article>
         </div>
       </div>
-
-      <el-dialog v-model="talkDialogOpen" title="添加宣讲会 / 双选会日程" width="480px" align-center>
-        <el-form label-width="80px">
-          <el-form-item label="活动标题"><el-input v-model="talkForm.title" placeholder="如：XX 集团校园宣讲会" /></el-form-item>
-          <el-form-item label="主办单位"><el-input v-model="talkForm.organizer" placeholder="公司或高校就业中心" /></el-form-item>
-          <el-form-item label="类型">
-            <el-select v-model="talkForm.mode" style="width: 100%">
-              <el-option v-for="m in ['线上宣讲', '线下宣讲', '双选会']" :key="m" :label="m" :value="m" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="日期">
-            <el-date-picker v-model="talkForm.date" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
-          </el-form-item>
-          <el-form-item label="时间">
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%">
-              <el-input v-model="talkForm.startTime" placeholder="19:00" />
-              <el-input v-model="talkForm.endTime" placeholder="20:30" />
-            </div>
-          </el-form-item>
-          <el-form-item label="地点/链接"><el-input v-model="talkForm.location" placeholder="线上会议号或教学楼/体育馆" /></el-form-item>
-        </el-form>
-        <template #footer>
-          <el-button @click="talkDialogOpen = false">取消</el-button>
-          <el-button type="primary" @click="saveTalk">保存并加入日历</el-button>
-        </template>
-      </el-dialog>
     </div>
 
     <!-- 3. 活跃企业热度榜 & 内推码共享池 -->
@@ -541,6 +409,46 @@ onMounted(async () => {
 }
 .day-cell.empty { background: transparent; border-color: transparent; cursor: default; }
 .day-cell.hasJobs { background: #fdf7f3; border-color: rgba(201,100,66,0.28); }
+.cal-nav-center { display: flex; align-items: center; gap: 10px; }
+.today-jump-btn {
+  width: auto !important;
+  height: 24px !important;
+  padding: 0 9px !important;
+  border-radius: 999px !important;
+  border: 1px solid rgba(201,100,66,0.32) !important;
+  background: #fdf2ec !important;
+  color: #c96442 !important;
+  font-size: 11px !important;
+  font-weight: 600;
+  cursor: pointer;
+}
+.today-jump-btn:hover { background: #c96442 !important; color: #ffffff !important; }
+.d-top-row { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+.d-today-tag {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #c96442;
+  color: #ffffff;
+  letter-spacing: 0.02em;
+}
+.day-cell.isToday {
+  border: 2px solid #c96442 !important;
+  background: #fff7f2 !important;
+  box-shadow: 0 2px 10px rgba(201,100,66,0.12);
+}
+.day-cell.isToday .d-num {
+  color: #c96442;
+  font-weight: 800;
+}
+.day-cell.isToday.selected {
+  background: #141413 !important;
+  border-color: #141413 !important;
+}
+.day-cell.isToday.selected .d-num { color: #ffffff; }
+.day-cell.isToday.selected .d-today-tag { background: #f4b084; color: #141413; }
+.tk-sample.official { background: #ecfdf5; color: #0f766e; font-weight: 600; }
 .day-cell.selected { background: #141413; border-color: #141413; color: #faf9f5; }
 .d-num { font-size: 12.5px; font-weight: 600; }
 .d-badge { font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 4px; background: #c96442; color: #ffffff; }

@@ -283,11 +283,68 @@ export interface AiModelConfigItem {
   baseUrl?: string
   apiKey?: string
   temperature?: number
+  topP?: number
   maxTokens?: number
+  thinkingEnabled?: number
+  reasoningEffort?: string
   isDefault?: number
   enabled?: number
   allowedRoles?: string
   description?: string
+}
+
+export interface AiUsageStatsVO {
+  summary: {
+    days: number
+    totalRequests: number
+    todayRequests: number
+    successRequests: number
+    errorRequests: number
+    fallbackRequests: number
+    successRate: number
+    totalPromptTokens: number
+    totalCompletionTokens: number
+    totalTokens: number
+    todayTokens: number
+    avgLatencyMs: number
+  }
+  dailyTrend: Array<{
+    date: string
+    requests: number
+    promptTokens: number
+    completionTokens: number
+    totalTokens: number
+  }>
+  byModel: Array<{
+    modelId: string
+    provider: string
+    requests: number
+    successRequests: number
+    promptTokens: number
+    completionTokens: number
+    totalTokens: number
+    avgLatencyMs: number
+  }>
+  byAgent: Array<{
+    agentCode: string
+    requests: number
+    totalTokens: number
+    avgLatencyMs: number
+  }>
+  recentLogs: Array<{
+    id: number
+    userId?: number | null
+    agentCode: string
+    modelId: string
+    provider: string
+    promptTokens: number
+    completionTokens: number
+    totalTokens: number
+    latencyMs: number
+    status: string
+    errorMsg?: string | null
+    createdAt: string
+  }>
 }
 
 export interface AiAgentPolicyItem {
@@ -310,6 +367,8 @@ export interface AiWorkspaceInfo {
     provider: string
     modelId: string
     isDefault: boolean
+    thinkingEnabled?: boolean
+    reasoningEffort?: string
     externalReady: boolean
     description?: string
   }>
@@ -319,6 +378,7 @@ export interface AiWorkspaceInfo {
     description?: string
     allowedDatabases: string[]
     dailyQuota: number
+    todayUsed?: number
     defaultModelId?: number | null
   }>
   userContext: {
@@ -332,12 +392,21 @@ export interface AiWorkspaceInfo {
   }
 }
 
+export interface AiToolStep {
+  tool: string
+  label: string
+  detail: string
+  count: number
+  latencyMs: number
+}
+
 export interface AiAgentTrace {
   agentCode: string
   agentName: string
   modelName: string
   authorizedDatabases: string[]
   steps: string[]
+  toolSteps?: AiToolStep[]
 }
 
 export interface AiMatchVO {

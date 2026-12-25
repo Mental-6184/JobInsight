@@ -33,7 +33,20 @@ const borderRadius = computed(() => (props.rounded === 'circle' ? '50%' : `${Mat
       color: preset ? preset.fg : '#FAF9F5'
     }"
   >
-    <svg v-if="preset && preset.kind !== 'initial'" viewBox="0 0 64 64" fill="none" class="av-svg">
+    <img
+      v-if="preset && preset.kind === 'image' && preset.src"
+      :src="preset.src"
+      :alt="preset.label"
+      class="av-img"
+      :style="
+        preset.imgScale && preset.imgScale < 1
+          ? { width: `${Math.round(preset.imgScale * 100)}%`, height: `${Math.round(preset.imgScale * 100)}%`, objectFit: 'contain' }
+          : { width: '100%', height: '100%', objectFit: 'cover' }
+      "
+      draggable="false"
+    />
+
+    <svg v-else-if="preset && preset.kind !== 'initial'" viewBox="0 0 64 64" fill="none" class="av-svg">
       <!-- 1. orbit -->
       <template v-if="preset.kind === 'orbit'">
         <circle cx="32" cy="32" r="18" :stroke="preset.fg" stroke-width="2.2" stroke-opacity="0.7" />
@@ -154,6 +167,11 @@ const borderRadius = computed(() => (props.rounded === 'circle' ? '50%' : `${Mat
   width: 100%;
   height: 100%;
   display: block;
+}
+.av-img {
+  display: block;
+  pointer-events: none;
+  user-select: none;
 }
 .av-initial {
   font-weight: 600;

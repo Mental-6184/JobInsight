@@ -5,9 +5,12 @@ import { Search, Bell, Refresh, ArrowLeft, ArrowRight, Compass, MagicStick } fro
 import { getMapDistributionApi, getStatsOverviewApi, type MapDistributionResponse } from '@/api/stats'
 import { searchJobsApi, listCompaniesApi, getPublicNoticesApi, getJobFiltersApi } from '@/api/job'
 import { detectIpGeo, getManualCityOverride, setManualCityOverride, type IpGeoInfo } from '@/utils/ipGeo'
+import { formatDateTime } from '@/utils/format'
 import type { CompanyVO, JobVO, StatsOverviewVO } from '@/types/api'
 import ChinaJobHeatmap from '@/components/ChinaJobHeatmap.vue'
 import NoticeModal, { type NoticeItem } from '@/components/NoticeModal.vue'
+import CompanyCard from '@/components/CompanyCard.vue'
+import CompanyAiModal, { type CompanyLookupTarget } from '@/components/CompanyAiModal.vue'
 
 const router = useRouter()
 const keyword = ref('')
@@ -16,6 +19,10 @@ const mapLoading = ref(true)
 const overview = ref<StatsOverviewVO | null>(null)
 const latestJobs = ref<JobVO[]>([])
 const hotCompanies = ref<CompanyVO[]>([])
+const companyJobsMap = ref<Record<number, JobVO[]>>({})
+const companyJobsLoading = ref(false)
+const aiModalOpen = ref(false)
+const aiModalCompany = ref<CompanyLookupTarget | null>(null)
 const hotCities = ref<string[]>([])
 const notices = ref<NoticeItem[]>([])
 const activeNoticeIdx = ref(0)
@@ -108,9 +115,63 @@ function goCity(city: string) {
   router.push({ path: '/jobs', query: { city } })
 }
 
-function monogramBg(_name?: string) {
-  return '#f2f0ea'
+function openCompanyAi(company: CompanyVO) {
+  aiModalCompany.value = {
+    name: company.name,
+    industry: company.industry,
+    companyType: company.companyType,
+    city: company.city,
+    scale: company.scale,
+    activeJobCount: company.activeJobCount
+  }
+  aiModalOpen.value = true
 }
+
+async function enrichCompanyJobs(companies: CompanyVO[]) {
+  if (!companies.length) return
+  companyJobsLoading.value = true
+  try {
+    const results = await Promise.allSettled(
+      companies.map((c) =>
+        searchJobsApi({ keyword: c.name, status: 'ACTIVE', page: 1, size: 6, sortBy: 'verified_desc' }).then((res) => ({
+          id: c.id,
+          name: c.name,
+          records: res.records.filter((j) => j.companyId === c.id || j.companyName === c.name)
+        }))
+      )
+    )
+    const next: Record<number, JobVO[]> = {}
+    for (const r of results) {
+      if (r.status === 'fulfilled') {
+        next[r.value.id] = r.value.records
+      }
+    }
+    companyJobsMap.value = next
+  } finally {
+    companyJobsLoading.value = false
+  }
+}
+
+const feishuSources = [
+  {
+    code: 'SOURCE 01',
+    name: '飞书多维表格 · 全量主库',
+    badge: '自动增量同步',
+    tone: 'emerald',
+    desc: '汇总央国企、大厂、银行等全行业校招公告，定时校验链接有效性并去重入库。',
+    meta: '核心字段：企业 · 薪资 · 截止 · 投递链接',
+    url: 'https://kcnrqqpruo3a.feishu.cn/base/Hmiibiihoav4SXs56Ufc6DkEnxq?from=from_copylink'
+  },
+  {
+    code: 'SOURCE 02',
+    name: '飞书多维表格 · 秋招 / 实习精选',
+    badge: '人工二次复核',
+    tone: 'accent',
+    desc: '聚焦应届生热门技术、管培、实习岗位与内推码，与主库交叉补齐关键信息。',
+    meta: '覆盖批次：27届秋招 · 暑期 / 日常实习',
+    url: 'https://lcnupt5v0egz.feishu.cn/base/V24sbhVkCaJyhJs2zLWcQJNrnec?from=from_copylink'
+  }
+]
 
 async function loadNearbyByCity(city: string) {
   if (!city) return
@@ -186,6 +247,7 @@ onMounted(async () => {
     hotCompanies.value = compRes.records
     hotCities.value = filtersRes.cities.slice(0, 8)
     notices.value = noticeRes
+    enrichCompanyJobs(compRes.records)
   } catch {
     // handled by interceptor
   } finally {
@@ -490,7 +552,7 @@ onUnmounted(() => {
           v-else-if="mapData"
           :province-stats="mapData.provinceStats"
           :city-stats="mapData.cityStats"
-          :user-location="ipInfo && ipInfo.lng && ipInfo.lat ? { city: effectiveNearbyCity, lng: ipInfo.lng, lat: ipInfo.lat } : null"
+          :user-location="ipInfo && ipInfo.lng && ipInfo.lat ? { city: ipInfo.city || effectiveNearbyCity, country: ipInfo.country, lng: ipInfo.lng, lat: ipInfo.lat } : null"
           height="490px"
           @select-city="(c) => goCity(c)"
         />
@@ -543,39 +605,93 @@ onUnmounted(() => {
     <section class="ji-container section-block">
       <div class="section-heading compact">
         <div>
-          <span class="eyebrow">HIRING PARTNERS & FEISHU SYNC</span>
-          <h2>重点招聘单位与共享飞书数据源</h2>
+          <span class="eyebrow">HIRING PARTNERS &amp; DATA SOURCES</span>
+          <h2>重点招聘单位与公开数据源</h2>
         </div>
         <router-link to="/companies" class="text-link">查看企业名录 <span>→</span></router-link>
       </div>
 
       <div class="company-grid">
-        <div
+        <CompanyCard
           v-for="company in hotCompanies"
           :key="company.id"
-          class="company-card"
-          @click="router.push({ path: '/jobs', query: { keyword: company.name } })"
-        >
-          <span class="company-initial" :style="{ background: monogramBg(company.name) }">{{ company.name.slice(0, 1) }}</span>
-          <div class="comp-name">{{ company.name }}</div>
-          <div class="comp-meta">{{ company.industry || '综合行业' }} · {{ company.city || '全国' }}</div>
-          <div class="comp-count">{{ company.activeJobCount }} 个在招岗位</div>
-        </div>
+          :company="company"
+          :jobs="companyJobsMap[company.id] || []"
+          :jobs-loading="companyJobsLoading"
+          @open-card="router.push({ path: '/jobs', query: { keyword: $event.name } })"
+          @ai-query="openCompanyAi"
+        />
       </div>
 
-      <div class="feishu-inline-row">
-        <a href="https://kcnrqqpruo3a.feishu.cn/base/Hmiibiihoav4SXs56Ufc6DkEnxq?from=from_copylink" target="_blank" rel="noopener noreferrer" class="feishu-pill">
-          <span>飞书多维表格 · 表一（实时自动同步）</span>
-          <strong>打开原表 ↗</strong>
-        </a>
-        <a href="https://lcnupt5v0egz.feishu.cn/base/V24sbhVkCaJyhJs2zLWcQJNrnec?from=from_copylink" target="_blank" rel="noopener noreferrer" class="feishu-pill">
-          <span>飞书多维表格 · 表二（秋招/实习精选）</span>
-          <strong>打开原表 ↗</strong>
-        </a>
+      <!-- 升级版：多源数据同步中心卡片 -->
+      <div class="sources-panel">
+        <div class="sp-head">
+          <div class="sp-head-left">
+            <span class="sp-live-pill">
+              <i class="sp-live-dot" />
+              实时直连
+            </span>
+            <strong>多源校招数据同步中心</strong>
+          </div>
+          <div class="sp-stats" v-if="overview">
+            <span>在招 <b>{{ overview.activeJobs }}</b></span>
+            <i class="sp-sep" />
+            <span>企业 <b>{{ overview.totalCompanies }}</b></span>
+            <i class="sp-sep" />
+            <span>城市 <b>{{ overview.totalCities }}</b></span>
+            <i class="sp-sep" />
+            <span class="sp-time">更新于 {{ formatDateTime(overview.dataUpdatedAt) }}</span>
+          </div>
+        </div>
+
+        <div class="sp-grid">
+          <a
+            v-for="src in feishuSources"
+            :key="src.code"
+            :href="src.url"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="sp-card"
+            :class="`tone-${src.tone}`"
+          >
+            <div class="sp-card-top">
+              <div class="sp-icon-box">
+                <svg v-if="src.tone === 'emerald'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="4" width="18" height="16" rx="3" />
+                  <path d="M3 10h18M9 10v10" />
+                </svg>
+                <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="12 2 2 7 12 12 22 7 12 2" />
+                  <polyline points="2 17 12 22 22 17" />
+                  <polyline points="2 12 12 17 22 12" />
+                </svg>
+              </div>
+              <div class="sp-card-heading">
+                <div class="sp-card-code-row">
+                  <span class="sp-code">{{ src.code }}</span>
+                  <span class="sp-tag">{{ src.badge }}</span>
+                </div>
+                <h3>{{ src.name }}</h3>
+              </div>
+            </div>
+
+            <p class="sp-desc">{{ src.desc }}</p>
+
+            <div class="sp-card-foot">
+              <span class="sp-meta">{{ src.meta }}</span>
+              <span class="sp-open-btn">打开原表 <span>↗</span></span>
+            </div>
+          </a>
+        </div>
+
+        <div class="sp-footnote">
+          所有岗位信息均汇总自公开校招公告与上述共享飞书多维表格，岗位详情页提供直达官方投递入口，请留意核实截止日期并谨防虚假招聘。
+        </div>
       </div>
     </section>
 
     <NoticeModal v-model="noticeModalOpen" :notices="notices" />
+    <CompanyAiModal v-model="aiModalOpen" :company="aiModalCompany" />
   </div>
 </template>
 
@@ -1200,46 +1316,424 @@ onUnmounted(() => {
 .job-type { color: var(--ji-text-secondary); }
 .job-detail-link { color: var(--ji-primary); font-weight: 600; }
 
-.company-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
+/* ===== 升级版：重点招聘单位卡片 ===== */
+.company-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 20px;
+}
 .company-card {
-  padding: 22px;
-  border-radius: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px 15px;
+  border-radius: 18px;
   background: var(--ji-surface);
   border: 1px solid var(--ji-border);
-  box-shadow: var(--ji-shadow-sm);
   cursor: pointer;
   min-width: 0;
-  transition: transform 0.22s ease, box-shadow 0.22s ease;
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
-.company-card:hover { transform: translateY(-3px); box-shadow: var(--ji-shadow-md); }
-.company-initial { width: 40px; height: 40px; border-radius: 10px; color: var(--ji-ink); border: 1px solid var(--ji-border); font-size: 15px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; margin-bottom: 12px; }
-.comp-name { font-size: 15.5px; font-weight: 700; color: var(--ji-ink); margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.comp-meta { font-size: 12.5px; color: var(--ji-text-secondary); margin-bottom: 12px; }
-.comp-count { display: inline-block; font-size: 12px; font-weight: 600; padding: 4px 12px; border-radius: 999px; background: var(--ji-primary-light); color: var(--ji-primary); }
-
-.feishu-inline-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-.feishu-pill {
+.company-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(20, 20, 19, 0.2);
+  box-shadow: 0 10px 24px -12px rgba(20, 20, 19, 0.12);
+}
+.cc-head {
   display: flex;
-  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+.company-initial {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  font-size: 16px;
+  font-weight: 700;
+  display: inline-flex;
   align-items: center;
-  padding: 14px 20px;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.cc-title-wrap {
+  flex: 1;
+  min-width: 0;
+}
+.cc-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-bottom: 3px;
+}
+.comp-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ji-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cc-type-tag {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--ji-surface-soft);
+  color: var(--ji-text-secondary);
+}
+.comp-meta {
+  font-size: 12px;
+  color: var(--ji-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.comp-count {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 9px;
   border-radius: 999px;
+  background: #faf9f5;
+  border: 1px solid var(--ji-border);
+  color: var(--ji-ink);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.cc-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #0f766e;
+}
+.cc-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cc-fact {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #faf9f5;
+  border: 1px solid rgba(20, 20, 19, 0.06);
+  color: var(--ji-text-secondary);
+}
+.cc-fact.accent {
+  background: #fdf3ed;
+  border-color: rgba(201, 100, 66, 0.18);
+  color: #b85334;
+  font-weight: 600;
+}
+.cc-roles {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 66px;
+}
+.cc-role-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #faf9f5;
+  border: 1px solid transparent;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+.cc-role-row:hover {
+  background: #ffffff;
+  border-color: rgba(201, 100, 66, 0.35);
+}
+.cc-role-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ji-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.cc-role-row:hover .cc-role-title {
+  color: #c96442;
+}
+.cc-role-meta {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--ji-text-tertiary);
+}
+.cc-role-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cc-role-skeleton i {
+  display: block;
+  height: 30px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, #f4f2ec 25%, #ece9e1 50%, #f4f2ec 75%);
+  background-size: 200% 100%;
+  animation: ccShimmer 1.4s ease infinite;
+}
+@keyframes ccShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+.cc-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ji-text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.cc-foot {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid rgba(20, 20, 19, 0.06);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+}
+.cc-foot-note {
+  color: var(--ji-text-tertiary);
+  font-size: 11.5px;
+}
+.cc-foot-cta {
+  color: var(--ji-ink);
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: color 0.14s ease;
+}
+.company-card:hover .cc-foot-cta {
+  color: #c96442;
+}
+
+/* ===== 升级版：多源数据同步中心 ===== */
+.sources-panel {
   background: var(--ji-surface);
   border: 1px solid var(--ji-border);
-  font-size: 13px;
+  border-radius: 18px;
+  overflow: hidden;
+}
+.sp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 13px 20px;
+  background: #faf9f5;
+  border-bottom: 1px solid var(--ji-border);
+}
+.sp-head-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sp-head-left strong {
+  font-size: 13.5px;
+  font-weight: 600;
   color: var(--ji-ink);
 }
-.feishu-pill strong { color: var(--ji-primary); }
-.feishu-pill:hover { border-color: var(--ji-primary); }
+.sp-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  border: 1px solid rgba(15, 118, 110, 0.18);
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 600;
+}
+.sp-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #0f766e;
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.18);
+}
+.sp-stats {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--ji-text-secondary);
+}
+.sp-stats b {
+  color: var(--ji-ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.sp-sep {
+  width: 1px;
+  height: 11px;
+  background: rgba(20, 20, 19, 0.14);
+}
+.sp-time {
+  color: var(--ji-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+.sp-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.sp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px 22px;
+  color: var(--ji-ink);
+  transition: background-color 0.18s ease;
+}
+.sp-card:first-child {
+  border-right: 1px solid var(--ji-border);
+}
+.sp-card:hover {
+  background: #fcfbf8;
+}
+.sp-card-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+}
+.sp-icon-box {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.sp-icon-box svg {
+  width: 20px;
+  height: 20px;
+}
+.tone-emerald .sp-icon-box {
+  background: #ecfdf5;
+  color: #0f766e;
+  border: 1px solid rgba(15, 118, 110, 0.16);
+}
+.tone-accent .sp-icon-box {
+  background: #fdf3ed;
+  color: #c96442;
+  border: 1px solid rgba(201, 100, 66, 0.18);
+}
+.sp-card-heading {
+  min-width: 0;
+}
+.sp-card-code-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.sp-code {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--ji-text-tertiary);
+}
+.sp-tag {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 5px;
+}
+.tone-emerald .sp-tag {
+  background: #ecfdf5;
+  color: #0f766e;
+}
+.tone-accent .sp-tag {
+  background: #fdf3ed;
+  color: #b85334;
+}
+.sp-card-heading h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ji-ink);
+}
+.sp-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ji-text-secondary);
+}
+.sp-card-foot {
+  margin-top: auto;
+  padding-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.sp-meta {
+  font-size: 11.5px;
+  color: var(--ji-text-tertiary);
+}
+.sp-open-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 13px;
+  border-radius: 8px;
+  background: #141413;
+  color: #faf9f5;
+  font-size: 12px;
+  font-weight: 500;
+  transition: background-color 0.16s ease;
+}
+.sp-card:hover .sp-open-btn {
+  background: #c96442;
+}
+.sp-footnote {
+  padding: 10px 20px;
+  background: #faf9f5;
+  border-top: 1px solid var(--ji-border);
+  font-size: 11.5px;
+  color: var(--ji-text-tertiary);
+  line-height: 1.5;
+}
 
 .notice-modal-list { display: flex; flex-direction: column; gap: 12px; }
 .nm-item { padding: 16px; border-radius: 16px; background: var(--ji-surface-soft); }
 .nm-title { font-size: 15px; font-weight: 700; color: var(--ji-ink); margin-bottom: 6px; }
 .nm-content { font-size: 13.5px; color: var(--ji-text-secondary); line-height: 1.65; }
 
+@media (max-width: 1060px) {
+  .company-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 980px) {
-  .hero-grid, .job-grid, .company-grid, .feishu-inline-row {
+  .hero-grid, .job-grid, .sp-grid {
     grid-template-columns: 1fr;
   }
+  .sp-card:first-child {
+    border-right: 0;
+    border-bottom: 1px solid var(--ji-border);
+  }
+}
+@media (max-width: 680px) {
+  .company-grid { grid-template-columns: 1fr; }
 }
 </style>

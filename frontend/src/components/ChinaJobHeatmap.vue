@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { Lock, Unlock } from '@element-plus/icons-vue'
+import { Lock, Unlock, Aim } from '@element-plus/icons-vue'
 import type { CityStat, ProvinceStat } from '@/types/api'
 
 const props = withDefaults(
@@ -12,7 +12,7 @@ const props = withDefaults(
     height?: string
     initialTheme?: 'light' | 'dark'
     activeProvince?: string
-    userLocation?: { city: string; lng: number; lat: number } | null
+    userLocation?: { city: string; country?: string; lng: number; lat: number } | null
   }>(),
   {
     height: '580px',
@@ -46,8 +46,8 @@ let chinaGeoCache: any = null
 const provinceLayers = new Map<string, L.Layer>()
 
 const CHINA_BOUNDS: L.LatLngBoundsExpression = [
-  [16.5, 72.0],
-  [54.2, 136.0]
+  [18.0, 73.5],
+  [53.6, 135.2]
 ]
 
 const TILE_CONFIGS = {
@@ -66,12 +66,12 @@ const TILE_CONFIGS = {
 }
 
 const HEAT_BUCKETS = [
-  { max: 0, label: '0', light: '#EAE6DC', dark: '#272A32' },
-  { max: 30, label: '1–30', light: '#E9D8C2', dark: '#54463C' },
-  { max: 120, label: '31–120', light: '#E6B88D', dark: '#7D4E3B' },
-  { max: 400, label: '121–400', light: '#DC8C5E', dark: '#A85437' },
-  { max: 1000, label: '401–1K', light: '#C96442', dark: '#C96442' },
-  { max: Infinity, label: '1K+', light: '#8C351B', dark: '#E99669' }
+  { max: 0, label: '0', light: '#f4efe6', dark: '#232833' },
+  { max: 30, label: '1–30', light: '#eedcc5', dark: '#4a3d35' },
+  { max: 120, label: '31–120', light: '#e8b88c', dark: '#774a38' },
+  { max: 400, label: '121–400', light: '#dc8c5e', dark: '#a85437' },
+  { max: 1000, label: '401–1K', light: '#c96442', dark: '#c96442' },
+  { max: Infinity, label: '1K+', light: '#8c351b', dark: '#f4a273' }
 ]
 
 function bucketColor(count: number): string {
@@ -236,9 +236,9 @@ async function renderGeoOverlay() {
           const target = e.target as L.Path
           if (stat?.province !== currentProvince.value) {
             target.setStyle({
-              weight: 2.2,
-              color: '#141413',
-              fillOpacity: showHeatmapTint.value ? 0.56 : 0.14
+              weight: 2.1,
+              color: '#c96442',
+              fillOpacity: showHeatmapTint.value ? 0.62 : 0.16
             })
           }
           if (target.bringToFront && !currentProvince.value) {
@@ -269,26 +269,28 @@ function renderCityMarkers() {
 
   const list = currentProvince.value
     ? currentProvinceCities.value
-    : props.cityStats.slice(0, 14)
+    : props.cityStats.slice(0, 12)
 
   const isDark = baseStyle.value === 'dark'
 
   for (const c of list) {
     if (c.lat == null || c.lng == null) continue
-    const size = currentProvince.value
-      ? Math.max(22, Math.min(38, 18 + Math.log2(c.jobCount + 1) * 4))
-      : Math.max(18, Math.min(28, 14 + Math.log2(c.jobCount + 1) * 2.2))
+    const isDrill = Boolean(currentProvince.value)
+    // 全国视图使用精致纤细的暖陶土微光坐标点（告别丑陋大黑点）；省份下钻视图显示清晰数值徽章
+    const size = isDrill
+      ? Math.max(24, Math.min(36, 20 + Math.log2(c.jobCount + 1) * 3.2))
+      : 10
 
-    const html = `<div class="ji-city-pin ${currentProvince.value ? 'is-drill' : ''}" style="width:${size}px;height:${size}px;">
-      <span>${currentProvince.value ? c.jobCount : ''}</span>
-    </div>`
+    const html = isDrill
+      ? `<div class="ji-city-pill" style="min-width:${size}px;height:22px;"><span>${c.jobCount}</span></div>`
+      : `<div class="ji-city-dot" aria-hidden="true"></div>`
 
     const marker = L.marker([c.lat, c.lng], {
       icon: L.divIcon({
         className: 'ji-city-div-icon',
         html,
-        iconSize: [size, size],
-        iconAnchor: [size / 2, size / 2]
+        iconSize: isDrill ? [size + 10, 22] : [size, size],
+        iconAnchor: isDrill ? [(size + 10) / 2, 11] : [size / 2, size / 2]
       })
     })
 
@@ -320,6 +322,10 @@ function renderCityMarkers() {
   }
 }
 
+function escapeTip(str = ''): string {
+  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
 function renderUserMarker() {
   if (!map) return
   if (userMarkerLayer) {
@@ -328,20 +334,46 @@ function renderUserMarker() {
     userMarkerLayer = L.layerGroup().addTo(map)
   }
   const u = props.userLocation
-  if (!u || u.lng == null || u.lat == null) return
+  if (!u || !Number.isFinite(Number(u.lng)) || !Number.isFinite(Number(u.lat))) return
+
+  // 同时支持国内与海外/代理出口 IP 定位标记，不再隐藏国外坐标
   const inChina = u.lng >= 72 && u.lng <= 136 && u.lat >= 17 && u.lat <= 55
-  if (!inChina) return
+  const labelLoc = escapeTip([u.country && !inChina ? u.country : '', u.city || '当前 IP'].filter(Boolean).join(' · '))
 
   const m = L.marker([u.lat, u.lng], {
+    zIndexOffset: 1200,
     icon: L.divIcon({
       className: 'ji-user-div-icon',
-      html: `<div class="ji-user-pin"></div>`,
-      iconSize: [14, 14],
-      iconAnchor: [7, 7]
+      html: `<div class="ji-ip-beacon">
+        <span class="jib-ring"></span>
+        <span class="jib-dot"></span>
+        <span class="jib-label">我的 IP · ${labelLoc}</span>
+      </div>`,
+      iconSize: [18, 18],
+      iconAnchor: [9, 9]
     })
   })
-  m.bindTooltip(`我的位置 · ${u.city}`, { direction: 'top', offset: [0, -8] })
+  m.bindTooltip(
+    `<div style="font-family:'Inter','PingFang SC',sans-serif;font-size:12px;">
+      <strong>当前出口 IP 定位</strong>
+      <div style="color:#5e5d59;margin-top:2px;">${labelLoc}${inChina ? '' : '（海外/代理节点）'}</div>
+      <div style="color:#87867f;font-size:10.5px;font-family:ui-monospace,monospace;margin-top:2px;">${Number(u.lng).toFixed(3)}°E, ${Number(u.lat).toFixed(3)}°N</div>
+    </div>`,
+    {
+      direction: 'top',
+      offset: [0, -14],
+      className: `ji-leaflet-tip ${baseStyle.value === 'dark' ? 'is-dark' : ''}`
+    }
+  )
   userMarkerLayer.addLayer(m)
+}
+
+function flyToUserIp() {
+  const u = props.userLocation
+  if (!map || !u || !Number.isFinite(Number(u.lng)) || !Number.isFinite(Number(u.lat))) return
+  currentProvince.value = ''
+  refreshOverlays()
+  map.flyTo([u.lat, u.lng], 8.5, { duration: 0.9 })
 }
 
 function refreshOverlays() {
@@ -366,7 +398,7 @@ async function backToNational() {
   emit('back-national')
   refreshOverlays()
   if (map) {
-    map.flyToBounds(CHINA_BOUNDS, { padding: [12, 12], duration: 0.55 })
+    map.flyToBounds(CHINA_BOUNDS, { padding: [10, 10], duration: 0.55 })
   }
 }
 
@@ -376,7 +408,7 @@ function highlightProvince(provinceName: string) {
   if (provinceName) {
     const target = provinceLayers.get(provinceName) as L.Path | undefined
     if (target) {
-      target.setStyle({ weight: 2.5, color: '#141413', fillOpacity: showHeatmapTint.value ? 0.6 : 0.16 })
+      target.setStyle({ weight: 2.3, color: '#c96442', fillOpacity: showHeatmapTint.value ? 0.62 : 0.16 })
       target.bringToFront?.()
     }
   }
@@ -417,7 +449,7 @@ function resetViewport() {
       return
     }
   }
-  map.flyToBounds(CHINA_BOUNDS, { padding: [12, 12], duration: 0.5 })
+  map.flyToBounds(CHINA_BOUNDS, { padding: [10, 10], duration: 0.5 })
 }
 
 function onShellWheel(e: WheelEvent) {
@@ -460,20 +492,23 @@ onMounted(async () => {
   if (!mapEl.value) return
 
   map = L.map(mapEl.value, {
-    center: [35.6, 105.0],
-    zoom: 4,
-    minZoom: 3,
+    center: [35.4, 105.0],
+    zoom: 4.25,
+    zoomSnap: 0.25,
+    zoomDelta: 0.5,
+    minZoom: 2,
     maxZoom: 18,
     zoomControl: false,
     scrollWheelZoom: false,
     attributionControl: true
   })
+  map.attributionControl?.setPrefix(false)
 
   applyTileLayer()
   await renderGeoOverlay()
   renderCityMarkers()
   renderUserMarker()
-  map.fitBounds(CHINA_BOUNDS, { padding: [8, 8] })
+  map.fitBounds(CHINA_BOUNDS, { padding: [10, 10] })
 })
 
 onUnmounted(() => {
@@ -481,7 +516,7 @@ onUnmounted(() => {
   map = null
 })
 
-defineExpose({ drillDownProvince, backToNational, highlightProvince })
+defineExpose({ drillDownProvince, backToNational, highlightProvince, flyToUserIp })
 </script>
 
 <template>
@@ -520,6 +555,10 @@ defineExpose({ drillDownProvince, backToNational, highlightProvince })
 
     <!-- 右上角底图样式与热力蒙层开关 -->
     <div class="heatmap-hud-right">
+      <button v-if="userLocation && userLocation.lng && userLocation.lat" type="button" class="hud-btn ip-fly-btn" @click="flyToUserIp">
+        <el-icon><Aim /></el-icon>
+        <span>定位 IP</span>
+      </button>
       <button type="button" class="hud-btn" :class="{ active: showHeatmapTint }" @click="toggleHeatmapTint">
         热力着色
       </button>
@@ -581,7 +620,7 @@ defineExpose({ drillDownProvince, backToNational, highlightProvince })
   isolation: isolate;
 }
 .heatmap-shell.dark :deep(.leaflet-tile-pane) {
-  filter: invert(93%) hue-rotate(180deg) brightness(0.92) contrast(0.96) saturate(0.6);
+  filter: invert(92%) hue-rotate(186deg) brightness(0.76) contrast(1.08) saturate(0.72);
 }
 .heatmap-shell.dark {
   background: #14161a;
@@ -668,6 +707,22 @@ defineExpose({ drillDownProvince, backToNational, highlightProvince })
 .hud-btn.active { background: #141413; color: #faf9f5; border-color: #141413; }
 .heatmap-shell.dark .hud-btn { background: rgba(20, 21, 25, 0.9); color: #d6d4cd; border-color: rgba(255, 255, 255, 0.14); }
 
+.hud-btn.ip-fly-btn {
+  color: #1d4ed8;
+  border-color: rgba(37, 99, 235, 0.28);
+  background: rgba(239, 246, 255, 0.94);
+  font-weight: 600;
+}
+.hud-btn.ip-fly-btn:hover {
+  background: #2563eb;
+  color: #ffffff;
+  border-color: #2563eb;
+}
+.heatmap-shell.dark .hud-btn.ip-fly-btn {
+  background: rgba(37, 99, 235, 0.2);
+  color: #93c5fd;
+  border-color: rgba(147, 197, 253, 0.35);
+}
 .theme-group {
   display: inline-flex;
   padding: 2px;
@@ -677,7 +732,23 @@ defineExpose({ drillDownProvince, backToNational, highlightProvince })
   border: 1px solid rgba(20, 20, 19, 0.1);
   box-shadow: 0 2px 8px rgba(20, 20, 19, 0.06);
 }
-.heatmap-shell.dark .theme-group { background: rgba(20, 21, 25, 0.9); border-color: rgba(255, 255, 255, 0.14); }
+.heatmap-shell.dark .hud-btn.ip-fly-btn {
+  color: #1d4ed8;
+  border-color: rgba(37, 99, 235, 0.28);
+  background: rgba(239, 246, 255, 0.94);
+  font-weight: 600;
+}
+.hud-btn.ip-fly-btn:hover {
+  background: #2563eb;
+  color: #ffffff;
+  border-color: #2563eb;
+}
+.heatmap-shell.dark .hud-btn.ip-fly-btn {
+  background: rgba(37, 99, 235, 0.2);
+  color: #93c5fd;
+  border-color: rgba(147, 197, 253, 0.35);
+}
+.theme-group { background: rgba(20, 21, 25, 0.9); border-color: rgba(255, 255, 255, 0.14); }
 .theme-btn {
   padding: 0 9px; border: 0; border-radius: 6px; background: transparent;
   color: #5e5d59; font-size: 11.5px; font-weight: 500; cursor: pointer;
@@ -769,38 +840,94 @@ defineExpose({ drillDownProvince, backToNational, highlightProvince })
   background: transparent !important;
   border: 0 !important;
 }
-.ji-city-pin {
+/* 全国视图：纤细暖陶土色微光枢纽点（告别大黑点） */
+.ji-city-dot {
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
-  background: #141413;
-  color: #faf9f5;
-  border: 2px solid #ffffff;
-  box-shadow: 0 2px 10px rgba(20, 20, 19, 0.35);
-  display: flex;
+  background: #c96442;
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 0 0 3px rgba(201, 100, 66, 0.24), 0 2px 6px rgba(20, 20, 19, 0.22);
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+.ji-city-dot:hover {
+  transform: scale(1.45);
+  box-shadow: 0 0 0 5px rgba(201, 100, 66, 0.32), 0 3px 10px rgba(20, 20, 19, 0.28);
+}
+
+/* 省份下钻视图：精致白边暖陶土数值胶囊 */
+.ji-city-pill {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 10px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: #c96442;
+  color: #ffffff;
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 3px 10px rgba(140, 53, 27, 0.34);
+  font-size: 10.5px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
   transition: transform 0.15s ease, background-color 0.15s ease;
 }
-.ji-city-pin.is-drill {
-  background: #c96442;
+.ji-city-pill:hover {
+  transform: scale(1.12);
+  background: #8c351b;
 }
-.ji-city-pin:hover {
-  transform: scale(1.18);
-  background: #c96442;
+
+/* 全球 IP 定位脉冲信标（支持国内与海外/代理节点） */
+.ji-ip-beacon {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
-.ji-user-pin {
-  width: 14px;
-  height: 14px;
+.jib-dot {
+  width: 11px;
+  height: 11px;
   border-radius: 50%;
   background: #2563eb;
-  border: 2.5px solid #ffffff;
-  box-shadow: 0 0 0 5px rgba(37, 99, 235, 0.25);
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.55);
+  z-index: 2;
+}
+.jib-ring {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid rgba(37, 99, 235, 0.72);
+  animation: jiIpPulse 2s ease-out infinite;
+}
+.jib-label {
+  position: absolute;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(29, 78, 216, 0.94);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 600;
+  box-shadow: 0 4px 12px rgba(29, 78, 216, 0.3);
+  pointer-events: none;
+}
+@keyframes jiIpPulse {
+  0% { transform: scale(0.8); opacity: 0.9; }
+  100% { transform: scale(2.4); opacity: 0; }
 }
 .leaflet-control-attribution {
   font-size: 9.5px !important;
-  background: rgba(255, 255, 255, 0.72) !important;
-  padding: 1px 6px !important;
+  color: #87867f !important;
+  background: rgba(255, 255, 255, 0.76) !important;
+  padding: 1px 7px !important;
+  border-top-left-radius: 6px !important;
 }
 </style>

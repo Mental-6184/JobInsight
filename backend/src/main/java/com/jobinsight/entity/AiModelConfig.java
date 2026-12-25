@@ -19,7 +19,10 @@ public class AiModelConfig {
     private String baseUrl;
     private String apiKey;
     private BigDecimal temperature;
+    private BigDecimal topP;
     private Integer maxTokens;
+    private Integer thinkingEnabled;
+    private String reasoningEffort;
     private Integer isDefault;
     private Integer enabled;
     private String allowedRoles;

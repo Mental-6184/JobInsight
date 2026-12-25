@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E1B4B"/>
+      <stop offset="55%" stop-color="#312E81"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+    <linearGradient id="hair" x1="64" y1="18" x2="64" y2="92" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#334155"/>
+      <stop offset="55%" stop-color="#1E293B"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+    <linearGradient id="skin" x1="64" y1="40" x2="64" y2="94" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFF2E8"/>
+      <stop offset="100%" stop-color="#F6D0BC"/>
+    </linearGradient>
+    <linearGradient id="eye" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#92400E"/>
+      <stop offset="45%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#FDE68A"/>
+    </linearGradient>
+    <linearGradient id="coat" x1="64" y1="90" x2="64" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#334155"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="48%" r="48%">
+      <stop offset="0%" stop-color="#818CF8" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#818CF8" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="128" height="128" fill="url(#bg)"/>
+  <circle cx="64" cy="60" r="56" fill="url(#glow)"/>
+  <path d="M101 20a10 10 0 1 0 7 15 8 8 0 1 1-7-15Z" fill="#FDE68A" opacity="0.94"/>
+  <circle cx="24" cy="28" r="2.2" fill="#FDE68A"/>
+  <circle cx="34" cy="18" r="1.4" fill="#FFFFFF" opacity="0.75"/>
+  <circle cx="109" cy="54" r="1.8" fill="#A5B4FC" opacity="0.85"/>
+  <path d="M21 56l1.3 3 3 1.3-3 1.3-1.3 3-1.3-3-3-1.3 3-1.3Z" fill="#FDE68A" opacity="0.85"/>
+
+  <!-- Back hair -->
+  <path d="M30 62c-4-16 3-34 22-41 16-6 36-3 46 14 7 12 6 29-2 41-4-6-6-10-6-10H38s-3 3-8-4Z" fill="url(#hair)"/>
+
+  <!-- Jacket & cozy warm terracotta scarf -->
+  <path d="M22 128c3-19 16-31 34-34h16c18 3 31 15 34 34H22Z" fill="url(#coat)"/>
+  <path d="M34 96c10-4 20 1 30 1s20-5 30-1c5 4 4 12-3 16-9 4-18 3-27 3s-18 1-27-3c-7-4-8-12-3-16Z" fill="#C96442"/>
+  <path d="M38 104c14 5 38 5 52 0" stroke="#FDBA74" stroke-width="1.8" stroke-opacity="0.5" fill="none"/>
+  <path d="M74 108l11 20H72l-4-18Z" fill="#B24E2F"/>
+
+  <!-- Neck -->
+  <path d="M56 85h16v12c0 3-16 3-16 0V85Z" fill="#EDBFA9"/>
+
+  <!-- Ears tucked snugly -->
+  <ellipse cx="38" cy="67" rx="4.6" ry="6.2" fill="#F6D0BC"/>
+  <ellipse cx="90" cy="67" rx="4.6" ry="6.2" fill="#F6D0BC"/>
+  <circle cx="36.2" cy="71" r="1.9" fill="#F59E0B"/>
+
+  <!-- Face -->
+  <path d="M39 60c0-16 10-26 25-26s25 10 25 26c0 16-9 29-25 30C48 89 39 76 39 60Z" fill="url(#skin)"/>
+
+  <ellipse cx="48" cy="74" rx="6.5" ry="3.2" fill="#FB923C" opacity="0.16"/>
+  <ellipse cx="80" cy="74" rx="6.5" ry="3.2" fill="#FB923C" opacity="0.16"/>
+
+  <!-- Eyes -->
+  <g transform="translate(50.5,64)">
+    <path d="M-7.6 0C-5.5-6.2 5.5-6.2 7.6 0c-1 5.2-4.8 6.4-7.6 6.4S-6.6 5.2-7.6 0Z" fill="#FFFFFF"/>
+    <ellipse cx="0" cy="0.8" rx="5.2" ry="5.5" fill="url(#eye)"/>
+    <ellipse cx="0" cy="1.2" rx="2.4" ry="2.8" fill="#291506"/>
+    <circle cx="-1.9" cy="-1.6" r="1.9" fill="#FFFFFF"/>
+    <circle cx="2" cy="2.5" r="1" fill="#FEF3C7"/>
+    <path d="M-8.2-1.5C-4.8-6.8 5.2-6.4 8-1.2" stroke="#0F172A" stroke-width="2.7" stroke-linecap="round" fill="none"/>
+    <path d="M-7-9.2c3.8-1.4 8.5-1.2 12 .6" stroke="#1E293B" stroke-width="2" stroke-linecap="round" fill="none"/>
+  </g>
+  <g transform="translate(77.5,64)">
+    <path d="M-7.6 0C-5.5-6.2 5.5-6.2 7.6 0c-1 5.2-4.8 6.4-7.6 6.4S-6.6 5.2-7.6 0Z" fill="#FFFFFF"/>
+    <ellipse cx="0" cy="0.8" rx="5.2" ry="5.5" fill="url(#eye)"/>
+    <ellipse cx="0" cy="1.2" rx="2.4" ry="2.8" fill="#291506"/>
+    <circle cx="-1.9" cy="-1.6" r="1.9" fill="#FFFFFF"/>
+    <circle cx="2" cy="2.5" r="1" fill="#FEF3C7"/>
+    <path d="M-8-1.2C-5.2-6.4 4.8-6.8 8.2-1.5" stroke="#0F172A" stroke-width="2.7" stroke-linecap="round" fill="none"/>
+    <path d="M-5-8.6c3.5-1.8 8.2-2 12-.6" stroke="#1E293B" stroke-width="2" stroke-linecap="round" fill="none"/>
+  </g>
+
+  <path d="M64 71.5l-1 2.8h2" stroke="#D5A08B" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <path d="M58.5 79.4c3.6 2 7.4 1.6 11-1" stroke="#9A5C52" stroke-width="1.8" stroke-linecap="round" fill="none"/>
+
+  <!-- Dynamic bangs -->
+  <path d="M33 59c0-20 13-34 31-34 19 0 32 14 32 34-4-5-6-11-8-18-3 8-7 16-13 21 0-7-2-13-4-19-3 9-7 16-13 21-1-7-2-12-3-17-3 7-8 14-14 18-1-5-1-8-1-12-2 3-4 5-7 6Z" fill="url(#hair)"/>
+  <path d="M60 27c-3-9 6-14 13-11-5 2-7 6-6 11Z" fill="#1E293B"/>
+  <path d="M44 41c6-5 15-8 24-7M74 37c5 1 9 4 12 8" stroke="#64748B" stroke-width="2.4" stroke-linecap="round" opacity="0.65" fill="none"/>
+</svg>

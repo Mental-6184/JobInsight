@@ -5,6 +5,8 @@ import * as echarts from 'echarts'
 import { getJobDetailApi } from '@/api/job'
 import { addFavoriteApi, removeFavoriteApi, createApplicationApi } from '@/api/track'
 import { calculateMatchApi, streamSsePost } from '@/api/ai'
+import { getAiqichaUrl, getQichachaUrl, getTianyanchaUrl } from '@/utils/company'
+import CompanyAiModal, { type CompanyLookupTarget } from '@/components/CompanyAiModal.vue'
 import { useAuthStore } from '@/stores/auth'
 import { sanitizeHtml } from '@/utils/sanitize'
 import { formatDateTime, formatLocation } from '@/utils/format'
@@ -40,10 +42,22 @@ const miniMapEl = ref<HTMLElement | null>(null)
 let miniChart: echarts.ECharts | null = null
 let miniAmap: any = null
 
-const qichachaUrl = computed(() => {
-  if (!job.value?.companyName) return '#'
-  return `https://www.qichacha.com/web/search?key=${encodeURIComponent(job.value.companyName)}`
-})
+const aiModalOpen = ref(false)
+const aiModalCompany = computed<CompanyLookupTarget | null>(() =>
+  job.value?.companyName
+    ? {
+        name: job.value.companyName,
+        industry: job.value.industry,
+        companyType: job.value.companyType,
+        city: job.value.city,
+        scale: job.value.companyScale
+      }
+    : null
+)
+
+const qichachaUrl = computed(() => getQichachaUrl(job.value?.companyName))
+const tianyanchaUrl = computed(() => getTianyanchaUrl(job.value?.companyName))
+const aiqichaUrl = computed(() => getAiqichaUrl(job.value?.companyName))
 
 const amapWebUrl = computed(() => {
   if (!job.value) return '#'
@@ -374,10 +388,21 @@ onUnmounted(() => {
             </div>
 
             <div class="ext-links">
-              <a :href="qichachaUrl" target="_blank" rel="noopener noreferrer" class="qcc-btn">
-                <span style="display: inline-flex; align-items: center; gap: 6px"><el-icon><Search /></el-icon> 前往企查查查看工商/背景</span>
-                <el-icon><TopRight /></el-icon>
-              </a>
+              <div class="ext-row-pair">
+                <a :href="qichachaUrl" target="_blank" rel="noopener noreferrer" class="qcc-btn">
+                  <span style="display: inline-flex; align-items: center; gap: 5px"><el-icon><Search /></el-icon> 企查查</span>
+                  <el-icon><TopRight /></el-icon>
+                </a>
+                <button type="button" class="ai-comp-btn" @click="aiModalOpen = true">
+                  <el-icon><MagicStick /></el-icon>
+                  <span>AI 查企业</span>
+                </button>
+              </div>
+              <div class="ext-backup-links">
+                <span>备选核验：</span>
+                <a :href="tianyanchaUrl" target="_blank" rel="noopener noreferrer">天眼查 ↗</a>
+                <a :href="aiqichaUrl" target="_blank" rel="noopener noreferrer">爱企查 ↗</a>
+              </div>
               <button
                 type="button"
                 class="comp-jobs-btn"
@@ -428,6 +453,7 @@ onUnmounted(() => {
         </aside>
       </div>
     </template>
+    <CompanyAiModal v-model="aiModalOpen" :company="aiModalCompany" />
   </div>
 </template>
 
@@ -736,20 +762,62 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 8px;
 }
+.ext-row-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
 .qcc-btn {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 11px 14px;
-  border-radius: 999px;
-  background: #eef2ff;
-  color: var(--ji-primary);
-  font-size: 13px;
+  padding: 10px 13px;
+  border-radius: 12px;
+  background: #ecfdf5;
+  border: 1px solid rgba(15, 118, 110, 0.22);
+  color: #0f766e;
+  font-size: 12.5px;
   font-weight: 600;
+  transition: background-color 0.16s ease, color 0.16s ease;
 }
 .qcc-btn:hover {
-  background: var(--ji-primary);
+  background: #0f766e;
   color: #ffffff;
+}
+.ai-comp-btn {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fdf3ed;
+  border: 1px solid rgba(201, 100, 66, 0.25);
+  color: #b85334;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+.ai-comp-btn:hover {
+  background: #c96442;
+  border-color: #c96442;
+  color: #ffffff;
+}
+.ext-backup-links {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--ji-text-tertiary);
+  padding: 0 2px;
+}
+.ext-backup-links a {
+  color: var(--ji-text-secondary);
+}
+.ext-backup-links a:hover {
+  color: #c96442;
+  text-decoration: underline;
 }
 .comp-jobs-btn {
   width: 100%;

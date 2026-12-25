@@ -9,13 +9,19 @@ export function calculateMatchApi(jobId: number, data?: Record<string, unknown>)
   return request.post<ApiResult<AiMatchVO>>(`/ai/match/${jobId}`, data || {}).then((r) => r.data.data)
 }
 
+export interface StreamSseOptions {
+  signal?: AbortSignal
+  onThinking?: (text: string) => void
+}
+
 export async function streamSsePost(
   url: string,
   body: Record<string, unknown>,
   onChunk: (text: string) => void,
   onRefs?: (refs: JobVO[]) => void,
   onDone?: () => void,
-  onTrace?: (trace: AiAgentTrace) => void
+  onTrace?: (trace: AiAgentTrace) => void,
+  options?: StreamSseOptions
 ) {
   const token = localStorage.getItem('ji_token')
   const resp = await fetch(`/api/v1${url}`, {
@@ -24,7 +30,8 @@ export async function streamSsePost(
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {})
     },
-    body: JSON.stringify(body)
+    body: JSON.stringify(body),
+    signal: options?.signal
   })
   if (!resp.ok || !resp.body) {
     let errText = `请求失败 (${resp.status})`
@@ -63,6 +70,8 @@ export async function streamSsePost(
     }
     if (currentEvent === 'chunk') {
       onChunk(data)
+    } else if (currentEvent === 'thinking' && options?.onThinking) {
+      options.onThinking(data)
     } else if (currentEvent === 'trace' && onTrace) {
       try {
         onTrace(JSON.parse(data))
@@ -78,32 +87,33 @@ export async function streamSsePost(
     }
   }
 
-  while (!finished) {
-    const { value, done } = await reader.read()
-    if (done) {
-      flushEvent()
-      finishOnce()
-      break
-    }
-    buffer += decoder.decode(value, { stream: true })
-    const lines = buffer.split(/\r?\n/)
-    buffer = lines.pop() || ''
-    for (const rawLine of lines) {
-      if (rawLine === '') {
+  try {
+    while (!finished) {
+      const { value, done } = await reader.read()
+      if (done) {
         flushEvent()
-        currentEvent = 'message'
-      } else if (rawLine.startsWith('event:')) {
-        flushEvent()
-        currentEvent = rawLine.slice(6).trim()
-      } else if (rawLine.startsWith('data:')) {
-        // Spring SseEmitter sends raw newline-split lines as data:<line>
-        dataLines.push(rawLine.slice(5))
+        finishOnce()
+        break
       }
-      if (finished) break
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split(/\r?\n/)
+      buffer = lines.pop() || ''
+      for (const rawLine of lines) {
+        if (rawLine === '') {
+          flushEvent()
+          currentEvent = 'message'
+        } else if (rawLine.startsWith('event:')) {
+          flushEvent()
+          currentEvent = rawLine.slice(6).trim()
+        } else if (rawLine.startsWith('data:')) {
+          dataLines.push(rawLine.slice(5))
+        }
+        if (finished) break
+      }
     }
-  }
-
-  if (finished) {
-    await reader.cancel().catch(() => {})
+  } finally {
+    if (finished || options?.signal?.aborted) {
+      await reader.cancel().catch(() => {})
+    }
   }
 }

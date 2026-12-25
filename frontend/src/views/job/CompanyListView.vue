@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Search } from '@element-plus/icons-vue'
+import { MagicStick, Search } from '@element-plus/icons-vue'
 import { getCompanyCategoriesApi, listCompaniesApi, searchJobsApi } from '@/api/job'
+import { getAiqichaUrl, getMonogramStyle, getQichachaUrl, getTianyanchaUrl } from '@/utils/company'
 import type { CompanyVO, JobVO } from '@/types/api'
 import SectionSubTabs from '@/components/SectionSubTabs.vue'
+import CompanyCard from '@/components/CompanyCard.vue'
+import CompanyAiModal, { type CompanyLookupTarget } from '@/components/CompanyAiModal.vue'
 
 const companyTabs = [
   { label: '企业名录', to: '/companies' },
@@ -17,6 +20,8 @@ const activeIndustry = ref('')
 const activeCompanyType = ref('')
 const loading = ref(false)
 const companies = ref<CompanyVO[]>([])
+const companyJobsMap = ref<Record<number, JobVO[]>>({})
+const companyJobsLoading = ref(false)
 const total = ref(0)
 const page = ref(1)
 const categories = ref<Array<{ industry: string; count: number }>>([])
@@ -26,14 +31,43 @@ const activeCompany = ref<CompanyVO | null>(null)
 const companyJobs = ref<JobVO[]>([])
 const loadingCompanyJobs = ref(false)
 
+const aiModalOpen = ref(false)
+const aiModalCompany = ref<CompanyLookupTarget | null>(null)
+
 const companyTypeOptions = ['全部性质', '央国企', '民营企业', '事业单位', '银行', '外企/合资']
 
-function avatarGradient(_name?: string) {
-  return '#f2f0ea'
+function openCompanyAi(c: CompanyVO) {
+  aiModalCompany.value = {
+    name: c.name,
+    industry: c.industry,
+    companyType: c.companyType,
+    city: c.city,
+    scale: c.scale,
+    activeJobCount: c.activeJobCount
+  }
+  aiModalOpen.value = true
 }
 
-function qichachaUrl(name: string) {
-  return `https://www.qichacha.com/web/search?key=${encodeURIComponent(name)}`
+async function enrichCompanyJobs(list: CompanyVO[]) {
+  if (!list.length) return
+  companyJobsLoading.value = true
+  try {
+    const results = await Promise.allSettled(
+      list.map((c) =>
+        searchJobsApi({ keyword: c.name, status: 'ACTIVE', page: 1, size: 6, sortBy: 'verified_desc' }).then((res) => ({
+          id: c.id,
+          records: res.records.filter((j) => j.companyId === c.id || j.companyName === c.name)
+        }))
+      )
+    )
+    const next: Record<number, JobVO[]> = { ...companyJobsMap.value }
+    for (const r of results) {
+      if (r.status === 'fulfilled') next[r.value.id] = r.value.records
+    }
+    companyJobsMap.value = next
+  } finally {
+    companyJobsLoading.value = false
+  }
 }
 
 async function load() {
@@ -48,6 +82,7 @@ async function load() {
     })
     companies.value = res.records
     total.value = res.total
+    enrichCompanyJobs(res.records)
   } finally {
     loading.value = false
   }
@@ -95,7 +130,7 @@ onMounted(async () => {
         <div>
           <span class="ch-eyebrow">VERIFIED EMPLOYERS DIRECTORY · 12 STANDARD SECTORS</span>
           <h1>校招重点企业名录</h1>
-          <p>已完成全部 {{ total }} 家用人单位的行业标准重分类，点击卡片可预览在招岗位或一键跳转企查查</p>
+          <p>已完成全部 {{ total }} 家用人单位的行业标准重分类，与首页卡片保持一致，支持直达企查查与 AI 弹窗深度背调</p>
         </div>
         <div class="ch-search">
           <el-icon class="ch-s-icon"><Search /></el-icon>
@@ -109,7 +144,6 @@ onMounted(async () => {
         </div>
       </div>
 
-      <!-- 行业分类（动态读取数据库真实归类计数） -->
       <div class="ch-filter-row">
         <span class="filter-lbl">行业分类：</span>
         <button
@@ -132,7 +166,6 @@ onMounted(async () => {
         </button>
       </div>
 
-      <!-- 企业性质筛选 -->
       <div class="ch-filter-row" style="margin-top: 10px">
         <span class="filter-lbl">单位性质：</span>
         <button
@@ -151,42 +184,15 @@ onMounted(async () => {
     <el-skeleton v-if="loading" :rows="6" animated />
     <el-empty v-else-if="companies.length === 0" description="暂无匹配企业记录" />
     <div v-else class="comp-grid">
-      <article v-for="c in companies" :key="c.id" class="comp-card" @click="openCompanyDrawer(c)">
-        <div class="cc-top">
-          <div class="cc-avatar" :style="{ background: avatarGradient(c.name) }">
-            {{ c.name.slice(0, 1) }}
-          </div>
-          <div class="cc-badges">
-            <span class="cc-type">{{ c.companyType || '校招单位' }}</span>
-          </div>
-        </div>
-
-        <h3 class="cc-name">{{ c.name }}</h3>
-        <div class="cc-meta">
-          <span class="ind-tag">{{ c.industry || '咨询/服务/综合' }}</span>
-          <span>· {{ c.city || '全国' }}</span>
-          <span v-if="c.scale">· {{ c.scale }}</span>
-        </div>
-        <p class="cc-desc">
-          {{ c.description || '已核验校招合作单位，点击卡片预览在招岗位或跳转企查查核验工商信息。' }}
-        </p>
-
-        <div class="cc-foot">
-          <span class="cc-count">在招 {{ c.activeJobCount }} 岗</span>
-          <div class="cc-actions">
-            <a :href="qichachaUrl(c.name)" target="_blank" rel="noopener noreferrer" class="cc-qcc" @click.stop>
-              企查查 ↗
-            </a>
-            <button
-              type="button"
-              class="cc-go"
-              @click.stop="router.push({ path: '/jobs', query: { keyword: c.name } })"
-            >
-              全部岗位 →
-            </button>
-          </div>
-        </div>
-      </article>
+      <CompanyCard
+        v-for="c in companies"
+        :key="c.id"
+        :company="c"
+        :jobs="companyJobsMap[c.id] || []"
+        :jobs-loading="companyJobsLoading"
+        @open-card="openCompanyDrawer"
+        @ai-query="openCompanyAi"
+      />
     </div>
 
     <div class="pager" v-if="total > 0">
@@ -203,15 +209,28 @@ onMounted(async () => {
     <el-drawer v-model="drawerOpen" :title="activeCompany?.name || '企业详情'" size="520px">
       <template v-if="activeCompany">
         <div class="drawer-comp-head">
-          <div class="cc-avatar" :style="{ background: avatarGradient(activeCompany.name) }">
+          <div class="cc-avatar" :style="getMonogramStyle(activeCompany.name)">
             {{ activeCompany.name.slice(0, 1) }}
           </div>
           <div style="flex: 1; min-width: 0">
             <h3>{{ activeCompany.name }}</h3>
             <p>{{ activeCompany.industry || '综合行业' }} · {{ activeCompany.companyType || '企业' }} · {{ activeCompany.city || '全国' }}</p>
           </div>
-          <a :href="qichachaUrl(activeCompany.name)" target="_blank" rel="noopener noreferrer" class="drawer-qcc-btn">
+        </div>
+
+        <div class="drawer-actions-row">
+          <button type="button" class="drawer-ai-btn" @click="openCompanyAi(activeCompany)">
+            <el-icon><MagicStick /></el-icon>
+            <span>AI 查企业背调</span>
+          </button>
+          <a :href="getQichachaUrl(activeCompany.name)" target="_blank" rel="noopener noreferrer" class="drawer-qcc-btn">
             企查查 ↗
+          </a>
+          <a :href="getTianyanchaUrl(activeCompany.name)" target="_blank" rel="noopener noreferrer" class="drawer-alt-btn">
+            天眼查 ↗
+          </a>
+          <a :href="getAiqichaUrl(activeCompany.name)" target="_blank" rel="noopener noreferrer" class="drawer-alt-btn">
+            爱企查 ↗
           </a>
         </div>
 
@@ -234,6 +253,8 @@ onMounted(async () => {
         </div>
       </template>
     </el-drawer>
+
+    <CompanyAiModal v-model="aiModalOpen" :company="aiModalCompany" />
   </div>
 </template>
 
@@ -264,61 +285,54 @@ onMounted(async () => {
 .ch-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .filter-lbl { font-size: 12px; font-weight: 600; color: var(--ji-text-secondary); margin-right: 4px; }
 .ind-chip, .type-chip {
-  padding: 5px 12px;
-  border-radius: 999px;
-  border: 1px solid var(--ji-border);
-  background: var(--ji-bg);
-  color: var(--ji-text-secondary);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.16s ease;
+  padding: 5px 12px; border-radius: 999px; border: 1px solid var(--ji-border);
+  background: var(--ji-bg); color: var(--ji-text-secondary); font-size: 12px; font-weight: 500;
+  cursor: pointer; transition: all 0.16s ease;
 }
 .ind-chip em { font-style: normal; opacity: 0.72; margin-left: 3px; font-size: 11px; }
 .ind-chip:hover, .type-chip:hover { background: #eef2ff; color: var(--ji-primary); }
 .ind-chip.active, .type-chip.active { background: var(--ji-ink); color: #fcfbf8; border-color: var(--ji-ink); }
 
 .comp-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.comp-card {
-  background: var(--ji-surface);
-  border-radius: 24px;
-  border: 1px solid var(--ji-border);
-  box-shadow: var(--ji-shadow-sm);
-  padding: 22px 24px;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  transition: transform 0.22s ease, box-shadow 0.22s ease;
-}
-.comp-card:hover { transform: translateY(-3px); box-shadow: var(--ji-shadow-md); }
-.cc-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
-.cc-avatar { width: 42px; height: 42px; border-radius: 10px; color: var(--ji-ink); border: 1px solid var(--ji-border); font-size: 16px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.cc-type { font-size: 11.5px; font-weight: 600; padding: 4px 11px; border-radius: 999px; background: var(--ji-surface-soft); color: var(--ji-ink); }
-.cc-name { margin: 0 0 8px; font-size: 16.5px; font-weight: 700; color: var(--ji-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ji-text-secondary); margin-bottom: 10px; }
-.ind-tag { padding: 2px 9px; border-radius: 999px; background: var(--ji-bg); color: var(--ji-ink); font-weight: 500; }
-.cc-desc { margin: 0 0 16px; font-size: 13px; line-height: 1.6; color: var(--ji-text-secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; flex: 1; }
-.cc-foot { padding-top: 12px; border-top: 1px solid var(--ji-border); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.cc-count { font-size: 12px; font-weight: 600; padding: 4px 11px; border-radius: 999px; background: #eef2ff; color: var(--ji-primary); }
-.cc-actions { display: flex; align-items: center; gap: 10px; }
-.cc-qcc { font-size: 12px; font-weight: 600; color: var(--ji-emerald); }
-.cc-qcc:hover { text-decoration: underline; }
-.cc-go { border: 0; background: transparent; color: var(--ji-primary); font-size: 12.5px; font-weight: 600; cursor: pointer; }
 .pager { margin-top: 26px; display: flex; justify-content: center; }
 
-.drawer-comp-head { display: flex; align-items: center; gap: 14px; padding-bottom: 16px; border-bottom: 1px solid var(--ji-border); margin-bottom: 16px; }
-.drawer-comp-head h3 { margin: 0 0 4px; font-size: 18px; }
+.drawer-comp-head { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+.cc-avatar {
+  width: 44px; height: 44px; border-radius: 11px; border: 1px solid transparent;
+  font-size: 17px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.drawer-comp-head h3 { margin: 0 0 4px; font-size: 18px; color: var(--ji-ink); }
 .drawer-comp-head p { margin: 0; font-size: 13px; color: var(--ji-text-secondary); }
-.drawer-qcc-btn { padding: 6px 14px; border-radius: 999px; background: #eef2ff; color: var(--ji-primary); font-size: 12px; font-weight: 600; white-space: nowrap; }
+
+.drawer-actions-row {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding-bottom: 16px; border-bottom: 1px solid var(--ji-border); margin-bottom: 16px;
+}
+.drawer-ai-btn {
+  display: inline-flex; align-items: center; gap: 5px; padding: 7px 14px; border-radius: 999px;
+  border: 0; background: #141413; color: #faf9f5; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.drawer-ai-btn:hover { background: #c96442; }
+.drawer-qcc-btn {
+  padding: 6px 13px; border-radius: 999px; background: #ecfdf5; border: 1px solid rgba(15, 118, 110, 0.22);
+  color: #0f766e; font-size: 12px; font-weight: 600; white-space: nowrap;
+}
+.drawer-qcc-btn:hover { background: #d1fae5; }
+.drawer-alt-btn {
+  padding: 6px 11px; border-radius: 999px; background: #faf9f5; border: 1px solid var(--ji-border);
+  color: var(--ji-text-secondary); font-size: 11.5px; font-weight: 500; white-space: nowrap;
+}
+.drawer-alt-btn:hover { border-color: #141413; color: #141413; }
+
 .drawer-section-title { font-size: 13px; font-weight: 700; color: var(--ji-ink); margin-bottom: 12px; }
 .drawer-jobs { display: flex; flex-direction: column; gap: 10px; }
-.dj-item { padding: 14px 16px; border-radius: 16px; background: var(--ji-bg); cursor: pointer; }
-.dj-item:hover { background: #eef2ff; }
+.dj-item { padding: 14px 16px; border-radius: 14px; background: var(--ji-bg); border: 1px solid transparent; cursor: pointer; }
+.dj-item:hover { background: #ffffff; border-color: rgba(201, 100, 66, 0.35); }
 .dj-top { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .dj-top strong { font-size: 14px; color: var(--ji-ink); }
 .dj-top span { font-size: 13px; font-weight: 700; color: var(--ji-coral); white-space: nowrap; }
 .dj-meta { font-size: 12px; color: var(--ji-text-secondary); }
 
-@media (max-width: 960px) { .comp-grid { grid-template-columns: 1fr; } }
+@media (max-width: 1060px) { .comp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 680px) { .comp-grid { grid-template-columns: 1fr; } }
 </style>

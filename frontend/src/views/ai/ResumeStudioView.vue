@@ -266,7 +266,7 @@ const diagnostic = computed(() => {
 function sendToAiPolish() {
   if (!activeResume.value || !selectedJob.value) return
   const prompt = `请使用简历诊断模式帮我润色「${activeResume.value.name}」以投递「${selectedJob.value.companyName} - ${selectedJob.value.title}」(${selectedJob.value.city || '全国'})。我当前技能：${activeResume.value.skills.join('、')}；经历亮点：${activeResume.value.highlights || '暂无'}。请指出最需要改写的 3 个地方并给出 STAR 句式范例。`
-  router.push({ path: '/ai', query: { prompt } })
+  router.push({ path: '/ai', query: { prompt, autoSend: '1' } })
 }
 
 watch(

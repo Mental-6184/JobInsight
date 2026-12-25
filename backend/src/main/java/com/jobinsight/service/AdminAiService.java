@@ -6,11 +6,14 @@ import com.jobinsight.entity.AiModelConfig;
 import com.jobinsight.exception.BusinessException;
 import com.jobinsight.mapper.*;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.*;
 
 @Service
@@ -26,6 +29,7 @@ public class AdminAiService {
     private final JobApplicationMapper jobApplicationMapper;
     private final SystemNoticeMapper noticeMapper;
     private final AuditLogService auditLogService;
+    private final JdbcTemplate jdbcTemplate;
 
     public List<AiModelConfig> listModelsMasked() {
         List<AiModelConfig> list = modelMapper.selectList(
@@ -60,8 +64,11 @@ public class AdminAiService {
         if (StringUtils.hasText(req.getApiKey()) && !req.getApiKey().contains("******")) {
             entity.setApiKey(req.getApiKey().trim());
         }
-        entity.setTemperature(req.getTemperature() != null ? req.getTemperature() : new BigDecimal("0.30"));
-        entity.setMaxTokens(req.getMaxTokens() != null ? req.getMaxTokens() : 2048);
+        entity.setTemperature(req.getTemperature() != null ? req.getTemperature() : new BigDecimal("0.60"));
+        entity.setTopP(req.getTopP() != null ? req.getTopP() : new BigDecimal("0.95"));
+        entity.setMaxTokens(req.getMaxTokens() != null ? req.getMaxTokens() : 16384);
+        entity.setThinkingEnabled(req.getThinkingEnabled() != null ? req.getThinkingEnabled() : 0);
+        entity.setReasoningEffort(StringUtils.hasText(req.getReasoningEffort()) ? req.getReasoningEffort().trim() : "high");
         entity.setEnabled(req.getEnabled() != null ? req.getEnabled() : 1);
         entity.setAllowedRoles(StringUtils.hasText(req.getAllowedRoles())
                 ? req.getAllowedRoles().trim()
@@ -156,6 +163,148 @@ public class AdminAiService {
         m.put("description", desc);
         m.put("recordCount", count);
         return m;
+    }
+
+    public Map<String, Object> getUsageStats(int days) {
+        int safeDays = Math.max(1, Math.min(days, 90));
+        LocalDate startDate = LocalDate.now().minusDays(safeDays - 1);
+        LocalDateTime since = startDate.atStartOfDay();
+        LocalDateTime todayStart = LocalDate.now().atStartOfDay();
+
+        Map<String, Object> overall = jdbcTemplate.queryForMap("""
+                SELECT
+                  COUNT(*) AS totalRequests,
+                  SUM(CASE WHEN status = 'SUCCESS' THEN 1 ELSE 0 END) AS successRequests,
+                  SUM(CASE WHEN status = 'ERROR' THEN 1 ELSE 0 END) AS errorRequests,
+                  SUM(CASE WHEN status = 'FALLBACK' THEN 1 ELSE 0 END) AS fallbackRequests,
+                  COALESCE(SUM(prompt_tokens), 0) AS totalPromptTokens,
+                  COALESCE(SUM(completion_tokens), 0) AS totalCompletionTokens,
+                  COALESCE(SUM(total_tokens), 0) AS totalTokens,
+                  COALESCE(ROUND(AVG(NULLIF(latency_ms, 0))), 0) AS avgLatencyMs
+                FROM ai_usage_log
+                WHERE created_at >= ?
+                """, since);
+
+        Map<String, Object> today = jdbcTemplate.queryForMap("""
+                SELECT
+                  COUNT(*) AS todayRequests,
+                  COALESCE(SUM(total_tokens), 0) AS todayTokens
+                FROM ai_usage_log
+                WHERE created_at >= ?
+                """, todayStart);
+
+        long totalReq = toLong(overall.get("totalRequests"));
+        long successReq = toLong(overall.get("successRequests"));
+        double successRate = totalReq == 0 ? 100.0 : Math.round(successReq * 1000.0 / totalReq) / 10.0;
+
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("days", safeDays);
+        summary.put("totalRequests", totalReq);
+        summary.put("todayRequests", toLong(today.get("todayRequests")));
+        summary.put("successRequests", successReq);
+        summary.put("errorRequests", toLong(overall.get("errorRequests")));
+        summary.put("fallbackRequests", toLong(overall.get("fallbackRequests")));
+        summary.put("successRate", successRate);
+        summary.put("totalPromptTokens", toLong(overall.get("totalPromptTokens")));
+        summary.put("totalCompletionTokens", toLong(overall.get("totalCompletionTokens")));
+        summary.put("totalTokens", toLong(overall.get("totalTokens")));
+        summary.put("todayTokens", toLong(today.get("todayTokens")));
+        summary.put("avgLatencyMs", toLong(overall.get("avgLatencyMs")));
+
+        // 每日趋势（补齐零值日期）
+        List<Map<String, Object>> rawDaily = jdbcTemplate.queryForList("""
+                SELECT
+                  DATE_FORMAT(created_at, '%Y-%m-%d') AS d,
+                  COUNT(*) AS requests,
+                  COALESCE(SUM(prompt_tokens), 0) AS promptTokens,
+                  COALESCE(SUM(completion_tokens), 0) AS completionTokens,
+                  COALESCE(SUM(total_tokens), 0) AS totalTokens
+                FROM ai_usage_log
+                WHERE created_at >= ?
+                GROUP BY DATE_FORMAT(created_at, '%Y-%m-%d')
+                ORDER BY d ASC
+                """, since);
+        Map<String, Map<String, Object>> dailyMap = new HashMap<>();
+        for (Map<String, Object> r : rawDaily) {
+            dailyMap.put(String.valueOf(r.get("d")), r);
+        }
+        List<Map<String, Object>> dailyTrend = new ArrayList<>();
+        for (int i = 0; i < safeDays; i++) {
+            String d = startDate.plusDays(i).toString();
+            Map<String, Object> hit = dailyMap.get(d);
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("date", d);
+            row.put("requests", hit != null ? toLong(hit.get("requests")) : 0L);
+            row.put("promptTokens", hit != null ? toLong(hit.get("promptTokens")) : 0L);
+            row.put("completionTokens", hit != null ? toLong(hit.get("completionTokens")) : 0L);
+            row.put("totalTokens", hit != null ? toLong(hit.get("totalTokens")) : 0L);
+            dailyTrend.add(row);
+        }
+
+        List<Map<String, Object>> byModel = jdbcTemplate.queryForList("""
+                SELECT
+                  model_id AS modelId,
+                  provider,
+                  COUNT(*) AS requests,
+                  SUM(CASE WHEN status = 'SUCCESS' THEN 1 ELSE 0 END) AS successRequests,
+                  COALESCE(SUM(prompt_tokens), 0) AS promptTokens,
+                  COALESCE(SUM(completion_tokens), 0) AS completionTokens,
+                  COALESCE(SUM(total_tokens), 0) AS totalTokens,
+                  COALESCE(ROUND(AVG(NULLIF(latency_ms, 0))), 0) AS avgLatencyMs
+                FROM ai_usage_log
+                WHERE created_at >= ?
+                GROUP BY model_id, provider
+                ORDER BY requests DESC, totalTokens DESC
+                """, since);
+
+        List<Map<String, Object>> byAgent = jdbcTemplate.queryForList("""
+                SELECT
+                  agent_code AS agentCode,
+                  COUNT(*) AS requests,
+                  COALESCE(SUM(total_tokens), 0) AS totalTokens,
+                  COALESCE(ROUND(AVG(NULLIF(latency_ms, 0))), 0) AS avgLatencyMs
+                FROM ai_usage_log
+                WHERE created_at >= ?
+                GROUP BY agent_code
+                ORDER BY requests DESC, totalTokens DESC
+                """, since);
+
+        List<Map<String, Object>> recentLogs = jdbcTemplate.queryForList("""
+                SELECT
+                  id,
+                  user_id AS userId,
+                  agent_code AS agentCode,
+                  model_id AS modelId,
+                  provider,
+                  prompt_tokens AS promptTokens,
+                  completion_tokens AS completionTokens,
+                  total_tokens AS totalTokens,
+                  latency_ms AS latencyMs,
+                  status,
+                  error_msg AS errorMsg,
+                  DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s') AS createdAt
+                FROM ai_usage_log
+                ORDER BY id DESC
+                LIMIT 20
+                """);
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("summary", summary);
+        out.put("dailyTrend", dailyTrend);
+        out.put("byModel", byModel);
+        out.put("byAgent", byAgent);
+        out.put("recentLogs", recentLogs);
+        return out;
+    }
+
+    private long toLong(Object v) {
+        if (v == null) return 0L;
+        if (v instanceof Number n) return n.longValue();
+        try {
+            return Long.parseLong(String.valueOf(v));
+        } catch (NumberFormatException e) {
+            return 0L;
+        }
     }
 
     private long nullToZero(Long v) {

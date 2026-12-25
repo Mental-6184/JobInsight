@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import * as echarts from 'echarts'
-import { Plus, Delete, Trophy } from '@element-plus/icons-vue'
+import { Plus, Delete, Trophy, Search, Download } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
+import { searchJobsApi } from '@/api/job'
+import type { JobVO } from '@/types/api'
 import SectionSubTabs from '@/components/SectionSubTabs.vue'
 
 interface OfferItem {
@@ -116,6 +118,75 @@ function loadOffers(): OfferItem[] {
 const offers = ref<OfferItem[]>(loadOffers())
 const chartEl = ref<HTMLElement | null>(null)
 let chart: echarts.ECharts | null = null
+
+// 从真实在招岗位库导入 Offer
+const importOpen = ref(false)
+const importQuery = ref('')
+const importLoading = ref(false)
+const importJobs = ref<JobVO[]>([])
+
+async function loadImportJobs() {
+  importLoading.value = true
+  try {
+    const res = await searchJobsApi({
+      keyword: importQuery.value.trim() || undefined,
+      status: 'ACTIVE',
+      page: 1,
+      size: 16,
+      sortBy: 'verified_desc'
+    })
+    importJobs.value = res.records
+  } finally {
+    importLoading.value = false
+  }
+}
+
+function openImportModal() {
+  importOpen.value = true
+  if (!importJobs.value.length) void loadImportJobs()
+}
+
+function parseMonthlyFromJob(j: JobVO): number {
+  if (j.salaryMin && j.salaryMax) {
+    const avg = (Number(j.salaryMin) + Number(j.salaryMax)) / 2
+    if (avg > 1000) return Math.round(avg)
+  }
+  const raw = j.salaryRaw || ''
+  const mk = raw.match(/(\d+(?:\.\d+)?)\s*[-–~至]\s*(\d+(?:\.\d+)?)\s*[kK千]/)
+  if (mk) return Math.round(((Number(mk[1]) + Number(mk[2])) / 2) * 1000)
+  const sk = raw.match(/(\d+(?:\.\d+)?)\s*[kK千]/)
+  if (sk) return Math.round(Number(sk[1]) * 1000)
+  return 16000
+}
+
+function importJobAsOffer(j: JobVO) {
+  if (offers.value.length >= 4) {
+    ElMessage.warning('最多同时对比 4 个 Offer，请先删除一项')
+    return
+  }
+  const cleanCity = (j.city || '北京').replace(/市$/, '').split(/[·、,/]/)[0].trim() || '北京'
+  const preset = CITY_COST_PRESETS[cleanCity] || { rent: 2000, living: 1800 }
+  const monthly = parseMonthlyFromJob(j)
+  offers.value.push({
+    id: `offer-${Date.now()}`,
+    company: j.companyName,
+    role: j.title.slice(0, 28),
+    city: cleanCity,
+    baseMonthly: monthly,
+    months: 14,
+    signOnBonus: 0,
+    housingFundRate: 12,
+    monthlySubsidy: 1000,
+    monthlyRent: preset.rent,
+    monthlyLiving: preset.living,
+    stabilityScore: ['央国企', '银行', '事业单位'].includes(j.companyType || '') ? 9 : 7,
+    growthScore: 8,
+    wlbScore: ['央国企', '银行', '事业单位'].includes(j.companyType || '') ? 9 : 7,
+    notes: j.salaryRaw ? `原始薪资标注：${j.salaryRaw}（导入自真实岗位库，可手动微调）` : '导入自真实岗位库（薪资面议，请按实际 Offer 调整）'
+  })
+  importOpen.value = false
+  ElMessage.success(`已导入「${j.companyName}」到对比表`)
+}
 
 // 简化中国年度综合所得个人所得税速算
 function estimateAnnualTax(taxableAnnual: number): number {
@@ -234,50 +305,61 @@ function renderChart() {
       valueFormatter: (v: any) => `${Number(v).toFixed(2)} 万/年`
     },
     legend: {
-      bottom: 0,
+      top: 0,
+      right: 6,
+      itemWidth: 10,
+      itemHeight: 10,
       textStyle: { color: '#5e5d59', fontSize: 12 }
     },
-    grid: { top: 20, left: 20, right: 24, bottom: 42, containLabel: true },
+    grid: { top: 52, left: 20, right: 24, bottom: 26, containLabel: true },
     xAxis: {
       type: 'category',
       data: names,
       axisLine: { lineStyle: { color: 'rgba(20,20,19,0.12)' } },
-      axisLabel: { color: '#141413', fontSize: 12 }
+      axisTick: { show: false },
+      axisLabel: { color: '#141413', fontSize: 12, interval: 0 }
     },
     yAxis: {
       type: 'value',
       name: '万元 / 年',
-      nameTextStyle: { color: '#87867f', fontSize: 11 },
-      splitLine: { lineStyle: { color: 'rgba(20,20,19,0.06)' } }
+      nameGap: 14,
+      nameTextStyle: { color: '#87867f', fontSize: 11.5, padding: [0, 0, 4, 0] },
+      splitLine: { lineStyle: { color: 'rgba(20,20,19,0.06)', type: 'dashed' } },
+      axisLabel: { color: '#87867f', fontSize: 11 }
     },
     series: [
       {
         name: '税前总包',
         type: 'bar',
-        barMaxWidth: 34,
-        itemStyle: { color: '#d6d3cb', borderRadius: [6, 6, 0, 0] },
-        data: evaluated.value.map((r) => Number((r.m.grossAnnual / 10000).toFixed(2)))
+        barMaxWidth: 28,
+        barGap: '22%',
+        label: { show: true, position: 'top', color: '#87867f', fontSize: 10.5, formatter: '{c}' },
+        itemStyle: { color: '#dedbd3', borderRadius: [6, 6, 0, 0] },
+        data: evaluated.value.map((r) => Number((r.m.grossAnnual / 10000).toFixed(1)))
       },
       {
         name: '税后到手现金',
         type: 'bar',
-        barMaxWidth: 34,
+        barMaxWidth: 28,
+        label: { show: true, position: 'top', color: '#141413', fontSize: 10.5, formatter: '{c}' },
         itemStyle: { color: '#141413', borderRadius: [6, 6, 0, 0] },
-        data: evaluated.value.map((r) => Number((r.m.netCashAnnual / 10000).toFixed(2)))
+        data: evaluated.value.map((r) => Number((r.m.netCashAnnual / 10000).toFixed(1)))
       },
       {
-        name: '年度预计结余（扣房租生活）',
+        name: '年度预计结余',
         type: 'bar',
-        barMaxWidth: 34,
+        barMaxWidth: 28,
+        label: { show: true, position: 'top', color: '#c96442', fontSize: 10.5, formatter: '{c}' },
         itemStyle: { color: '#c96442', borderRadius: [6, 6, 0, 0] },
-        data: evaluated.value.map((r) => Number((r.m.annualSavings / 10000).toFixed(2)))
+        data: evaluated.value.map((r) => Number((r.m.annualSavings / 10000).toFixed(1)))
       },
       {
-        name: '双边公积金资产',
+        name: '双边公积金',
         type: 'bar',
-        barMaxWidth: 34,
+        barMaxWidth: 28,
+        label: { show: true, position: 'top', color: '#0f766e', fontSize: 10.5, formatter: '{c}' },
         itemStyle: { color: '#0f766e', borderRadius: [6, 6, 0, 0] },
-        data: evaluated.value.map((r) => Number(((r.m.companyFundAnnual * 2) / 10000).toFixed(2)))
+        data: evaluated.value.map((r) => Number(((r.m.companyFundAnnual * 2) / 10000).toFixed(1)))
       }
     ]
   })
@@ -322,6 +404,10 @@ onUnmounted(() => {
         <p>自动估算五险一金、年度个税、双边公积金与城市房租生活支出，算出真正能存下来的「有效年薪」。所有数据仅保存在本地浏览器。</p>
       </div>
       <div class="oc-head-actions">
+        <button type="button" class="oc-btn import" @click="openImportModal">
+          <el-icon><Download /></el-icon>
+          <span>从在招库导入</span>
+        </button>
         <button type="button" class="oc-btn ghost" @click="resetDemo">重置示例</button>
         <button type="button" class="oc-btn primary" @click="addOffer">
           <el-icon><Plus /></el-icon>
@@ -451,6 +537,28 @@ onUnmounted(() => {
         <el-input v-model="row.offer.notes" type="textarea" :rows="2" placeholder="备注：落户、加班强度、期权归属期、通勤时长..." />
       </article>
     </section>
+
+    <!-- 从真实在招岗位库导入 Offer 弹窗 -->
+    <el-dialog v-model="importOpen" title="从真实在招岗位库导入 Offer" width="580px" align-center>
+      <div style="display:flex;gap:8px;margin-bottom:14px;">
+        <el-input v-model="importQuery" placeholder="搜企业或岗位，如：华为 / 银行 / 算法..." clearable @keyup.enter="loadImportJobs">
+          <template #prefix><el-icon><Search /></el-icon></template>
+        </el-input>
+        <el-button type="primary" :loading="importLoading" @click="loadImportJobs">搜索</el-button>
+      </div>
+      <div class="imp-list">
+        <button v-for="j in importJobs" :key="j.id" type="button" class="imp-row" @click="importJobAsOffer(j)">
+          <div class="imp-main">
+            <strong>{{ j.companyName }}</strong>
+            <small>{{ j.title }}</small>
+          </div>
+          <div class="imp-right">
+            <span>{{ j.city || '全国' }}</span>
+            <b>{{ j.salaryRaw || '面议' }}</b>
+          </div>
+        </button>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
@@ -462,7 +570,22 @@ onUnmounted(() => {
 .oc-header p { margin: 0; font-size: 13.5px; color: var(--ji-text-secondary); max-width: 660px; }
 .oc-head-actions { display: flex; gap: 10px; }
 .oc-btn { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 15px; border-radius: 10px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.oc-btn.import { background: #fdf2ec; border: 1px solid rgba(201,100,66,0.35); color: #c96442; }
+.oc-btn.import:hover { background: #c96442; color: #fff; border-color: #c96442; }
 .oc-btn.ghost { background: #ffffff; border: 1px solid rgba(20,20,19,0.14); color: var(--ji-ink); }
+.imp-list { display: flex; flex-direction: column; gap: 7px; max-height: 360px; overflow-y: auto; padding-right: 4px; }
+.imp-row {
+  width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px;
+  padding: 10px 13px; border-radius: 10px; border: 1px solid rgba(20,20,19,0.08); background: #faf9f5;
+  text-align: left; cursor: pointer;
+}
+.imp-row:hover { border-color: #c96442; background: #fff; }
+.imp-main { min-width: 0; }
+.imp-main strong { display: block; font-size: 13px; color: var(--ji-ink); }
+.imp-main small { display: block; font-size: 11.5px; color: var(--ji-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imp-right { text-align: right; white-space: nowrap; }
+.imp-right span { display: block; font-size: 11px; color: var(--ji-text-tertiary); }
+.imp-right b { font-size: 12px; color: #c96442; }
 .oc-btn.primary { background: #141413; border: 0; color: #faf9f5; }
 .oc-btn.primary:hover { background: #c96442; }
 
@@ -496,7 +619,7 @@ onUnmounted(() => {
 .cc-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
 .cc-head h3 { margin: 0; font-size: 15px; color: var(--ji-ink); }
 .cc-head span { font-size: 11.5px; color: var(--ji-text-tertiary); }
-.cc-canvas { width: 100%; height: 290px; }
+.cc-canvas { width: 100%; height: 320px; }
 
 .offer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; }
 .offer-card {
