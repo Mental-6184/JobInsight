@@ -108,6 +108,12 @@ const currentNoticePreview = computed(() => {
   return currentNotice.value.content.replace(/\s+/g, ' ').trim()
 })
 
+const heroDateLabel = computed(() => {
+  const d = new Date()
+  const wk = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()]
+  return `${d.getMonth() + 1}月${d.getDate()}日 · ${wk}`
+})
+
 function handleSearch() {
   router.push({ path: '/jobs', query: keyword.value ? { keyword: keyword.value } : {} })
 }
@@ -291,13 +297,21 @@ onUnmounted(() => {
         <!-- 主体搜索 + 雷达聚焦区 -->
         <div class="hero-grid">
           <div class="hero-copy">
-            <h1 class="hero-title">
-              用真实校招数据<br />
-              <span>精准锁定职业坐标</span>
-            </h1>
-            <p class="hero-desc">
-              聚合多源飞书校招表、企业官方直投渠道与高德地理坐标，一站式完成岗位检索、趋势研判与 AI 简历诊断。
-            </p>
+            <div class="hero-lead-panel">
+              <div class="hero-eyebrow-row">
+                <span class="hero-eyebrow">JOBINSIGHT · 职析校招工作台</span>
+                <span class="hero-eyebrow-meta">{{ heroDateLabel }}</span>
+              </div>
+
+              <h1 class="hero-title">
+                用真实校招数据<br />
+                <span class="hero-title-grad">精准锁定职业坐标</span>
+              </h1>
+
+              <p class="hero-desc">
+                聚合多源飞书校招表、企业官方直投渠道与高德地理坐标，一站式完成岗位检索、趋势研判与 AI 简历诊断。
+              </p>
+            </div>
 
             <div class="search-shell">
               <el-icon class="search-icon"><Search /></el-icon>
@@ -700,11 +714,14 @@ onUnmounted(() => {
   padding-bottom: 68px;
 }
 
-/* 一体化暖奶白上部画布 */
+/* 一体化暖奶白上部画布（柔和渐变直接铺满背景，文字无边框融为一体） */
 .hero-canvas-band {
-  background: var(--ji-surface);
+  background:
+    radial-gradient(58% 92% at 10% 34%, rgba(201, 100, 66, 0.11) 0%, rgba(226, 174, 130, 0.05) 42%, rgba(255, 255, 255, 0) 76%),
+    radial-gradient(46% 78% at 44% 12%, rgba(218, 178, 140, 0.12) 0%, rgba(255, 255, 255, 0) 70%),
+    linear-gradient(135deg, #fffcf6 0%, #fcf7f0 42%, var(--ji-surface) 78%, #faf9f5 100%);
   border-bottom: 1px solid var(--ji-border);
-  padding: 20px 0 28px;
+  padding: 18px 0 28px;
   margin-bottom: 44px;
 }
 .notice-strip {
@@ -714,9 +731,9 @@ onUnmounted(() => {
   gap: 14px;
   padding: 9px 14px;
   border-radius: 10px;
-  background: #faf9f5;
+  background: rgba(250, 249, 245, 0.88);
   border: 1px solid rgba(20, 20, 19, 0.08);
-  margin-bottom: 24px;
+  margin-bottom: 18px;
   cursor: pointer;
   transition: background-color 0.16s ease, border-color 0.16s ease;
 }
@@ -755,63 +772,86 @@ onUnmounted(() => {
 .hero-grid {
   display: grid;
   grid-template-columns: 1.08fr 0.92fr;
-  gap: 38px;
-  align-items: center;
-  margin-bottom: 26px;
+  gap: 34px;
+  align-items: stretch;
+  margin-bottom: 24px;
 }
 /* 关键：prevent grid item overflow/clipping (fixes Fig 6) */
 .hero-copy,
 .hero-radar-console {
   min-width: 0;
 }
-.hero-eyebrow {
-  display: inline-flex;
+.hero-copy {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+/* 左侧主视觉区域：完全无外框/无胶囊，字体直接与背景渐变融为一体 */
+.hero-lead-panel {
+  position: relative;
+  padding: 6px 0 0;
+  margin-bottom: 24px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.hero-eyebrow-row {
+  display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 5px 12px;
-  border-radius: 999px;
-  background: var(--ji-surface-soft);
-  color: var(--ji-primary);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
+  justify-content: space-between;
+  gap: 12px;
   margin-bottom: 16px;
 }
-.live-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #10b981;
-  animation: jiPulseRing 2s infinite;
+.hero-eyebrow {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: #8c5a44;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+}
+.hero-eyebrow-meta {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  color: #9a968e;
+  white-space: nowrap;
 }
 .hero-title {
-  margin: 0 0 14px;
-  font-size: clamp(32px, 3.8vw, 48px);
-  line-height: 1.18;
-  letter-spacing: -0.03em;
+  margin: 0 0 16px;
+  font-size: clamp(36px, 4.1vw, 52px);
+  line-height: 1.15;
+  letter-spacing: -0.032em;
   font-weight: 700;
   color: var(--ji-ink);
 }
-.hero-title span {
-  color: var(--ji-accent);
+.hero-title-grad {
+  background: linear-gradient(96deg, #9a3f22 0%, #c96442 52%, #d88a5b 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 .hero-desc {
-  margin: 0 0 22px;
-  max-width: 540px;
-  font-size: 15px;
-  line-height: 1.75;
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  max-width: 580px;
+  font-size: 14.5px;
+  line-height: 1.72;
   color: var(--ji-text-secondary);
 }
 .search-shell {
-  max-width: 580px;
+  max-width: 100%;
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 6px 6px 6px 18px;
   border-radius: 999px;
-  background: var(--ji-bg);
-  border: 1px solid var(--ji-border);
-  margin-bottom: 16px;
+  background: #ffffff;
+  border: 1px solid rgba(20, 20, 19, 0.12);
+  box-shadow: 0 8px 22px -18px rgba(20, 20, 19, 0.25);
+  margin-bottom: 14px;
 }
 .search-shell:focus-within {
   background: #ffffff;

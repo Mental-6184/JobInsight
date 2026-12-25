@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { Search } from '@element-plus/icons-vue'
-import { adminListUsersApi, adminUpdateUserRolesApi, adminUpdateUserStatusApi } from '@/api/admin'
+import { adminDeleteUserApi, adminListUsersApi, adminUpdateUserRolesApi, adminUpdateUserStatusApi } from '@/api/admin'
+import { useAuthStore } from '@/stores/auth'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import UserAvatar from '@/components/UserAvatar.vue'
+
+const authStore = useAuthStore()
 
 interface UserRow {
   id: number
@@ -72,6 +75,25 @@ async function changeRole(row: UserRow, role: string) {
     load()
   } catch {
     load()
+  }
+}
+
+async function deleteUser(row: UserRow) {
+  if (row.id === authStore.user?.userId) {
+    ElMessage.warning('不能删除当前正在登录的管理员账号')
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      `确认永久删除账号「${row.nickname || row.username}（@${row.username}）」吗？删除后该账号将无法继续登录。`,
+      '删除账号',
+      { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' }
+    )
+    await adminDeleteUserApi(row.id)
+    ElMessage.success('账号已删除')
+    load()
+  } catch {
+    // 取消或报错
   }
 }
 
@@ -152,16 +174,27 @@ onMounted(load)
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" width="100" align="right">
+        <el-table-column label="操作" width="148" align="right">
           <template #default="{ row }">
-            <button
-              type="button"
-              class="st-toggle-btn"
-              :class="{ enable: row.status !== 1 }"
-              @click="toggleStatus(row)"
-            >
-              {{ row.status === 1 ? '禁用' : '启用' }}
-            </button>
+            <div class="op-actions">
+              <button
+                type="button"
+                class="st-toggle-btn"
+                :class="{ enable: row.status !== 1 }"
+                @click="toggleStatus(row)"
+              >
+                {{ row.status === 1 ? '禁用' : '启用' }}
+              </button>
+              <button
+                type="button"
+                class="st-del-btn"
+                :disabled="row.id === authStore.user?.userId"
+                :title="row.id === authStore.user?.userId ? '不能删除当前登录账号' : '删除该账号'"
+                @click="deleteUser(row)"
+              >
+                删除
+              </button>
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -207,11 +240,30 @@ onMounted(load)
 .s-pill.off { color: #b91c1c; }
 .s-pill.off i { background: #ef4444; }
 
+.op-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .st-toggle-btn {
   height: 26px; padding: 0 11px; border-radius: 6px; font-size: 11.5px; font-weight: 600; cursor: pointer;
   border: 1px solid rgba(185,28,28,0.22); background: #fef2f2; color: #b91c1c;
 }
 .st-toggle-btn.enable { border-color: rgba(15,118,110,0.25); background: #ecfdf5; color: #0f766e; }
+.st-del-btn {
+  height: 26px; padding: 0 10px; border-radius: 6px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+  border: 1px solid rgba(20,20,19,0.12); background: #faf9f5; color: #5e5d59;
+  transition: all 0.14s ease;
+}
+.st-del-btn:hover:not(:disabled) {
+  border-color: #b91c1c;
+  background: #b91c1c;
+  color: #ffffff;
+}
+.st-del-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
 
 @media (max-width: 900px) { .au-stats { grid-template-columns: 1fr 1fr; } }
 </style>

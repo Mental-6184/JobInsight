@@ -89,6 +89,7 @@ public class SchemaMigrationRunner implements CommandLineRunner {
         migratePromoterRole();
         migrateAiTables();
         migrateMusicTable();
+        migrateTreeHoleTable();
         reclassifyCompanies();
         fixAnnualSalaryOutliers();
         reparseUnparsedSalaries();
@@ -599,5 +600,50 @@ public class SchemaMigrationRunner implements CommandLineRunner {
             );
         }
         log.info("Seeded {} music tracks (3 original gentle ambient MP3s + 15 upload slots)", seedTracks.length);
+    }
+
+    private void migrateTreeHoleTable() {
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS tree_hole_note (
+                  id BIGINT NOT NULL AUTO_INCREMENT,
+                  content VARCHAR(280) NOT NULL COMMENT '便签内容',
+                  mood VARCHAR(24) NOT NULL DEFAULT '暖心' COMMENT '心情标签',
+                  paper_color VARCHAR(16) NOT NULL DEFAULT '#fffdf8' COMMENT '便签纸色',
+                  nickname VARCHAR(40) NOT NULL DEFAULT '晚风旅人' COMMENT '匿名署名',
+                  user_id BIGINT DEFAULT NULL COMMENT '发帖用户ID（可为空表示访客匿名）',
+                  hug_count INT NOT NULL DEFAULT 0 COMMENT '抱抱数',
+                  empathy_count INT NOT NULL DEFAULT 0 COMMENT '同感数',
+                  pinned TINYINT NOT NULL DEFAULT 0 COMMENT '是否置顶',
+                  status TINYINT NOT NULL DEFAULT 1 COMMENT '1公开 0隐藏',
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  deleted TINYINT NOT NULL DEFAULT 0,
+                  PRIMARY KEY (id),
+                  KEY idx_tree_hole_mood_time (mood, created_at)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='每日一句与深夜树洞便签墙'
+                """);
+
+        Integer count = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM tree_hole_note WHERE deleted = 0", Integer.class);
+        if (count != null && count > 0) {
+            return;
+        }
+
+        Object[][] seeds = new Object[][]{
+                {"欢迎来到深夜树洞。不管今天过得好不好，都可以在这里留一张小纸条，或者给陌生人一个抱抱。", "暖心", "#fdf3ed", "职析小纸条", 28, 19, 1},
+                {"刚打开雨声白噪音配着纯音写完一份文档，突然觉得晚上十一点也没那么吵了。", "暖心", "#eef5f3", "晚风旅人", 14, 11, 0},
+                {"今天其实什么大进展都没有，但按时吃了晚饭、喝了温水，还看了十分钟晚霞。", "开心", "#fffdf8", "晨光早行人", 12, 9, 0},
+                {"有时候真的很羡慕那些目标特别清晰的人，不过转念一想，边走边看好像也可以。", "迷茫", "#f3f1fa", "窗边读书人", 17, 23, 0},
+                {"这周连续忙了好几天，只想在周末安安静静睡到自然醒，什么消息都不看。", "疲惫", "#fffdf8", "夜归猫", 21, 26, 0},
+                {"路过楼下便利店买了一杯热可可，店员还多送了一句晚安，瞬间被治愈。", "暖心", "#fdf3ed", "街角咖啡师", 16, 8, 0},
+                {"希望正在熬夜的你也能早点关灯，明天一定会比今天轻松一点点。", "晚安", "#f3f1fa", "熬夜小星星", 25, 14, 0},
+                {"把番茄钟开到 25 分钟居然真的看进去了，谢谢这个小角落。", "开心", "#eef5f3", "安静写字员", 9, 6, 0}
+        };
+        for (Object[] row : seeds) {
+            jdbcTemplate.update(
+                    "INSERT INTO tree_hole_note (content, mood, paper_color, nickname, hug_count, empathy_count, pinned, status) " +
+                            "VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
+                    row
+            );
+        }
+        log.info("Seeded {} tree hole mood notes", seeds.length);
     }
 }

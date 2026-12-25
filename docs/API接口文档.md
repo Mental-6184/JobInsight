@@ -3,7 +3,7 @@
 ## 1. 接口规范
 
 - **Base URL**：`/api/v1`
-- **认证方式**：`Authorization: Bearer <JWT>`（仅 `/api/v1/health`、`/api/v1/auth/captcha|login|register`、`/api/v1/notices/public`、`/api/v1/stats/overview|company-showcase|ip-info` 及 OpenAPI 文档可匿名访问，其余业务接口需登录认证）
+- **认证方式**：`Authorization: Bearer <JWT>`（仅 `/api/v1/health`、`/api/v1/auth/captcha|login|register`、`/api/v1/notices/public`、`/api/v1/music/tracks`、`/api/v1/music/files/**`、`/api/v1/tree-hole/**`、`/api/v1/stats/overview|company-showcase|ip-info` 及 OpenAPI 文档可匿名访问，其余业务接口需登录认证）
 - **统一响应结构**：
 ```json
 {
@@ -78,7 +78,7 @@
 - `POST /api/v1/admin/geo/complete` — 手动触发地理编码补全（限流 QPS ≤ 2）
 - `GET/POST/DELETE /api/v1/admin/sensitive-words` — 敏感词管理（`OPERATOR`/`ADMIN`）
 - `GET/POST/DELETE /api/v1/admin/notices` — 系统公告管理（`OPERATOR`/`ADMIN`）
-- `GET /api/v1/admin/users` / `PUT /api/v1/admin/users/{id}/status` / `PUT /api/v1/admin/users/{id}/roles` — 用户与角色管理（仅 `ADMIN`）
+- `GET /api/v1/admin/users` / `PUT /api/v1/admin/users/{id}/status` / `PUT /api/v1/admin/users/{id}/roles` / `DELETE /api/v1/admin/users/{id}` — 用户与角色管理及安全删除账号（仅 `ADMIN`；禁止删除当前登录账号及最后一名启用管理员，写入 `USER / DELETE_USER` 审计日志）
 - `GET /api/v1/admin/audit-logs` / `GET/PUT /api/v1/admin/configs` — 审计日志与脱敏参数配置（仅 `ADMIN`）
 - `GET/POST/PUT/DELETE /api/v1/admin/ai/models` — AI 模型配置管理（API Key AES-256-GCM 加密落库、`baseUrl` 经 SSRF 校验，仅 `ADMIN`）
 - `GET/PUT /api/v1/admin/ai/agents/{agentCode}` / `GET /api/v1/admin/ai/databases` — Agent 角色权限与授权数据库范围配置（仅 `ADMIN`）
@@ -90,3 +90,10 @@
 - `GET /api/v1/admin/music/tracks` — 获取全部曲目（含待上传槽位与停用项，`OPERATOR`/`ADMIN`）
 - `POST /api/v1/admin/music/upload` — 上传本地 `.mp3` 文件（魔数校验 `ID3` / MPEG sync，≤ 15MB，UUID 命名落盘，`OPERATOR`/`ADMIN`）
 - `POST /api/v1/admin/music/tracks` / `PUT /api/v1/admin/music/tracks/{id}` / `DELETE /api/v1/admin/music/tracks/{id}` — 曲目 CRUD 与绑定 MP3（`OPERATOR`/`ADMIN`）
+
+### 2.9 每日一句与深夜树洞便签墙 (`/api/v1/tree-hole`, `/api/v1/admin/tree-hole`)
+- `GET /api/v1/tree-hole/quote?random=false` — 公开接口，获取每日一句温柔日签（`random=true` 随机换一句）
+- `GET /api/v1/tree-hole/notes?mood=&page=1&size=24` — 公开接口，分页查询深夜树洞便签墙（置顶优先 + 最新排序）
+- `POST /api/v1/tree-hole/notes` — 公开接口，投递匿名心情便签（限流 10/min，240 字内，经敏感词校验并随机分配默认匿名署名）
+- `POST /api/v1/tree-hole/notes/{id}/react?type=hug|empathy` — 公开接口，原子递增「抱抱」或「同感」计数（限流 60/min）
+- `DELETE /api/v1/admin/tree-hole/notes/{id}` — 逻辑删除/移除不当便签（`OPERATOR`/`ADMIN`）

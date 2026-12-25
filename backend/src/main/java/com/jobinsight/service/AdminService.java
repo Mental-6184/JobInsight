@@ -336,6 +336,42 @@ public class AdminService {
         auditLogService.record("USER", "UPDATE_ROLES", "sys_user", String.valueOf(userId), "roles=" + roleCodes, "SUCCESS");
     }
 
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteUser(Long userId, Long operatorId) {
+        if (operatorId != null && operatorId.equals(userId)) {
+            throw new BusinessException(400, "不能删除当前正在登录的管理员账号");
+        }
+        SysUser user = userMapper.selectById(userId);
+        if (user == null) {
+            throw new BusinessException(404, "用户不存在");
+        }
+        List<SysRole> userRoles = roleMapper.selectRolesByUserId(userId);
+        boolean isTargetAdmin = userRoles.stream().anyMatch(r -> "ROLE_ADMIN".equals(r.getRoleCode()));
+        if (isTargetAdmin) {
+            SysRole adminRole = roleMapper.selectOne(new LambdaQueryWrapper<SysRole>().eq(SysRole::getRoleCode, "ROLE_ADMIN"));
+            if (adminRole != null) {
+                List<SysUserRole> adminBindings = userRoleMapper.selectList(
+                        new LambdaQueryWrapper<SysUserRole>().eq(SysUserRole::getRoleId, adminRole.getId()));
+                long otherActiveAdmins = adminBindings.stream()
+                        .map(SysUserRole::getUserId)
+                        .filter(id -> !id.equals(userId))
+                        .distinct()
+                        .filter(id -> {
+                            SysUser other = userMapper.selectById(id);
+                            return other != null && Integer.valueOf(1).equals(other.getStatus());
+                        })
+                        .count();
+                if (otherActiveAdmins == 0) {
+                    throw new BusinessException(400, "系统至少需要保留一名启用中的管理员账号");
+                }
+            }
+        }
+        userRoleMapper.delete(new LambdaQueryWrapper<SysUserRole>().eq(SysUserRole::getUserId, userId));
+        userMapper.deleteById(userId);
+        auditLogService.record("USER", "DELETE_USER", "sys_user", String.valueOf(userId),
+                "username=" + user.getUsername(), "SUCCESS");
+    }
+
     public PageResult<AuditLog> listAuditLogs(int page, int size) {
         Page<AuditLog> p = auditLogMapper.selectPage(
                 new Page<>(Math.max(page, 1), Math.min(size, 50)),

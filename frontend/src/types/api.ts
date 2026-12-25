@@ -451,6 +451,30 @@ export interface MusicTrack {
   updatedAt?: string
 }
 
+export type TreeHoleMood = '暖心' | '迷茫' | '疲惫' | '开心' | '晚安'
+
+export interface DailyQuote {
+  date: string
+  text: string
+  author: string
+  tag: string
+  index?: number
+}
+
+export interface TreeHoleNote {
+  id: number
+  content: string
+  mood: TreeHoleMood
+  paperColor: string
+  nickname: string
+  userId?: number | null
+  hugCount: number
+  empathyCount: number
+  pinned: number
+  status: number
+  createdAt: string
+}
+
 export interface SyncTaskLog {
   id: number
   sourceType: string

@@ -8,14 +8,23 @@ import {
   ArrowRight,
   Close,
   List,
-  Headset
+  Headset,
+  RefreshRight
 } from '@element-plus/icons-vue'
 import { getPublicMusicTracksApi } from '@/api/music'
 import { useAuthStore } from '@/stores/auth'
 import type { MusicCategory, MusicTrack } from '@/types/api'
+import {
+  AMBIENT_CHANNELS,
+  AMBIENT_PRESETS,
+  ambientEngine,
+  type AmbientChannelId
+} from '@/utils/ambientAudio'
 import { ElMessage } from 'element-plus'
 
 type PlayMode = 'list' | 'single' | 'shuffle'
+type DockTab = 'music' | 'ambient' | 'focus'
+type PomoPhase = 'focus' | 'break'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -46,8 +55,201 @@ const dockRef = ref<HTMLElement | null>(null)
 const audioRef = ref<HTMLAudioElement | null>(null)
 const tracks = ref<MusicTrack[]>(fallbackTracks)
 const expanded = ref(false)
+const activeTab = ref<DockTab>('music')
 const showPlaylist = ref(false)
 const activeCategory = ref<'ALL' | MusicCategory>('ALL')
+
+// 白噪音混音器状态（音量持久化，首次互动时懒启动 Web Audio）
+const AMBIENT_STORE_KEY = 'ji_ambient_vols'
+function loadSavedAmbient(): Record<AmbientChannelId, number> {
+  const base: Record<AmbientChannelId, number> = { rain: 0, cafe: 0, fire: 0, night: 0, pages: 0 }
+  try {
+    const raw = localStorage.getItem(AMBIENT_STORE_KEY)
+    if (!raw) return base
+    const parsed = JSON.parse(raw) as Partial<Record<AmbientChannelId, number>>
+    for (const ch of AMBIENT_CHANNELS) {
+      const v = Number(parsed[ch.id] ?? 0)
+      if (Number.isFinite(v)) base[ch.id] = Math.max(0, Math.min(1, v))
+    }
+  } catch { /* ignore */ }
+  return base
+}
+const ambientVols = ref<Record<AmbientChannelId, number>>(loadSavedAmbient())
+const activeAmbientCount = computed(() =>
+  AMBIENT_CHANNELS.filter((c) => ambientVols.value[c.id] > 0.01).length
+)
+const isAmbientAudible = ref(false)
+
+function persistAmbient() {
+  localStorage.setItem(AMBIENT_STORE_KEY, JSON.stringify(ambientVols.value))
+}
+function onAmbientInput(id: AmbientChannelId, e: Event) {
+  const val = Number((e.target as HTMLInputElement).value)
+  ambientVols.value = { ...ambientVols.value, [id]: val }
+  ambientEngine.setVolume(id, val)
+  ambientEngine.setMuted(muted.value)
+  isAmbientAudible.value = ambientEngine.hasActive()
+  persistAmbient()
+}
+function applyAmbientPreset(vols: Partial<Record<AmbientChannelId, number>>) {
+  const next: Record<AmbientChannelId, number> = { rain: 0, cafe: 0, fire: 0, night: 0, pages: 0 }
+  for (const ch of AMBIENT_CHANNELS) {
+    next[ch.id] = vols[ch.id] ?? 0
+  }
+  ambientVols.value = next
+  ambientEngine.applyPreset(next)
+  ambientEngine.setMuted(muted.value)
+  isAmbientAudible.value = ambientEngine.hasActive()
+  persistAmbient()
+}
+function clearAmbient() {
+  applyAmbientPreset({})
+}
+function resumeSavedAmbientIfAny() {
+  const hasSaved = AMBIENT_CHANNELS.some((c) => ambientVols.value[c.id] > 0.01)
+  if (hasSaved && !isAmbientAudible.value) {
+    ambientEngine.applyPreset(ambientVols.value)
+    ambientEngine.setMuted(muted.value)
+    isAmbientAudible.value = ambientEngine.hasActive()
+  }
+}
+
+// 番茄钟 / 专注伴学状态
+const pomoPresets = [
+  { label: '15/3', focus: 15, rest: 3 },
+  { label: '25/5', focus: 25, rest: 5 },
+  { label: '45/10', focus: 45, rest: 10 }
+]
+const focusMinutes = ref<number>(Number(localStorage.getItem('ji_pomo_focus_min') || 25))
+const breakMinutes = ref<number>(Number(localStorage.getItem('ji_pomo_break_min') || 5))
+const pomoPhase = ref<PomoPhase>('focus')
+const pomoSecondsLeft = ref<number>(focusMinutes.value * 60)
+const pomoRunning = ref(false)
+const pomoLinkMusic = ref<boolean>(localStorage.getItem('ji_pomo_link_music') !== '0')
+let pomoTimer: number | undefined
+
+function todayKey(): string {
+  const d = new Date()
+  return `ji_pomo_stats_${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+function loadTodayPomo(): { count: number; minutes: number } {
+  try {
+    const raw = localStorage.getItem(todayKey())
+    if (raw) {
+      const p = JSON.parse(raw) as { count?: number; minutes?: number }
+      return { count: Number(p.count || 0), minutes: Number(p.minutes || 0) }
+    }
+  } catch { /* ignore */ }
+  return { count: 0, minutes: 0 }
+}
+const pomoToday = ref(loadTodayPomo())
+function saveTodayPomo() {
+  localStorage.setItem(todayKey(), JSON.stringify(pomoToday.value))
+}
+
+const pomoTotalSeconds = computed(() =>
+  (pomoPhase.value === 'focus' ? focusMinutes.value : breakMinutes.value) * 60
+)
+const pomoProgress = computed(() => {
+  if (!pomoTotalSeconds.value) return 0
+  return Math.max(0, Math.min(1, 1 - pomoSecondsLeft.value / pomoTotalSeconds.value))
+})
+const pomoRingDashOffset = computed(() => {
+  const circ = 2 * Math.PI * 44
+  return circ * (1 - pomoProgress.value)
+})
+const pomoClockText = computed(() => fmtTime(pomoSecondsLeft.value))
+
+function applyPomoPreset(f: number, r: number) {
+  focusMinutes.value = f
+  breakMinutes.value = r
+  localStorage.setItem('ji_pomo_focus_min', String(f))
+  localStorage.setItem('ji_pomo_break_min', String(r))
+  pausePomodoro()
+  pomoPhase.value = 'focus'
+  pomoSecondsLeft.value = f * 60
+}
+
+function nudgeCurrentMinutes(delta: number) {
+  if (pomoRunning.value) return
+  if (pomoPhase.value === 'focus') {
+    focusMinutes.value = Math.max(5, Math.min(90, focusMinutes.value + delta))
+    localStorage.setItem('ji_pomo_focus_min', String(focusMinutes.value))
+    pomoSecondsLeft.value = focusMinutes.value * 60
+  } else {
+    breakMinutes.value = Math.max(1, Math.min(30, breakMinutes.value + delta))
+    localStorage.setItem('ji_pomo_break_min', String(breakMinutes.value))
+    pomoSecondsLeft.value = breakMinutes.value * 60
+  }
+}
+
+function togglePomoLinkMusic() {
+  pomoLinkMusic.value = !pomoLinkMusic.value
+  localStorage.setItem('ji_pomo_link_music', pomoLinkMusic.value ? '1' : '0')
+}
+
+function pausePomodoro() {
+  pomoRunning.value = false
+  if (pomoTimer) {
+    window.clearInterval(pomoTimer)
+    pomoTimer = undefined
+  }
+}
+
+function resetPomodoro() {
+  pausePomodoro()
+  pomoSecondsLeft.value = pomoTotalSeconds.value
+}
+
+function completePomoPhase() {
+  pausePomodoro()
+  ambientEngine.playWindChime()
+  if (pomoPhase.value === 'focus') {
+    pomoToday.value = {
+      count: pomoToday.value.count + 1,
+      minutes: pomoToday.value.minutes + focusMinutes.value
+    }
+    saveTodayPomo()
+    ElMessage.success(`完成 1 个专注番茄（+${focusMinutes.value} 分钟），起身喝口水小憩一下吧`)
+    pomoPhase.value = 'break'
+    pomoSecondsLeft.value = breakMinutes.value * 60
+  } else {
+    ElMessage.info('小憩结束，准备好可以开启下一轮专注')
+    pomoPhase.value = 'focus'
+    pomoSecondsLeft.value = focusMinutes.value * 60
+  }
+}
+
+function skipPomoPhase() {
+  pausePomodoro()
+  pomoPhase.value = pomoPhase.value === 'focus' ? 'break' : 'focus'
+  pomoSecondsLeft.value = pomoTotalSeconds.value
+}
+
+function togglePomodoro() {
+  if (pomoRunning.value) {
+    pausePomodoro()
+    return
+  }
+  if (pomoPhase.value === 'focus' && pomoLinkMusic.value) {
+    if (!isPlaying.value && !isAmbientAudible.value) {
+      const hasSavedAmb = AMBIENT_CHANNELS.some((c) => ambientVols.value[c.id] > 0.01)
+      if (hasSavedAmb) {
+        resumeSavedAmbientIfAny()
+      } else {
+        togglePlay()
+      }
+    }
+  }
+  pomoRunning.value = true
+  pomoTimer = window.setInterval(() => {
+    if (pomoSecondsLeft.value <= 1) {
+      completePomoPhase()
+      return
+    }
+    pomoSecondsLeft.value -= 1
+  }, 1000)
+}
 
 const currentTrackId = ref<number>(fallbackTracks[0].id)
 const isPlaying = ref(false)
@@ -173,6 +375,7 @@ function cyclePlayMode() {
 function toggleMute() {
   muted.value = !muted.value
   applyAudioVolume()
+  ambientEngine.setMuted(muted.value)
 }
 
 function onVolumeInput(e: Event) {
@@ -216,6 +419,7 @@ watch(volume, () => applyAudioVolume())
 
 function openPlayer() {
   showPlaylist.value = false
+  activeTab.value = 'music'
   expanded.value = true
 }
 
@@ -244,6 +448,8 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  pausePomodoro()
+  ambientEngine.destroy()
   window.removeEventListener('ji-music-updated', fetchTracks)
   document.removeEventListener('pointerdown', handleOutsideClick)
   document.removeEventListener('keydown', handleEscKey)
@@ -264,30 +470,40 @@ onUnmounted(() => {
 
     <!-- 收起/展开平滑弹簧过渡（以右下角黑胶圆钮为锚点缩放展开） -->
     <Transition name="ji-music-morph" mode="out-in">
-      <!-- 收起态：右下角极简黑胶小圆钮 -->
-      <button
-        v-if="!expanded"
-        key="fab"
-        type="button"
-        class="music-fab"
-        :class="{ playing: isPlaying }"
-        :title="currentTrack ? `${isPlaying ? '正在播放' : '点击展开播放器'}：${currentTrack.title} - ${currentTrack.artist}` : '背景音乐'"
-        aria-label="打开背景音乐播放器"
-        @click="openPlayer"
-      >
-        <span class="fab-vinyl">
-          <span class="fab-groove" />
-          <span class="fab-center" />
-        </span>
-        <span v-if="isPlaying" class="fab-eq" aria-hidden="true">
-          <i /><i /><i />
-        </span>
-      </button>
+      <!-- 收起态：右下角极简黑胶小圆钮 + 专注运行中倒计时微标 -->
+      <div v-if="!expanded" key="fab" class="fab-wrap">
+        <button
+          v-if="pomoRunning"
+          type="button"
+          class="fab-pomo-pill"
+          title="专注计时运行中，点击打开"
+          @click="expanded = true; activeTab = 'focus'; showPlaylist = false"
+        >
+          <i class="fpp-dot" />
+          <span>{{ pomoClockText }}</span>
+        </button>
+        <button
+          type="button"
+          class="music-fab"
+          :class="{ playing: isPlaying || isAmbientAudible }"
+          :title="currentTrack ? `${isPlaying ? '正在播放' : '点击展开播放器'}：${currentTrack.title} - ${currentTrack.artist}` : '背景音乐'"
+          aria-label="打开背景音乐播放器"
+          @click="openPlayer"
+        >
+          <span class="fab-vinyl">
+            <span class="fab-groove" />
+            <span class="fab-center" />
+          </span>
+          <span v-if="isPlaying || isAmbientAudible" class="fab-eq" aria-hidden="true">
+            <i /><i /><i />
+          </span>
+        </button>
+      </div>
 
-      <!-- 展开态：暖纸极简悬浮音乐卡片 -->
+      <!-- 展开态：暖纸极简悬浮音乐 / 白噪音 / 番茄钟卡片 -->
       <div v-else key="card" class="music-card" role="region" aria-label="背景音乐播放器">
       <div class="mc-top">
-        <div class="mc-cover" :class="{ spinning: isPlaying }">
+        <div class="mc-cover" :class="{ spinning: isPlaying || isAmbientAudible }">
           <span class="mc-cover-ring" />
           <span class="mc-cover-core" />
         </div>
@@ -297,11 +513,15 @@ onUnmounted(() => {
             <strong :title="currentTrack?.title">{{ currentTrack?.title || '暂无曲目' }}</strong>
             <span v-if="currentTrack" class="mc-cat-tag">{{ categoryNames[currentTrack.category] || '纯音' }}</span>
           </div>
-          <small>{{ currentTrack?.artist || '请在后台上传 MP3' }}</small>
+          <small>
+            {{ currentTrack?.artist || '请在后台上传 MP3' }}
+            <template v-if="isAmbientAudible && activeAmbientCount"> · 混音 {{ activeAmbientCount }}</template>
+          </small>
         </div>
 
         <div class="mc-win-btns">
           <button
+            v-if="activeTab === 'music'"
             type="button"
             class="mc-icon-btn"
             :class="{ active: showPlaylist }"
@@ -321,118 +541,287 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- 进度拖动条 -->
-      <div class="mc-progress">
-        <span class="mc-time">{{ fmtTime(currentTime) }}</span>
-        <div class="mc-range-wrap">
-          <input
-            type="range"
-            min="0"
-            max="100"
-            step="0.5"
-            :value="progressPct"
-            class="mc-range"
-            aria-label="播放进度"
-            @input="onSeekInput"
-          />
-          <i class="mc-range-fill" :style="{ width: `${progressPct}%` }" />
-        </div>
-        <span class="mc-time">{{ fmtTime(duration || currentTrack?.durationSec || 0) }}</span>
-      </div>
-
-      <!-- 播放控制 + 音量调节 -->
-      <div class="mc-controls">
-        <button type="button" class="mc-mode-btn" :title="`当前模式：${modeLabel}（点击切换）`" @click="cyclePlayMode">
-          {{ playMode === 'single' ? '单曲' : (playMode === 'shuffle' ? '随机' : '顺序') }}
+      <!-- 轻量底线 tab：音乐 / 白噪音 / 专注 -->
+      <div class="mc-tabs" role="tablist" aria-label="播放器模式">
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'music'"
+          class="mc-tab"
+          :class="{ active: activeTab === 'music' }"
+          @click="activeTab = 'music'"
+        >
+          音乐
         </button>
-
-        <div class="mc-transport">
-          <button type="button" class="mc-nav-btn" aria-label="上一首" @click="stepTrack(-1)">
-            <el-icon><ArrowLeft /></el-icon>
-          </button>
-          <button
-            type="button"
-            class="mc-play-btn"
-            :class="{ playing: isPlaying }"
-            :aria-label="isPlaying ? '暂停' : '播放'"
-            @click="togglePlay"
-          >
-            <el-icon><VideoPause v-if="isPlaying" /><VideoPlay v-else /></el-icon>
-          </button>
-          <button type="button" class="mc-nav-btn" aria-label="下一首" @click="stepTrack(1)">
-            <el-icon><ArrowRight /></el-icon>
-          </button>
-        </div>
-
-        <div class="mc-vol">
-          <button type="button" class="mc-vol-btn" :title="muted || volume === 0 ? '取消静音' : '静音'" @click="toggleMute">
-            <el-icon><Headset /></el-icon>
-            <span v-if="muted || volume === 0" class="vol-slash" />
-          </button>
-          <input
-            type="range"
-            min="0"
-            max="1"
-            step="0.02"
-            :value="muted ? 0 : volume"
-            class="mc-vol-slider"
-            aria-label="音量"
-            @input="onVolumeInput"
-          />
-        </div>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'ambient'"
+          class="mc-tab"
+          :class="{ active: activeTab === 'ambient' }"
+          @click="activeTab = 'ambient'; showPlaylist = false"
+        >
+          白噪音
+          <span v-if="activeAmbientCount" class="mc-tab-dot" />
+        </button>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'focus'"
+          class="mc-tab"
+          :class="{ active: activeTab === 'focus' }"
+          @click="activeTab = 'focus'; showPlaylist = false"
+        >
+          专注
+          <span v-if="pomoRunning" class="mc-tab-clock">{{ pomoClockText }}</span>
+        </button>
       </div>
 
-      <!-- 歌单与分类（平滑展开/收起） -->
-      <Transition name="ji-playlist-slide">
-        <div v-if="showPlaylist" class="mc-playlist-wrap">
-          <div class="mc-cats">
+      <Transition name="ji-list-fade" mode="out-in">
+        <!-- TAB 1: 音乐 -->
+        <div v-if="activeTab === 'music'" key="tab-music" class="mc-tab-pane">
+          <!-- 进度拖动条 -->
+          <div class="mc-progress">
+            <span class="mc-time">{{ fmtTime(currentTime) }}</span>
+            <div class="mc-range-wrap">
+              <input
+                type="range"
+                min="0"
+                max="100"
+                step="0.5"
+                :value="progressPct"
+                class="mc-range"
+                aria-label="播放进度"
+                @input="onSeekInput"
+              />
+              <i class="mc-range-fill" :style="{ width: `${progressPct}%` }" />
+            </div>
+            <span class="mc-time">{{ fmtTime(duration || currentTrack?.durationSec || 0) }}</span>
+          </div>
+
+          <!-- 播放控制 + 音量调节 -->
+          <div class="mc-controls">
+            <button type="button" class="mc-mode-btn" :title="`当前模式：${modeLabel}（点击切换）`" @click="cyclePlayMode">
+              {{ playMode === 'single' ? '单曲' : (playMode === 'shuffle' ? '随机' : '顺序') }}
+            </button>
+
+            <div class="mc-transport">
+              <button type="button" class="mc-nav-btn" aria-label="上一首" @click="stepTrack(-1)">
+                <el-icon><ArrowLeft /></el-icon>
+              </button>
+              <button
+                type="button"
+                class="mc-play-btn"
+                :class="{ playing: isPlaying }"
+                :aria-label="isPlaying ? '暂停' : '播放'"
+                @click="togglePlay"
+              >
+                <el-icon><VideoPause v-if="isPlaying" /><VideoPlay v-else /></el-icon>
+              </button>
+              <button type="button" class="mc-nav-btn" aria-label="下一首" @click="stepTrack(1)">
+                <el-icon><ArrowRight /></el-icon>
+              </button>
+            </div>
+
+            <div class="mc-vol">
+              <button type="button" class="mc-vol-btn" :title="muted || volume === 0 ? '取消静音' : '静音'" @click="toggleMute">
+                <el-icon><Headset /></el-icon>
+                <span v-if="muted || volume === 0" class="vol-slash" />
+              </button>
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step="0.02"
+                :value="muted ? 0 : volume"
+                class="mc-vol-slider"
+                aria-label="音量"
+                @input="onVolumeInput"
+              />
+            </div>
+          </div>
+
+          <!-- 歌单与分类（平滑展开/收起） -->
+          <Transition name="ji-playlist-slide">
+            <div v-if="showPlaylist" class="mc-playlist-wrap">
+              <div class="mc-cats">
+                <button
+                  v-for="cat in categoryMeta"
+                  :key="cat.key"
+                  type="button"
+                  class="mc-cat-btn"
+                  :class="{ active: activeCategory === cat.key }"
+                  @click="activeCategory = cat.key"
+                >
+                  {{ cat.label }}
+                </button>
+              </div>
+
+              <Transition name="ji-list-fade" mode="out-in">
+                <div :key="activeCategory" class="mc-list">
+                  <div
+                    v-if="activeCategory !== 'ALL' && activeCategory !== 'INSTRUMENTAL' && !filteredTracks.some((t) => Boolean(t.fileUrl))"
+                    class="mc-copyright-banner"
+                  >
+                    <span>受版权保护未预置商用音源，上传本地 MP3 后即可播放</span>
+                    <button v-if="authStore.isOperator" type="button" @click="router.push('/admin/music')">去上传 ↗</button>
+                  </div>
+                  <button
+                    v-for="t in filteredTracks"
+                    :key="t.id"
+                    type="button"
+                    class="mc-track-row"
+                    :class="{ active: t.id === currentTrackId, empty: !t.fileUrl }"
+                    @click="selectTrack(t, true)"
+                  >
+                    <span class="mtr-indicator">
+                      <template v-if="t.id === currentTrackId && isPlaying">♪</template>
+                      <template v-else-if="t.fileUrl">▶</template>
+                      <template v-else>·</template>
+                    </span>
+                    <span class="mtr-info">
+                      <strong>{{ t.title }}</strong>
+                      <small>{{ t.artist }}</small>
+                    </span>
+                    <span v-if="t.fileUrl" class="mtr-dur">{{ t.durationSec ? fmtTime(t.durationSec) : 'MP3' }}</span>
+                    <span v-else class="mtr-pending">待上传</span>
+                  </button>
+                </div>
+              </Transition>
+
+              <div v-if="authStore.isOperator" class="mc-admin-tip">
+                <span>支持后台批量上传 MP3 自动匹配</span>
+                <button type="button" @click="router.push('/admin/music')">去管理 ↗</button>
+              </div>
+            </div>
+          </Transition>
+        </div>
+
+        <!-- TAB 2: 白噪音混音器（Web Audio 零版权实时合成） -->
+        <div v-else-if="activeTab === 'ambient'" key="tab-ambient" class="mc-tab-pane mc-ambient">
+          <div class="amb-presets">
             <button
-              v-for="cat in categoryMeta"
-              :key="cat.key"
+              v-for="p in AMBIENT_PRESETS"
+              :key="p.name"
               type="button"
-              class="mc-cat-btn"
-              :class="{ active: activeCategory === cat.key }"
-              @click="activeCategory = cat.key"
+              class="amb-preset-btn"
+              @click="applyAmbientPreset(p.vols)"
             >
-              {{ cat.label }}
+              {{ p.name }}
+            </button>
+            <button type="button" class="amb-preset-btn ghost" :disabled="!activeAmbientCount" @click="clearAmbient">
+              清空
             </button>
           </div>
 
-          <Transition name="ji-list-fade" mode="out-in">
-            <div :key="activeCategory" class="mc-list">
-              <div
-                v-if="activeCategory !== 'ALL' && activeCategory !== 'INSTRUMENTAL' && !filteredTracks.some((t) => Boolean(t.fileUrl))"
-                class="mc-copyright-banner"
-              >
-                <span>受版权保护未预置商用音源，上传本地 MP3 后即可播放</span>
-                <button v-if="authStore.isOperator" type="button" @click="router.push('/admin/music')">去上传 ↗</button>
+          <div class="amb-list">
+            <div v-for="ch in AMBIENT_CHANNELS" :key="ch.id" class="amb-row">
+              <div class="amb-label">
+                <strong>{{ ch.label }}</strong>
+                <small>{{ ch.hint }}</small>
               </div>
-              <button
-                v-for="t in filteredTracks"
-                :key="t.id"
-                type="button"
-                class="mc-track-row"
-                :class="{ active: t.id === currentTrackId, empty: !t.fileUrl }"
-                @click="selectTrack(t, true)"
-              >
-                <span class="mtr-indicator">
-                  <template v-if="t.id === currentTrackId && isPlaying">♪</template>
-                  <template v-else-if="t.fileUrl">▶</template>
-                  <template v-else>·</template>
-                </span>
-                <span class="mtr-info">
-                  <strong>{{ t.title }}</strong>
-                  <small>{{ t.artist }}</small>
-                </span>
-                <span v-if="t.fileUrl" class="mtr-dur">{{ t.durationSec ? fmtTime(t.durationSec) : 'MP3' }}</span>
-                <span v-else class="mtr-pending">待上传</span>
+              <div class="amb-slider-wrap">
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.02"
+                  :value="ambientVols[ch.id]"
+                  class="mc-range"
+                  :aria-label="`${ch.label}音量`"
+                  @input="onAmbientInput(ch.id, $event)"
+                />
+                <i class="mc-range-fill" :style="{ width: `${Math.round(ambientVols[ch.id] * 100)}%` }" />
+              </div>
+              <span class="amb-pct">{{ Math.round(ambientVols[ch.id] * 100) }}%</span>
+            </div>
+          </div>
+
+          <div class="amb-foot">
+            <span>可与背景音乐同时叠加</span>
+            <button
+              v-if="activeAmbientCount && !isAmbientAudible"
+              type="button"
+              class="amb-resume-btn"
+              @click="resumeSavedAmbientIfAny"
+            >
+              唤醒上次混音
+            </button>
+          </div>
+        </div>
+
+        <!-- TAB 3: 番茄钟 / 专注伴学 -->
+        <div v-else key="tab-focus" class="mc-tab-pane mc-focus">
+          <div class="pomo-presets">
+            <button
+              v-for="p in pomoPresets"
+              :key="p.label"
+              type="button"
+              class="pomo-preset-btn"
+              :class="{ active: focusMinutes === p.focus && breakMinutes === p.rest }"
+              @click="applyPomoPreset(p.focus, p.rest)"
+            >
+              {{ p.label }}
+            </button>
+            <button
+              type="button"
+              class="pomo-link-toggle"
+              :class="{ on: pomoLinkMusic }"
+              title="开始专注时自动轻放音乐或白噪音"
+              @click="togglePomoLinkMusic"
+            >
+              联动音乐
+            </button>
+          </div>
+
+          <div class="pomo-dial-row">
+            <div class="pomo-dial">
+              <svg viewBox="0 0 100 100" class="pomo-svg">
+                <circle cx="50" cy="50" r="44" class="pomo-track" />
+                <circle
+                  cx="50"
+                  cy="50"
+                  r="44"
+                  class="pomo-arc"
+                  :class="{ rest: pomoPhase === 'break' }"
+                  :stroke-dasharray="2 * Math.PI * 44"
+                  :stroke-dashoffset="pomoRingDashOffset"
+                />
+              </svg>
+              <div class="pomo-center">
+                <span class="pomo-phase">{{ pomoPhase === 'focus' ? '专注中' : '小憩中' }}</span>
+                <strong class="pomo-clock">{{ pomoClockText }}</strong>
+              </div>
+            </div>
+
+            <div class="pomo-side">
+              <div class="pomo-nudge">
+                <button type="button" :disabled="pomoRunning" @click="nudgeCurrentMinutes(-5)">−</button>
+                <span>{{ pomoPhase === 'focus' ? `${focusMinutes} 分钟` : `${breakMinutes} 分钟` }}</span>
+                <button type="button" :disabled="pomoRunning" @click="nudgeCurrentMinutes(5)">＋</button>
+              </div>
+              <div class="pomo-btns">
+                <button
+                  type="button"
+                  class="pomo-start-btn"
+                  :class="{ running: pomoRunning, rest: pomoPhase === 'break' }"
+                  @click="togglePomodoro"
+                >
+                  {{ pomoRunning ? '暂停' : (pomoPhase === 'focus' ? '开始专注' : '开始小憩') }}
+                </button>
+                <button type="button" class="pomo-util-btn" title="重置" @click="resetPomodoro">
+                  <el-icon><RefreshRight /></el-icon>
+                </button>
+              </div>
+              <button type="button" class="pomo-skip-btn" @click="skipPomoPhase">
+                {{ pomoPhase === 'focus' ? '切换到小憩 →' : '回到专注 →' }}
               </button>
             </div>
-          </Transition>
+          </div>
 
-          <div v-if="authStore.isOperator" class="mc-admin-tip">
-            <span>支持后台批量上传 MP3 自动匹配</span>
-            <button type="button" @click="router.push('/admin/music')">去管理 ↗</button>
+          <div class="pomo-foot">
+            <span>今日已完成 <strong>{{ pomoToday.count }}</strong> 个番茄</span>
+            <span>累计 <strong>{{ pomoToday.minutes }}</strong> 分钟</span>
           </div>
         </div>
       </Transition>
@@ -980,6 +1369,365 @@ onUnmounted(() => {
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
+}
+
+.fab-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.fab-pomo-pill {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(20, 20, 19, 0.12);
+  background: rgba(252, 251, 248, 0.95);
+  backdrop-filter: blur(12px);
+  color: #141413;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-shadow: 0 8px 20px -8px rgba(20, 20, 19, 0.25);
+  cursor: pointer;
+}
+.fpp-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #c96442;
+  animation: jiPulseDot 1.6s ease-in-out infinite;
+}
+
+/* 轻量底线 tab */
+.mc-tabs {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border-bottom: 1px solid rgba(20, 20, 19, 0.08);
+  padding: 0 2px;
+}
+.mc-tab {
+  position: relative;
+  border: 0;
+  background: transparent;
+  padding: 4px 0 7px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #7c7b74;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: color 0.15s ease;
+}
+.mc-tab:hover {
+  color: #141413;
+}
+.mc-tab.active {
+  color: #141413;
+  font-weight: 600;
+}
+.mc-tab.active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: #141413;
+}
+.mc-tab-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #c96442;
+}
+.mc-tab-clock {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+  color: #c96442;
+}
+.mc-tab-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* 白噪音混音器 */
+.amb-presets {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.amb-preset-btn {
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(20, 20, 19, 0.1);
+  background: #faf9f5;
+  color: #3d3d3a;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.amb-preset-btn:hover:not(:disabled) {
+  border-color: #141413;
+  color: #141413;
+}
+.amb-preset-btn.ghost {
+  margin-left: auto;
+  border-color: transparent;
+  background: transparent;
+  color: #87867f;
+}
+.amb-preset-btn.ghost:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.amb-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.amb-row {
+  display: grid;
+  grid-template-columns: 76px 1fr 34px;
+  align-items: center;
+  gap: 8px;
+}
+.amb-label strong {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: #141413;
+  line-height: 1.2;
+}
+.amb-label small {
+  display: block;
+  font-size: 10px;
+  color: #87867f;
+  line-height: 1.2;
+}
+.amb-slider-wrap {
+  position: relative;
+  height: 16px;
+  display: flex;
+  align-items: center;
+}
+.amb-pct {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+  color: #7c7b74;
+  text-align: right;
+}
+.amb-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: #87867f;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(20, 20, 19, 0.08);
+}
+.amb-resume-btn {
+  border: 0;
+  background: transparent;
+  color: #c96442;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* 番茄钟 / 专注伴学 */
+.pomo-presets {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.pomo-preset-btn {
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(20, 20, 19, 0.1);
+  background: #faf9f5;
+  color: #5e5d59;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.pomo-preset-btn.active {
+  background: #141413;
+  border-color: #141413;
+  color: #faf9f5;
+}
+.pomo-link-toggle {
+  margin-left: auto;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(20, 20, 19, 0.1);
+  background: transparent;
+  color: #87867f;
+  font-size: 10.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.pomo-link-toggle.on {
+  border-color: rgba(201, 100, 66, 0.35);
+  background: #fdf3ed;
+  color: #b85334;
+}
+.pomo-dial-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 2px 0;
+}
+.pomo-dial {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  flex-shrink: 0;
+}
+.pomo-svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+.pomo-track {
+  fill: none;
+  stroke: rgba(20, 20, 19, 0.08);
+  stroke-width: 4.5;
+}
+.pomo-arc {
+  fill: none;
+  stroke: #c96442;
+  stroke-width: 4.5;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.5s linear, stroke 0.25s ease;
+}
+.pomo-arc.rest {
+  stroke: #0f766e;
+}
+.pomo-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+.pomo-phase {
+  font-size: 10px;
+  color: #7c7b74;
+}
+.pomo-clock {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 19px;
+  font-weight: 700;
+  color: #141413;
+  letter-spacing: -0.02em;
+}
+.pomo-side {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pomo-nudge {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3px 6px;
+  border-radius: 7px;
+  background: #f5f4ef;
+  font-size: 11.5px;
+  color: #3d3d3a;
+}
+.pomo-nudge button {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 5px;
+  background: #ffffff;
+  color: #141413;
+  cursor: pointer;
+  font-weight: 600;
+}
+.pomo-nudge button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.pomo-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pomo-start-btn {
+  flex: 1;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: #141413;
+  color: #faf9f5;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.pomo-start-btn.running {
+  background: #c96442;
+}
+.pomo-start-btn.rest:not(.running) {
+  background: #0f766e;
+}
+.pomo-util-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid rgba(20, 20, 19, 0.12);
+  border-radius: 8px;
+  background: #faf9f5;
+  color: #5e5d59;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.pomo-skip-btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  font-size: 11px;
+  color: #7c7b74;
+  cursor: pointer;
+}
+.pomo-skip-btn:hover {
+  color: #141413;
+}
+.pomo-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #7c7b74;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(20, 20, 19, 0.08);
+}
+.pomo-foot strong {
+  color: #141413;
+}
+
+@keyframes jiPulseDot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.8); }
 }
 
 @keyframes jiVinylSpin {

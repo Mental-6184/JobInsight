@@ -226,6 +226,13 @@ public class AdminController {
         return Result.success();
     }
 
+    @Operation(summary = "删除用户账号（仅管理员）")
+    @DeleteMapping("/users/{id}")
+    public Result<Void> deleteUser(@PathVariable Long id) {
+        adminService.deleteUser(id, SecurityUtils.getCurrentUserId());
+        return Result.success();
+    }
+
     @Operation(summary = "查询操作审计日志（仅管理员）")
     @GetMapping("/audit-logs")
     public Result<PageResult<AuditLog>> listAuditLogs(

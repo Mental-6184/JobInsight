@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { Search, User, Setting, MagicStick, SwitchButton, ArrowRight, Bell, ArrowDown, RefreshRight } from '@element-plus/icons-vue'
+import { Search, User, Setting, MagicStick, SwitchButton, ArrowRight, Bell, ArrowDown, RefreshRight, Notebook } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { logoutApi } from '@/api/auth'
 import { getPublicNoticesApi, searchJobsApi } from '@/api/job'
@@ -11,6 +11,7 @@ import BrandLogo from '@/components/BrandLogo.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
 import NoticeModal, { type NoticeItem } from '@/components/NoticeModal.vue'
 import MusicPlayer from '@/components/MusicPlayer.vue'
+import TreeHoleDrawer from '@/components/TreeHoleDrawer.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -19,6 +20,7 @@ const isScrolled = ref(false)
 const accountPopoverOpen = ref(false)
 
 const noticeDrawerOpen = ref(false)
+const treeHoleOpen = ref(false)
 const notices = ref<NoticeItem[]>([])
 
 const cmdOpen = ref(false)
@@ -415,6 +417,16 @@ async function handleLogout() {
           <button
             type="button"
             class="icon-action-btn"
+            title="每日一句 · 深夜树洞"
+            aria-label="打开每日一句与深夜树洞"
+            @click="treeHoleOpen = true"
+          >
+            <el-icon><Notebook /></el-icon>
+          </button>
+
+          <button
+            type="button"
+            class="icon-action-btn"
             title="平台公告与校招提醒"
             aria-label="查看平台公告"
             @click="openNoticeDrawer"
@@ -492,6 +504,9 @@ async function handleLogout() {
 
     <!-- 全局平台公告弹窗（任意页面均可打开，支持换行与【小标题】自动排版） -->
     <NoticeModal v-model="noticeDrawerOpen" :notices="notices" />
+
+    <!-- 每日一句 · 深夜树洞便签墙抽屉 -->
+    <TreeHoleDrawer v-model="treeHoleOpen" />
 
     <el-dialog v-model="cmdOpen" width="560px" :show-close="false" class="cmd-dialog" align-center>
       <div class="cmd-shell">
@@ -574,6 +589,7 @@ async function handleLogout() {
             <router-link to="/offers">Offer 对比</router-link>
             <router-link to="/resume">简历工坊</router-link>
             <router-link to="/ai">AI 助手</router-link>
+            <button type="button" class="fb-treehole-link" @click="treeHoleOpen = true">深夜树洞</button>
           </nav>
         </div>
 
@@ -1113,6 +1129,18 @@ async function handleLogout() {
 }
 .fb-inline-links a:hover {
   color: var(--ji-ink);
+}
+.fb-treehole-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-family: inherit;
+  font-size: 12.5px;
+  color: var(--ji-text-secondary);
+  cursor: pointer;
+}
+.fb-treehole-link:hover {
+  color: #c96442;
 }
 .fb-gh {
   display: inline-flex;

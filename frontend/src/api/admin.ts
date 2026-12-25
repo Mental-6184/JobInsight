@@ -100,6 +100,10 @@ export function adminUpdateUserRolesApi(id: number, roleCodes: string[]) {
   return request.put<ApiResult<void>>(`/admin/users/${id}/roles`, roleCodes)
 }
 
+export function adminDeleteUserApi(id: number) {
+  return request.delete<ApiResult<void>>(`/admin/users/${id}`)
+}
+
 export function adminListAuditLogsApi(page = 1, size = 20) {
   return request.get<ApiResult<PageResult<{ id: number; operatorName: string; module: string; action: string; targetType: string; targetId: string; detail: string; ipAddress: string; result: string; createdAt: string }>>>('/admin/audit-logs', { params: { page, size } }).then((r) => r.data.data)
 }

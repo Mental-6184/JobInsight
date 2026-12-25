@@ -81,7 +81,8 @@ public class SecurityConfig {
                             "/api/v1/auth/register",
                             "/api/v1/notices/public",
                             "/api/v1/music/tracks",
-                            "/api/v1/music/files/**"
+                            "/api/v1/music/files/**",
+                            "/api/v1/tree-hole/**"
                     ).permitAll();
                     if (swaggerEnabled) {
                         auth.requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll();
@@ -90,7 +91,7 @@ public class SecurityConfig {
                             .requestMatchers(HttpMethod.GET, "/api/v1/stats/overview", "/api/v1/stats/company-showcase", "/api/v1/stats/ip-info").permitAll()
                             .requestMatchers("/api/v1/admin/users/**", "/api/v1/admin/audit-logs/**", "/api/v1/admin/configs/**", "/api/v1/admin/ai/**")
                             .hasRole("ADMIN")
-                            .requestMatchers("/api/v1/admin/sensitive-words/**", "/api/v1/admin/notices/**", "/api/v1/admin/music/**")
+                            .requestMatchers("/api/v1/admin/sensitive-words/**", "/api/v1/admin/notices/**", "/api/v1/admin/music/**", "/api/v1/admin/tree-hole/**")
                             .hasAnyRole("OPERATOR", "ADMIN")
                             .requestMatchers("/api/v1/admin/jobs/**", "/api/v1/admin/sync/**", "/api/v1/admin/geo/**")
                             .hasAnyRole("PROMOTER", "OPERATOR", "ADMIN")
