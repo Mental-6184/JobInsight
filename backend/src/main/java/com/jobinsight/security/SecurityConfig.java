@@ -76,6 +76,7 @@ public class SecurityConfig {
                     auth.requestMatchers(
                             "/api/v1/health",
                             "/actuator/health",
+                            "/api/v1/auth/captcha",
                             "/api/v1/auth/login",
                             "/api/v1/auth/register",
                             "/api/v1/notices/public"

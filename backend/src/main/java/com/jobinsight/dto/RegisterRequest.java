@@ -1,7 +1,9 @@
 package com.jobinsight.dto;
 
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
@@ -23,4 +25,14 @@ public class RegisterRequest {
 
     @Email(message = "邮箱格式不正确")
     private String email;
+
+    @NotBlank(message = "验证码标识不能为空")
+    private String captchaId;
+
+    @NotBlank(message = "请输入图形验证码")
+    private String captchaCode;
+
+    @NotNull(message = "请先阅读并同意《服务条款》和《隐私权政策》")
+    @AssertTrue(message = "请先阅读并同意《服务条款》和《隐私权政策》")
+    private Boolean agreed;
 }

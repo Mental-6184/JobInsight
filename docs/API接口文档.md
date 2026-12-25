@@ -3,7 +3,7 @@
 ## 1. 接口规范
 
 - **Base URL**：`/api/v1`
-- **认证方式**：`Authorization: Bearer <JWT>`（仅 `/api/v1/health`、`/api/v1/auth/login|register`、`/api/v1/notices/public`、`/api/v1/stats/overview|company-showcase|ip-info` 及 OpenAPI 文档可匿名访问，其余业务接口需登录认证）
+- **认证方式**：`Authorization: Bearer <JWT>`（仅 `/api/v1/health`、`/api/v1/auth/captcha|login|register`、`/api/v1/notices/public`、`/api/v1/stats/overview|company-showcase|ip-info` 及 OpenAPI 文档可匿名访问，其余业务接口需登录认证）
 - **统一响应结构**：
 ```json
 {
@@ -32,8 +32,9 @@
 - `GET /api/v1/notices/public` — 获取已发布的系统公告
 
 ### 2.2 认证与个人中心 (`/api/v1/auth`, `/api/v1/user`)
-- `POST /api/v1/auth/register` — 用户注册（参数校验 + BCrypt）
-- `POST /api/v1/auth/login` — 用户登录（限流 + 返回 JWT 与角色菜单）
+- `GET /api/v1/auth/captcha` — 获取服务端矢量图形验证码（限流 40/min，4 位去歧义字符，Redis 5 分钟过期、校验一次即销毁防重放，返回 `captchaId`、`imageDataUrl`、`expiresInSeconds`）
+- `POST /api/v1/auth/register` — 用户注册（参数校验 + 图形验证码一次性校验 + `agreed=true` 协议同意校验 + BCrypt）
+- `POST /api/v1/auth/login` — 用户登录（限流 + 图形验证码一次性校验 + `agreed=true` 协议同意校验 + 返回 JWT 与角色菜单）
 - `POST /api/v1/auth/logout` — 退出登录（JWT 写入 Redis 黑名单）
 - `GET /api/v1/user/profile` — 获取个人资料与求职偏好
 - `PUT /api/v1/user/profile` — 更新个人资料与技能

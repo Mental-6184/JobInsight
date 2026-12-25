@@ -1,11 +1,29 @@
 import request from '@/utils/request'
-import type { ApiResult, LoginVO, UserProfileVO } from '@/types/api'
+import type { ApiResult, CaptchaVO, LoginVO, UserProfileVO } from '@/types/api'
 
-export function loginApi(data: { username: string; password: string }) {
+export function getCaptchaApi() {
+  return request.get<ApiResult<CaptchaVO>>('/auth/captcha').then((r) => r.data.data)
+}
+
+export function loginApi(data: {
+  username: string
+  password: string
+  captchaId: string
+  captchaCode: string
+  agreed: boolean
+}) {
   return request.post<ApiResult<LoginVO>>('/auth/login', data).then((r) => r.data.data)
 }
 
-export function registerApi(data: { username: string; password: string; nickname?: string; email?: string }) {
+export function registerApi(data: {
+  username: string
+  password: string
+  nickname?: string
+  email?: string
+  captchaId: string
+  captchaCode: string
+  agreed: boolean
+}) {
   return request.post<ApiResult<void>>('/auth/register', data)
 }
 

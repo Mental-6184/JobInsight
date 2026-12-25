@@ -7,17 +7,43 @@ import { useAuthStore } from '@/stores/auth'
 import { ElMessage } from 'element-plus'
 import BrandLogo from '@/components/BrandLogo.vue'
 import AuthMascot from '@/components/AuthMascot.vue'
+import LegalInfoModal, { type LegalTab } from '@/components/LegalInfoModal.vue'
+import CaptchaField from '@/components/CaptchaField.vue'
+
+const legalOpen = ref(false)
+const legalTab = ref<LegalTab>('about')
+const captchaRef = ref<InstanceType<typeof CaptchaField> | null>(null)
+const agreed = ref(false)
+const agreeShake = ref(false)
+
+function openLegal(tab: LegalTab) {
+  legalTab.value = tab
+  legalOpen.value = true
+}
+
+function triggerAgreeHint() {
+  agreeShake.value = false
+  window.requestAnimationFrame(() => {
+    agreeShake.value = true
+    window.setTimeout(() => {
+      agreeShake.value = false
+    }, 450)
+  })
+}
 
 const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
 const loading = ref(false)
+const textFocused = ref(false)
 const passwordFocused = ref(false)
 const showPassword = ref(false)
 const submitHovered = ref(false)
 const form = reactive({
   username: '',
-  password: ''
+  password: '',
+  captchaId: '',
+  captchaCode: ''
 })
 
 function togglePassword() {
@@ -34,13 +60,30 @@ async function handleLogin() {
     ElMessage.warning('请输入用户名和密码')
     return
   }
+  if (!form.captchaCode.trim() || !form.captchaId) {
+    ElMessage.warning('请输入图形验证码')
+    return
+  }
+  if (!agreed.value) {
+    triggerAgreeHint()
+    ElMessage.warning('请先阅读并勾选同意《服务条款》和《隐私权政策》')
+    return
+  }
   loading.value = true
   try {
-    const res = await loginApi(form)
+    const res = await loginApi({
+      username: form.username,
+      password: form.password,
+      captchaId: form.captchaId,
+      captchaCode: form.captchaCode.trim(),
+      agreed: agreed.value
+    })
     authStore.setAuth(res)
     ElMessage.success('登录成功，欢迎回来')
     const redirect = (route.query.redirect as string) || '/explore'
     router.push(redirect)
+  } catch {
+    captchaRef.value?.refresh(true)
   } finally {
     loading.value = false
   }
@@ -51,8 +94,9 @@ async function handleLogin() {
   <div class="g-auth-page">
     <div class="g-auth-wrapper">
       <div class="g-auth-card">
-        <!-- 趴在卡片上边框偷看的互动小猫 -->
+        <!-- 三只趴在边框偷看的互动小动物（三花猫 / 柴犬 / 长耳兔） -->
         <AuthMascot
+          :typing="textFocused"
           :shy="passwordFocused"
           :peeking="showPassword"
           :excited="submitHovered"
@@ -89,6 +133,8 @@ async function handleLogin() {
                 placeholder="请输入用户名"
                 size="large"
                 clearable
+                @focus="textFocused = true"
+                @blur="textFocused = false"
               />
             </div>
 
@@ -118,8 +164,22 @@ async function handleLogin() {
               </el-input>
             </div>
 
-            <div class="g-hint">
-              校招数据仅供高校求职交流参考，请勿使用弱口令。
+            <CaptchaField
+              ref="captchaRef"
+              v-model="form.captchaCode"
+              v-model:captcha-id="form.captchaId"
+              input-id="login-captcha"
+              @focus="textFocused = true"
+              @blur="textFocused = false"
+            />
+
+            <div class="g-agree-row" :class="{ shake: agreeShake }">
+              <el-checkbox v-model="agreed" class="g-agree-checkbox">
+                <span class="g-agree-text">我已阅读并同意</span>
+              </el-checkbox>
+              <button type="button" class="g-agree-link" @click="openLegal('terms')">《服务条款》</button>
+              <span class="g-agree-text">和</span>
+              <button type="button" class="g-agree-link" @click="openLegal('privacy')">《隐私权政策》</button>
             </div>
 
             <div class="g-actions">
@@ -144,12 +204,14 @@ async function handleLogin() {
       <div class="g-bottom-bar">
         <span>简体中文 · JobInsight 2026</span>
         <div class="g-bottom-links">
-          <router-link to="/">关于平台</router-link>
-          <span>隐私权政策</span>
-          <span>服务条款</span>
+          <button type="button" class="g-legal-btn" @click="openLegal('about')">关于平台</button>
+          <button type="button" class="g-legal-btn" @click="openLegal('privacy')">隐私权政策</button>
+          <button type="button" class="g-legal-btn" @click="openLegal('terms')">服务条款</button>
         </div>
       </div>
     </div>
+
+    <LegalInfoModal v-model="legalOpen" :initial-tab="legalTab" />
   </div>
 </template>
 
@@ -253,6 +315,51 @@ async function handleLogin() {
   color: #5f6368;
   line-height: 1.5;
 }
+.g-agree-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  font-size: 12.5px;
+  color: #5f6368;
+  line-height: 1.4;
+}
+.g-agree-row.shake {
+  animation: jiAgreeShake 0.36s ease;
+}
+.g-agree-checkbox {
+  height: auto;
+  margin-right: 0;
+}
+:deep(.g-agree-checkbox .el-checkbox__label) {
+  padding-left: 7px;
+  font-size: 12.5px;
+  color: #5f6368;
+}
+.g-agree-text {
+  font-size: 12.5px;
+  color: #5f6368;
+}
+.g-agree-link {
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: #0b57d0;
+  font-size: 12.5px;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+}
+.g-agree-link:hover {
+  text-decoration: underline;
+}
+@keyframes jiAgreeShake {
+  0%, 100% { transform: translateX(0); }
+  22% { transform: translateX(-5px); }
+  44% { transform: translateX(5px); }
+  66% { transform: translateX(-3px); }
+  88% { transform: translateX(3px); }
+}
 .pwd-eye-btn {
   display: inline-flex;
   align-items: center;
@@ -316,6 +423,22 @@ async function handleLogin() {
 .g-bottom-links {
   display: flex;
   gap: 20px;
+}
+.g-legal-btn {
+  padding: 2px 6px;
+  margin: -2px -6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #444746;
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+.g-legal-btn:hover {
+  color: #141413;
+  background: rgba(20, 20, 19, 0.05);
 }
 @media (max-width: 780px) {
   .g-auth-page {

@@ -24,6 +24,12 @@ export interface HealthStatus {
   }
 }
 
+export interface CaptchaVO {
+  captchaId: string
+  imageDataUrl: string
+  expiresInSeconds: number
+}
+
 export interface LoginVO {
   token: string
   userId: number
