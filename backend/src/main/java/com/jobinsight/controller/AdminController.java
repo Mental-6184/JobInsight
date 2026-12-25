@@ -6,6 +6,7 @@ import com.jobinsight.dto.JobQueryDTO;
 import com.jobinsight.dto.JobSaveDTO;
 import com.jobinsight.dto.UrlParseRequestDTO;
 import com.jobinsight.entity.*;
+import com.jobinsight.security.RateLimit;
 import com.jobinsight.security.SecurityUtils;
 import com.jobinsight.service.AdminAiService;
 import com.jobinsight.service.AdminService;
@@ -70,6 +71,7 @@ public class AdminController {
     }
 
     @Operation(summary = "智能解析招聘链接或原始文本并抽取结构化岗位字段")
+    @RateLimit(maxRequests = 10, windowSeconds = 60, keyPrefix = "rl:admin:parseurl")
     @PostMapping("/jobs/parse-url")
     public Result<JobSaveDTO> parseJobUrl(@RequestBody UrlParseRequestDTO req) {
         return Result.success(urlContentExtractorService.parseUrlOrText(req.getUrl(), req.getRawText()));
@@ -99,10 +101,26 @@ public class AdminController {
     }
 
     @Operation(summary = "批量导入 CSV / Excel (.xlsx) / JSON 岗位数据")
+    @RateLimit(maxRequests = 5, windowSeconds = 60, keyPrefix = "rl:admin:import")
     @PostMapping("/jobs/import")
     public Result<SyncTaskLog> importJobs(@RequestParam("file") MultipartFile file) {
         String operator = SecurityUtils.getCurrentUser().getUsername();
         return Result.success(jobImportService.importFile(file, operator));
+    }
+
+    @Operation(summary = "导出岗位列表 CSV（内置 CsvSecurityUtil 防公式注入）")
+    @RateLimit(maxRequests = 5, windowSeconds = 60, keyPrefix = "rl:admin:export")
+    @GetMapping("/jobs/export")
+    public ResponseEntity<byte[]> exportJobs(JobQueryDTO query) {
+        query.setPage(1);
+        query.setSize(5000);
+        PageResult<JobVO> res = jobService.searchJobs(query);
+        byte[] csv = jobImportService.exportJobsCsv(res.getRecords());
+        String filename = URLEncoder.encode("JobInsight_岗位导出.csv", StandardCharsets.UTF_8);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename*=UTF-8''" + filename)
+                .contentType(MediaType.parseMediaType("text/csv; charset=UTF-8"))
+                .body(csv);
     }
 
     @Operation(summary = "下载标准 Excel 导入模板")

@@ -39,6 +39,10 @@ export function adminImportJobsApi(file: File) {
   return request.post<ApiResult<SyncTaskLog>>('/admin/jobs/import', form, { timeout: 60000 }).then((r) => r.data.data)
 }
 
+export function adminExportJobsCsvApi(params: Record<string, unknown>) {
+  return request.get('/admin/jobs/export', { params, responseType: 'blob', timeout: 60000 }).then((r) => r.data as Blob)
+}
+
 export function adminTriggerSyncApi() {
   return request.post<ApiResult<SyncTaskLog>>('/admin/sync/trigger', null, { timeout: 240000 }).then((r) => r.data.data)
 }

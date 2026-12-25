@@ -16,10 +16,10 @@ public interface StatsMapper {
     List<Map<String, Object>> selectCityTop(@Param("limit") int limit);
 
     @Select("SELECT city AS name, COUNT(*) AS jobCount, " +
-            "ROUND(AVG((salary_min + salary_max) / 2)) AS avgSalary, " +
+            "ROUND(AVG(CASE WHEN salary_parse_status = 'PARSED' THEN (salary_min + salary_max) / 2 ELSE NULL END)) AS avgSalary, " +
             "SUM(CASE WHEN salary_parse_status = 'PARSED' THEN 1 ELSE 0 END) AS parsedCount " +
             "FROM job WHERE deleted = 0 AND audit_status = 'APPROVED' AND city IS NOT NULL AND city != '' AND city != '全国' " +
-            "GROUP BY city ORDER BY jobCount DESC LIMIT #{limit}")
+            "GROUP BY city HAVING parsedCount > 0 ORDER BY parsedCount DESC, avgSalary DESC LIMIT #{limit}")
     List<Map<String, Object>> selectCitySalaryTop(@Param("limit") int limit);
 
     @Select("SELECT COALESCE(NULLIF(category, ''), '未分类') AS name, COUNT(*) AS value FROM job " +
@@ -56,9 +56,9 @@ public interface StatsMapper {
             "GROUP BY js.skill_name ORDER BY value DESC LIMIT #{limit}")
     List<Map<String, Object>> selectSkillWordCloud(@Param("limit") int limit);
 
-    @Select("SELECT DATE_FORMAT(first_seen_at, '%Y-%m-%d') AS date, COUNT(*) AS count FROM job " +
-            "WHERE deleted = 0 AND audit_status = 'APPROVED' AND first_seen_at >= DATE_SUB(CURDATE(), INTERVAL 14 DAY) " +
-            "GROUP BY DATE_FORMAT(first_seen_at, '%Y-%m-%d') ORDER BY date ASC")
+    @Select("SELECT DATE_FORMAT(COALESCE(publish_date, DATE(first_seen_at)), '%Y-%m-%d') AS date, COUNT(*) AS count FROM job " +
+            "WHERE deleted = 0 AND audit_status = 'APPROVED' AND COALESCE(publish_date, DATE(first_seen_at)) >= DATE_SUB(CURDATE(), INTERVAL 30 DAY) " +
+            "GROUP BY DATE_FORMAT(COALESCE(publish_date, DATE(first_seen_at)), '%Y-%m-%d') ORDER BY date ASC")
     List<Map<String, Object>> selectDailyTrend();
 
     @Select("SELECT " +

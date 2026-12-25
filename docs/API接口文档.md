@@ -57,7 +57,8 @@
 - `GET /api/v1/stats/ip-info` — 公开接口，识别请求来源 IP 并返回归属省市、运营商与参考坐标
 - `GET /api/v1/stats/overview` — 平台 KPI 概览（岗位总数、企业数、城市覆盖数、今日新增、更新时间与样本口径）
 - `GET /api/v1/stats/company-showcase` — 首页重点招聘单位展示卡片数据
-- `GET /api/v1/stats/dashboard` — ECharts 大屏数据（城市 TOP15、类别分布、学历分布、薪资区间、技能词云、每日趋势、热门行业）
+- `GET /api/v1/stats/dashboard` — ECharts 大屏数据（城市 TOP15、类别分布、学历分布、薪资区间、技能词云、近 30 天趋势、热门行业）
+- `GET /api/v1/stats/security-telemetry` — 脱敏后的实时安全态势聚合统计（今日审计/拦截、近 7 日登录锁定 / PromptGuard / SSRF 拦截、独立主密钥状态，限流 30/min）
 - `GET /api/v1/map/distribution` — 地图分布数据（仅返回有效经纬度及省市聚合统计，支持筛选联动）
 
 ### 2.6 AI 智能辅助 (`/api/v1/ai`)
@@ -69,7 +70,8 @@
 ### 2.7 后台管理、AI 治理与数据同步 (`/api/v1/admin`)
 - `GET/POST/PUT/DELETE /api/v1/admin/jobs` — 岗位 CRUD 与上下架管理（`PUT /jobs/{id}/status`）
 - `POST /api/v1/admin/jobs/parse-url` / `POST /api/v1/admin/jobs/{id}/enrich-link` — 招聘链接智能抽取与补全（经 `SafeUrlValidator` 逐跳防 SSRF 校验）
-- `POST /api/v1/admin/jobs/import` — CSV / Excel (.xlsx) / JSON 岗位批量导入（ZIP 魔数与膨胀比防护，单次最多 5000 行）
+- `POST /api/v1/admin/jobs/import` — CSV / Excel (.xlsx) / JSON 岗位批量导入（ZIP 魔数与膨胀比防护，单次最多 5000 行，限流 5/min）
+- `GET /api/v1/admin/jobs/export` — 岗位列表 CSV 安全导出（全字段经 `CsvSecurityUtil` 防公式注入，UTF-8 BOM，最多 5000 行，限流 5/min）
 - `GET /api/v1/admin/jobs/template` — 下载标准导入模板
 - `POST /api/v1/admin/sync/trigger` / `POST /api/v1/admin/sync/feishu-crawler` / `GET /api/v1/admin/sync/logs` — 手动触发同步、飞书采集器与查看同步日志
 - `POST /api/v1/admin/geo/complete` — 手动触发地理编码补全（限流 QPS ≤ 2）

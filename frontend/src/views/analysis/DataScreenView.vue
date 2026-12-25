@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import * as echarts from 'echarts'
+import * as echarts from '@/utils/echarts'
 import { Back, FullScreen, Refresh } from '@element-plus/icons-vue'
-import { getMapDistributionApi, getStatsDashboardApi, type MapDistributionResponse } from '@/api/stats'
+import { getMapDistributionApi, getSecurityTelemetryApi, getStatsDashboardApi, type MapDistributionResponse, type SecurityTelemetryVO } from '@/api/stats'
 import { searchJobsApi } from '@/api/job'
 import { adminListAuditLogsApi } from '@/api/admin'
 import { useAuthStore } from '@/stores/auth'
@@ -27,6 +27,8 @@ const ipInfo = ref<IpGeoInfo | null>(null)
 const ipLoading = ref(false)
 const auditTotal = ref<number | null>(null)
 const auditBlocked = ref<number>(0)
+const secTelemetry = ref<SecurityTelemetryVO | null>(null)
+const loadError = ref<string>('')
 const isHttps = computed(() => window.location.protocol === 'https:')
 
 const ipLocationLabel = computed(() => {
@@ -35,14 +37,24 @@ const ipLocationLabel = computed(() => {
   return parts.join(' · ') || ipInfo.value.country || '未知'
 })
 
-const securityChecks = [
-  'SSRF 防护',
-  'AES-256-GCM',
-  'PromptGuard',
-  '防爆破锁定',
-  'CSP 响应头',
-  'JWT 黑名单'
-]
+const securityChips = computed(() => {
+  if (secTelemetry.value?.controls?.length) {
+    return secTelemetry.value.controls.slice(0, 6).map((c) => ({
+      name: c.name === 'SSRF 逐跳防护' ? 'SSRF 防护' : c.name,
+      status: c.status,
+      detail: c.detail,
+      count: c.count7d
+    }))
+  }
+  return [
+    { name: 'SSRF 防护', status: 'ACTIVE', detail: '等待遥测连接', count: 0 },
+    { name: 'AES-256-GCM', status: 'ACTIVE', detail: '等待遥测连接', count: 0 },
+    { name: 'PromptGuard', status: 'ACTIVE', detail: '等待遥测连接', count: 0 },
+    { name: '防爆破锁定', status: 'ACTIVE', detail: '等待遥测连接', count: 0 },
+    { name: 'CSP 安全头', status: 'ACTIVE', detail: '等待遥测连接', count: 0 },
+    { name: 'JWT 黑名单', status: 'ACTIVE', detail: '等待遥测连接', count: 0 }
+  ]
+})
 
 const mapRef = ref<HTMLElement | null>(null)
 const cityTopRef = ref<HTMLElement | null>(null)
@@ -409,6 +421,11 @@ async function loadIpAndSecurity(forceIp = false) {
   } finally {
     ipLoading.value = false
   }
+  try {
+    secTelemetry.value = await getSecurityTelemetryApi()
+  } catch {
+    secTelemetry.value = null
+  }
   if (authStore.isAdmin) {
     try {
       const logs = await adminListAuditLogsApi(1, 50)
@@ -422,6 +439,7 @@ async function loadIpAndSecurity(forceIp = false) {
 
 async function loadData() {
   loading.value = true
+  loadError.value = ''
   loadIpAndSecurity(false)
   try {
     const [d, m, j] = await Promise.all([
@@ -435,6 +453,11 @@ async function loadData() {
     loading.value = false
     await nextTick()
     await renderAllCharts()
+  } catch (err: any) {
+    const status = err?.response?.status
+    loadError.value = status === 401
+      ? '认证已失效，请重新登录后查看大屏实时数据'
+      : '大屏数据暂未加载成功，请检查后端服务状态后重试'
   } finally {
     loading.value = false
   }
@@ -511,6 +534,10 @@ onUnmounted(() => {
     </header>
 
     <!-- 5 项核心指标卡 -->
+    <div v-if="loadError" class="ds-error-banner">
+      <span>{{ loadError }}</span>
+      <button type="button" class="ds-btn" @click="loadData">重新加载</button>
+    </div>
     <section class="ds-kpis">
       <div v-for="k in kpis" :key="k.label" class="kpi-tile" :class="{ accent: k.accent }">
         <span class="kt-label">{{ k.label }}</span>
@@ -594,15 +621,24 @@ onUnmounted(() => {
               </div>
               <div class="sip-cell">
                 <span>安全审计</span>
-                <strong v-if="auditTotal !== null" :title="`审计总数 ${auditTotal} 条，近 50 条中拦截/失败 ${auditBlocked} 条`">
+                <strong v-if="secTelemetry" :title="`今日审计 ${secTelemetry.todayAuditTotal} 条 · 今日拦截 ${secTelemetry.todayBlockedTotal} 条 · 7日 Prompt/SSRF/锁定 ${secTelemetry.promptInjectionBlocked7d}/${secTelemetry.ssrfBlocked7d}/${secTelemetry.loginLocked7d}`">
+                  今日 {{ secTelemetry.todayAuditTotal }} <em class="sip-warn">· 拦截 {{ secTelemetry.todayBlockedTotal }}</em>
+                </strong>
+                <strong v-else-if="auditTotal !== null" :title="`审计总数 ${auditTotal} 条，近 50 条中拦截/失败 ${auditBlocked} 条`">
                   {{ auditTotal }} 条 <em class="sip-warn">· 拦截 {{ auditBlocked }}</em>
                 </strong>
                 <strong v-else>RBAC / 留痕启用</strong>
               </div>
             </div>
             <div class="sec-chips">
-              <span v-for="chk in securityChecks" :key="chk" class="sec-chip">
-                <i /> {{ chk }}
+              <span
+                v-for="chk in securityChips"
+                :key="chk.name"
+                class="sec-chip"
+                :class="{ derived: chk.status === 'DERIVED' }"
+                :title="chk.detail"
+              >
+                <i /> {{ chk.name }}<em v-if="chk.count > 0" class="chip-cnt">{{ chk.count }}</em>
               </span>
             </div>
           </div>
@@ -892,6 +928,32 @@ onUnmounted(() => {
   text-overflow: ellipsis;
 }
 .sec-chip i { width: 4px; height: 4px; border-radius: 50%; background: #0f766e; flex-shrink: 0; }
+.sec-chip.derived {
+  background: #fef7ec;
+  border-color: rgba(180, 114, 34, 0.25);
+  color: #9a5b13;
+}
+.sec-chip.derived i { background: #c2781a; }
+.chip-cnt {
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 700;
+  color: #b85334;
+  margin-left: 1px;
+}
+.ds-error-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 14px;
+  border-radius: 10px;
+  background: #fdf2ee;
+  border: 1px solid rgba(201, 100, 66, 0.3);
+  color: #9e4326;
+  font-size: 12px;
+  flex-shrink: 0;
+}
 @keyframes tickerScroll {
   0% { transform: translateY(0); }
   100% { transform: translateY(-50%); }

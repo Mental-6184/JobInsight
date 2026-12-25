@@ -7,6 +7,8 @@ import com.jobinsight.dto.JobSaveDTO;
 import com.jobinsight.entity.*;
 import com.jobinsight.exception.BusinessException;
 import com.jobinsight.mapper.*;
+import com.jobinsight.security.CsvSecurityUtil;
+import com.jobinsight.vo.JobVO;
 import com.opencsv.CSVReader;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -64,6 +66,37 @@ public class JobImportService {
             throw new BusinessException("仅支持 .xlsx、.csv 或 .json 格式文件");
         }
         return processImportRows(rows, sourceType, originalName, "MANUAL", operatorName);
+    }
+
+    /**
+     * 导出岗位 CSV（所有单元格强制通过 CsvSecurityUtil 防范 Excel 公式注入，UTF-8 BOM 兼容 Excel）
+     */
+    public byte[] exportJobsCsv(List<JobVO> jobs) {
+        StringBuilder sb = new StringBuilder();
+        sb.append('\uFEFF');
+        sb.append("ID,企业名称,岗位名称,行业/类别,城市,省份,薪资,学历要求,招聘批次,截止时间,状态,核验时间\r\n");
+        for (JobVO j : jobs) {
+            sb.append(csvCell(j.getId() == null ? "" : String.valueOf(j.getId()))).append(',')
+                    .append(csvCell(j.getCompanyName())).append(',')
+                    .append(csvCell(j.getTitle())).append(',')
+                    .append(csvCell(j.getCategory())).append(',')
+                    .append(csvCell(j.getCity())).append(',')
+                    .append(csvCell(j.getProvince())).append(',')
+                    .append(csvCell(j.getSalaryRaw())).append(',')
+                    .append(csvCell(j.getEducationReq())).append(',')
+                    .append(csvCell(j.getRecruitBatch())).append(',')
+                    .append(csvCell(j.getDeadlineRaw())).append(',')
+                    .append(csvCell(j.getStatus())).append(',')
+                    .append(csvCell(j.getLastVerifiedAt() == null ? "" : j.getLastVerifiedAt().toString()))
+                    .append("\r\n");
+        }
+        return sb.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private String csvCell(String raw) {
+        String safe = CsvSecurityUtil.neutralizeFormula(raw == null ? "" : raw);
+        String escaped = safe.replace("\"", "\"\"");
+        return "\"" + escaped + "\"";
     }
 
     public List<JobImportRow> parseJsonFile(Path jsonPath) {

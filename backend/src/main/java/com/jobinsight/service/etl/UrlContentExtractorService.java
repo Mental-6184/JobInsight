@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jobinsight.dto.JobSaveDTO;
 import com.jobinsight.exception.BusinessException;
 import com.jobinsight.security.SafeUrlValidator;
+import com.jobinsight.service.AuditLogService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jsoup.Connection;
@@ -36,6 +37,7 @@ import java.util.regex.Pattern;
 public class UrlContentExtractorService {
 
     private final ObjectMapper objectMapper;
+    private final AuditLogService auditLogService;
 
     private static final String USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -93,7 +95,20 @@ public class UrlContentExtractorService {
     }
 
     private void validateSafeHttpUrl(String rawUrl) {
-        SafeUrlValidator.validateExternalHttpUrl(rawUrl);
+        try {
+            SafeUrlValidator.validateExternalHttpUrl(rawUrl);
+        } catch (BusinessException ex) {
+            safeRecordSsrf(rawUrl, ex.getMessage());
+            throw ex;
+        }
+    }
+
+    private void safeRecordSsrf(String rawUrl, String reason) {
+        try {
+            auditLogService.record("SECURITY", "SSRF_BLOCKED", "url_extractor",
+                    rawUrl != null && rawUrl.length() > 100 ? rawUrl.substring(0, 100) : rawUrl,
+                    reason, "BLOCKED");
+        } catch (Exception ignored) {}
     }
 
     private record FetchOutcome(String status, String title, String publishDate, String body) {}
@@ -121,7 +136,7 @@ public class UrlContentExtractorService {
                     throw new BusinessException("目标链接重定向缺少 Location 头");
                 }
                 currentUrl = currentUri.resolve(loc.trim()).toString();
-                SafeUrlValidator.validateExternalHttpUrl(currentUrl);
+                validateSafeHttpUrl(currentUrl);
                 continue;
             }
             if (code >= 400) {

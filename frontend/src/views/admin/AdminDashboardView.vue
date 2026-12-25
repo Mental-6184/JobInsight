@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import * as echarts from 'echarts'
+import * as echarts from '@/utils/echarts'
 import { Plus, Refresh, ChatLineSquare, Bell, User, MagicStick } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { getStatsDashboardApi } from '@/api/stats'

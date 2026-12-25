@@ -1,6 +1,7 @@
 package com.jobinsight.controller;
 
 import com.jobinsight.common.Result;
+import com.jobinsight.security.RateLimit;
 import com.jobinsight.service.GeoService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -21,6 +22,7 @@ public class MapController {
     private final GeoService geoService;
 
     @Operation(summary = "获取全国/分省岗位热力与城市聚合分布")
+    @RateLimit(maxRequests = 30, windowSeconds = 60, keyPrefix = "rl:map:dist")
     @GetMapping("/distribution")
     public Result<Map<String, Object>> distribution(
             @RequestParam(required = false) String province,

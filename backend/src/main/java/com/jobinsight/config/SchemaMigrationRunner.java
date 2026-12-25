@@ -90,7 +90,46 @@ public class SchemaMigrationRunner implements CommandLineRunner {
         migrateAiTables();
         reclassifyCompanies();
         fixAnnualSalaryOutliers();
+        reparseUnparsedSalaries();
         backfillProvinceAndCoords();
+    }
+
+    private void reparseUnparsedSalaries() {
+        long totalApproved = jobMapper.selectCount(new LambdaQueryWrapper<Job>()
+                .eq(Job::getAuditStatus, "APPROVED"));
+        long parsedBefore = jobMapper.selectCount(new LambdaQueryWrapper<Job>()
+                .eq(Job::getAuditStatus, "APPROVED")
+                .eq(Job::getSalaryParseStatus, "PARSED"));
+        List<Job> candidates = jobMapper.selectList(new LambdaQueryWrapper<Job>()
+                .and(w -> w.eq(Job::getSalaryParseStatus, "UNKNOWN")
+                        .or().isNull(Job::getSalaryParseStatus)
+                        .or(w2 -> w2.eq(Job::getSalaryParseStatus, "PARSED").isNull(Job::getSalaryMin)))
+                .last("LIMIT 12000"));
+        int updated = 0;
+        for (Job job : candidates) {
+            JobCleanUtil.SalaryResult sr = JobCleanUtil.parseSalaryFromFallback(
+                    job.getSalaryRaw(), job.getJdClean(), job.getHighlights());
+            String oldStatus = job.getSalaryParseStatus() == null ? "UNKNOWN" : job.getSalaryParseStatus();
+            if (!sr.parseStatus().equals(oldStatus)
+                    || ("PARSED".equals(sr.parseStatus()) && !java.util.Objects.equals(sr.minMonthly(), job.getSalaryMin()))) {
+                job.setSalaryMin(sr.minMonthly());
+                job.setSalaryMax(sr.maxMonthly());
+                job.setSalaryPeriod(sr.period());
+                job.setSalaryMonths(sr.months());
+                job.setSalaryParseStatus(sr.parseStatus());
+                jobMapper.updateById(job);
+                updated++;
+            }
+        }
+        if (updated > 0 && totalApproved > 0) {
+            long parsedAfter = jobMapper.selectCount(new LambdaQueryWrapper<Job>()
+                    .eq(Job::getAuditStatus, "APPROVED")
+                    .eq(Job::getSalaryParseStatus, "PARSED"));
+            double beforePct = Math.round(parsedBefore * 1000.0 / totalApproved) / 10.0;
+            double afterPct = Math.round(parsedAfter * 1000.0 / totalApproved) / 10.0;
+            log.info("Re-parsed {} jobs; salary coverage rose from {}% ({}) to {}% ({})",
+                    updated, beforePct, parsedBefore, afterPct, parsedAfter);
+        }
     }
 
     private void fixAnnualSalaryOutliers() {

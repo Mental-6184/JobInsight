@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jobinsight.common.Result;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -37,6 +38,9 @@ public class SecurityConfig {
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final ObjectMapper objectMapper;
 
+    @Value("${springdoc.swagger-ui.enabled:true}")
+    private boolean swaggerEnabled;
+
     @Bean
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
@@ -54,11 +58,11 @@ public class SecurityConfig {
                         .referrerPolicy(rp -> rp.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
                         .contentSecurityPolicy(csp -> csp.policyDirectives(
                                 "default-src 'self'; "
-                                        + "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://webapi.amap.com https://restapi.amap.com; "
+                                        + "script-src 'self' 'unsafe-inline' https://webapi.amap.com https://restapi.amap.com; "
                                         + "style-src 'self' 'unsafe-inline'; "
-                                        + "img-src 'self' data: blob: https: http:; "
+                                        + "img-src 'self' data: blob: https://*.autonavi.com https://server.arcgisonline.com https:; "
                                         + "font-src 'self' data:; "
-                                        + "connect-src 'self' https: http://localhost:* http://127.0.0.1:*; "
+                                        + "connect-src 'self' https://open.bigmodel.cn https://ipwho.is https://restapi.amap.com https://*.autonavi.com http://localhost:* http://127.0.0.1:*; "
                                         + "frame-ancestors 'none'; "
                                         + "base-uri 'self'"
                         ))
@@ -68,27 +72,29 @@ public class SecurityConfig {
                         .authenticationEntryPoint((req, res, e) -> writeError(res, HttpServletResponse.SC_UNAUTHORIZED, 401, "未登录或认证凭证已失效，请先登录后使用"))
                         .accessDeniedHandler((req, res, e) -> writeError(res, HttpServletResponse.SC_FORBIDDEN, 403, "权限不足，禁止访问"))
                 )
-                .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(
-                                "/api/v1/health",
-                                "/api/v1/auth/login",
-                                "/api/v1/auth/register",
-                                "/api/v1/notices/public",
-                                "/swagger-ui.html",
-                                "/swagger-ui/**",
-                                "/v3/api-docs/**"
-                        ).permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/stats/overview", "/api/v1/stats/company-showcase", "/api/v1/stats/ip-info").permitAll()
-                        .requestMatchers("/api/v1/admin/users/**", "/api/v1/admin/audit-logs/**", "/api/v1/admin/configs/**", "/api/v1/admin/ai/**")
-                        .hasRole("ADMIN")
-                        .requestMatchers("/api/v1/admin/sensitive-words/**", "/api/v1/admin/notices/**")
-                        .hasAnyRole("OPERATOR", "ADMIN")
-                        .requestMatchers("/api/v1/admin/jobs/**", "/api/v1/admin/sync/**", "/api/v1/admin/geo/**")
-                        .hasAnyRole("PROMOTER", "OPERATOR", "ADMIN")
-                        .requestMatchers("/api/v1/admin/**")
-                        .hasAnyRole("PROMOTER", "OPERATOR", "ADMIN")
-                        .anyRequest().authenticated()
-                )
+                .authorizeHttpRequests(auth -> {
+                    auth.requestMatchers(
+                            "/api/v1/health",
+                            "/actuator/health",
+                            "/api/v1/auth/login",
+                            "/api/v1/auth/register",
+                            "/api/v1/notices/public"
+                    ).permitAll();
+                    if (swaggerEnabled) {
+                        auth.requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll();
+                    }
+                    auth.requestMatchers("/actuator/**").hasRole("ADMIN")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/stats/overview", "/api/v1/stats/company-showcase", "/api/v1/stats/ip-info").permitAll()
+                            .requestMatchers("/api/v1/admin/users/**", "/api/v1/admin/audit-logs/**", "/api/v1/admin/configs/**", "/api/v1/admin/ai/**")
+                            .hasRole("ADMIN")
+                            .requestMatchers("/api/v1/admin/sensitive-words/**", "/api/v1/admin/notices/**")
+                            .hasAnyRole("OPERATOR", "ADMIN")
+                            .requestMatchers("/api/v1/admin/jobs/**", "/api/v1/admin/sync/**", "/api/v1/admin/geo/**")
+                            .hasAnyRole("PROMOTER", "OPERATOR", "ADMIN")
+                            .requestMatchers("/api/v1/admin/**")
+                            .hasAnyRole("PROMOTER", "OPERATOR", "ADMIN")
+                            .anyRequest().authenticated();
+                })
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();
     }

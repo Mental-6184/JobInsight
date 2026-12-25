@@ -1,8 +1,11 @@
 package com.jobinsight.controller;
 
 import com.jobinsight.common.Result;
+import com.jobinsight.security.RateLimit;
 import com.jobinsight.service.GeoService;
+import com.jobinsight.service.SecurityTelemetryService;
 import com.jobinsight.service.StatsService;
+import com.jobinsight.vo.SecurityTelemetryVO;
 import com.jobinsight.vo.StatsDashboardVO;
 import com.jobinsight.vo.StatsOverviewVO;
 import io.swagger.v3.oas.annotations.Operation;
@@ -25,6 +28,7 @@ public class StatsController {
 
     private final StatsService statsService;
     private final GeoService geoService;
+    private final SecurityTelemetryService securityTelemetryService;
 
     @Operation(summary = "检测当前访问者出口 IP、地理位置与运营商信息")
     @GetMapping("/ip-info")
@@ -48,5 +52,12 @@ public class StatsController {
     @GetMapping("/dashboard")
     public Result<StatsDashboardVO> dashboard() {
         return Result.success(statsService.getDashboard());
+    }
+
+    @Operation(summary = "获取脱敏后的实时安全态势聚合统计")
+    @RateLimit(maxRequests = 30, windowSeconds = 60, keyPrefix = "rl:stats:sec")
+    @GetMapping("/security-telemetry")
+    public Result<SecurityTelemetryVO> securityTelemetry() {
+        return Result.success(securityTelemetryService.getTelemetry());
     }
 }

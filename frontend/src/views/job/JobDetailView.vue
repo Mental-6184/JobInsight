@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import * as echarts from 'echarts'
+import * as echarts from '@/utils/echarts'
 import { getJobDetailApi } from '@/api/job'
 import { addFavoriteApi, removeFavoriteApi, createApplicationApi } from '@/api/track'
 import { calculateMatchApi, streamSsePost } from '@/api/ai'

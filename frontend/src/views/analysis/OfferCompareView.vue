@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import * as echarts from 'echarts'
+import * as echarts from '@/utils/echarts'
 import { Plus, Delete, Trophy, Search, Download } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { searchJobsApi } from '@/api/job'

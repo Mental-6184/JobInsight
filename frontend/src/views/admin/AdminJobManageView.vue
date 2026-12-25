@@ -4,6 +4,7 @@ import {
   adminCreateJobApi,
   adminDeleteJobApi,
   adminEnrichJobLinkApi,
+  adminExportJobsCsvApi,
   adminGetJobApi,
   adminListJobsApi,
   adminParseJobUrlApi,
@@ -231,6 +232,29 @@ async function remove(id: number) {
   load()
 }
 
+const exporting = ref(false)
+async function handleExportCsv() {
+  exporting.value = true
+  try {
+    const blob = await adminExportJobsCsvApi({
+      keyword: filters.keyword || undefined,
+      recruitBatch: filters.recruitBatch || undefined,
+      publishDateFrom: filters.publishDateFrom || undefined
+    })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `JobInsight_岗位导出_${new Date().toISOString().slice(0, 10)}.csv`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
+    ElMessage.success('已安全导出 CSV（已防范公式注入）')
+  } finally {
+    exporting.value = false
+  }
+}
+
 onMounted(load)
 </script>
 
@@ -252,6 +276,7 @@ onMounted(load)
           @change="load"
         />
         <el-button type="primary" plain @click="load">查询</el-button>
+        <el-button :loading="exporting" @click="handleExportCsv">导出 CSV</el-button>
         <el-button type="primary" color="#0f172a" @click="openCreate">+ 录入招聘信息</el-button>
       </div>
     </div>

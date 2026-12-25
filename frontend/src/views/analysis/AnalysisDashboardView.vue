@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import * as echarts from 'echarts'
+import * as echarts from '@/utils/echarts'
 import { getStatsDashboardApi } from '@/api/stats'
 import { formatDateTime } from '@/utils/format'
 import type { StatsDashboardVO } from '@/types/api'

@@ -9,6 +9,7 @@ import com.jobinsight.entity.UserFavorite;
 import com.jobinsight.mapper.JobApplicationMapper;
 import com.jobinsight.mapper.UserFavoriteMapper;
 import com.jobinsight.security.LoginUser;
+import com.jobinsight.security.RateLimit;
 import com.jobinsight.security.SecurityUtils;
 import com.jobinsight.service.JobService;
 import com.jobinsight.vo.JobDetailVO;
@@ -30,6 +31,7 @@ public class JobController {
     private final JobApplicationMapper applicationMapper;
 
     @Operation(summary = "多条件分页查询岗位")
+    @RateLimit(maxRequests = 60, windowSeconds = 60, keyPrefix = "rl:jobs:search")
     @GetMapping
     public Result<PageResult<JobVO>> search(JobQueryDTO query) {
         query.setOnlyPublic(true);

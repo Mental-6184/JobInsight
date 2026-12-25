@@ -71,7 +71,13 @@ public class AdminAiService {
         String provider = StringUtils.hasText(req.getProvider()) ? req.getProvider().trim() : "OPENAI_COMPAT";
         String baseUrl = StringUtils.hasText(req.getBaseUrl()) ? req.getBaseUrl().trim() : "https://open.bigmodel.cn/api/paas/v4";
         if (!"LOCAL_RULE".equalsIgnoreCase(provider)) {
-            SafeUrlValidator.validateExternalHttpUrl(baseUrl);
+            try {
+                SafeUrlValidator.validateExternalHttpUrl(baseUrl);
+            } catch (BusinessException ex) {
+                auditLogService.record("SECURITY", "SSRF_BLOCKED", "ai_model_config",
+                        req.getModelId(), "baseUrl=" + baseUrl + " reason=" + ex.getMessage(), "BLOCKED");
+                throw ex;
+            }
         }
         entity.setName(req.getName().trim());
         entity.setProvider(provider);

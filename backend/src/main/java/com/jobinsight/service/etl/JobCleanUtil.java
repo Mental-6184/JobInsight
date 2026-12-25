@@ -23,10 +23,17 @@ public final class JobCleanUtil {
     private static final Pattern HTML_TAG_PATTERN = Pattern.compile("<[^>]+>");
     private static final Pattern MULTI_SPACE_PATTERN = Pattern.compile("[ \\t\\x0B\\f\\r]+");
     private static final Pattern SALARY_RANGE_PATTERN = Pattern.compile(
-            "(\\d+(?:\\.\\d+)?)\\s*([kKwW万千]?)\\s*[-~至到]\\s*(\\d+(?:\\.\\d+)?)\\s*([kKwW万千]?)(?:\\s*[·*×x]\\s*(\\d+(?:\\.\\d+)?)\\s*薪)?");
+            "(\\d{1,6}(?:\\.\\d+)?)\\s*([kKwW万千]?)\\s*[-~至到]\\s*(\\d{1,6}(?:\\.\\d+)?)\\s*([kKwW万千]?)(?:\\s*(?:元)?\\s*/?\\s*(月|年))?(?:\\s*[·*×x]\\s*(\\d+(?:\\.\\d+)?)\\s*薪)?");
     private static final Pattern SINGLE_SALARY_PATTERN = Pattern.compile(
-            "(\\d+(?:\\.\\d+)?)\\s*([kKwW万千])\\s*(?:左右|起|\\+|以上)?");
-    private static final Pattern DAILY_SALARY_PATTERN = Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*(?:[-~至]\\s*(\\d+(?:\\.\\d+)?))?\\s*(?:元)?\\s*/\\s*天");
+            "(\\d{1,6}(?:\\.\\d+)?)\\s*([kKwW万千])\\s*(?:\\+|以上|起|左右)?(?:\\s*/\\s*(月|年))?");
+    private static final Pattern PLAIN_MONTHLY_YUAN_PATTERN = Pattern.compile(
+            "(\\d{4,5})\\s*[-~至到]\\s*(\\d{4,5})\\s*(?:元)?\\s*(?:/\\s*月|每月)?");
+    private static final Pattern SINGLE_YUAN_MONTHLY_PATTERN = Pattern.compile(
+            "(?:月薪|薪资|底薪|税前)\\D{0,4}(\\d{4,5})\\s*(?:元)?(?:\\s*/\\s*月|以上|起|左右)?");
+    private static final Pattern DAILY_SALARY_PATTERN = Pattern.compile(
+            "(\\d+(?:\\.\\d+)?)\\s*(?:[-~至到]\\s*(\\d+(?:\\.\\d+)?))?\\s*(?:元)?\\s*/\\s*(?:天|日)");
+    private static final Pattern JD_SALARY_HINT_PATTERN = Pattern.compile(
+            "(?:薪资|月薪|年薪|年包|薪酬|综合薪资|参考薪资)[：:\\s约为]{0,4}([^\\n。；;，,]{3,28})");
     private static final Pattern FULL_DATE_PATTERN = Pattern.compile("(20\\d{2})\\s*[-/年.]\\s*(\\d{1,2})\\s*[-/月.]\\s*(\\d{1,2})");
     private static final Pattern SHORT_DATE_PATTERN = Pattern.compile("(?:^|\\D)(\\d{1,2})\\s*[-/月.]\\s*(\\d{1,2})(?:日|\\D|$)");
 
@@ -506,54 +513,145 @@ public final class JobCleanUtil {
     public record SalaryResult(Integer minMonthly, Integer maxMonthly, String period,
                                BigDecimal months, String parseStatus) {}
 
+    public static SalaryResult parseSalaryFromFallback(String salaryRaw, String jdClean, String highlights) {
+        SalaryResult primary = parseSalary(salaryRaw);
+        if (!"UNKNOWN".equals(primary.parseStatus())) {
+            return primary;
+        }
+        String[] sources = new String[]{jdClean, highlights};
+        for (String src : sources) {
+            if (!StringUtils.hasText(src)) continue;
+            Matcher hint = JD_SALARY_HINT_PATTERN.matcher(src);
+            while (hint.find()) {
+                SalaryResult candidate = parseSalary(hint.group(1));
+                if ("PARSED".equals(candidate.parseStatus()) || "DAILY".equals(candidate.parseStatus())) {
+                    return candidate;
+                }
+            }
+            Matcher inlineRange = SALARY_RANGE_PATTERN.matcher(src);
+            while (inlineRange.find()) {
+                String token = inlineRange.group(0);
+                // 避免把 "2024-2025" 或 "3-5年" 误判为薪资
+                if (token.matches(".*[kKwW万千].*") || token.contains("薪")) {
+                    SalaryResult candidate = parseSalary(token);
+                    if ("PARSED".equals(candidate.parseStatus())
+                            && candidate.minMonthly() != null && candidate.minMonthly() >= 2500
+                            && candidate.maxMonthly() != null && candidate.maxMonthly() <= 150000) {
+                        return candidate;
+                    }
+                }
+            }
+        }
+        return primary;
+    }
+
+    private static String normalizeSalaryText(String raw) {
+        StringBuilder sb = new StringBuilder(raw.length());
+        for (int i = 0; i < raw.length(); i++) {
+            char ch = raw.charAt(i);
+            // 全角 ASCII 转半角
+            if (ch >= 0xFF01 && ch <= 0xFF5E) {
+                ch = (char) (ch - 0xFEE0);
+            } else if (ch == '\u3000') {
+                ch = ' ';
+            } else if (ch == '—' || ch == '–' || ch == '－' || ch == '～' || ch == '－' || ch == '─') {
+                ch = '-';
+            }
+            sb.append(ch);
+        }
+        return sb.toString()
+                .replace(",", "")
+                .replace("元/月", "/月")
+                .replace("元/年", "/年")
+                .replace("每月", "/月")
+                .replace("每年", "/年")
+                .replace("RMB", "")
+                .replace("￥", "")
+                .replace("¥", "")
+                .trim();
+    }
+
     public static SalaryResult parseSalary(String salaryRaw) {
         if (!StringUtils.hasText(salaryRaw)) {
             return new SalaryResult(null, null, "MONTH", BigDecimal.valueOf(12.0), "UNKNOWN");
         }
-        String s = salaryRaw.trim();
-        if (s.contains("面议") || s.contains("保密")) {
+        String s = normalizeSalaryText(salaryRaw);
+        if (s.contains("面议") || s.contains("保密") || s.contains("待定") || s.contains("详谈")) {
             return new SalaryResult(null, null, "MONTH", BigDecimal.valueOf(12.0), "NEGOTIABLE");
         }
         Matcher daily = DAILY_SALARY_PATTERN.matcher(s);
         if (daily.find()) {
             return new SalaryResult(null, null, "DAY", BigDecimal.valueOf(12.0), "DAILY");
         }
+        boolean explicitAnnual = s.contains("年薪") || s.contains("年包") || s.contains("/年");
+        boolean explicitMonthly = s.contains("月薪") || s.contains("/月");
+
         Matcher m = SALARY_RANGE_PATTERN.matcher(s);
         if (m.find()) {
-            double low = Double.parseDouble(m.group(1));
             String u1 = m.group(2);
-            double high = Double.parseDouble(m.group(3));
             String u2 = m.group(4);
-            String effectiveUnit = StringUtils.hasText(u2) ? u2 : u1;
-            if (!StringUtils.hasText(u1) && StringUtils.hasText(u2)) {
-                u1 = u2;
-            }
-            boolean isAnnual = s.contains("年薪") || ("万".equals(effectiveUnit) && high >= 6) || ("w".equalsIgnoreCase(effectiveUnit) && high >= 6);
-            low = toMonthlyYuan(low, StringUtils.hasText(u1) ? u1 : effectiveUnit, isAnnual);
-            high = toMonthlyYuan(high, effectiveUnit, isAnnual);
-            BigDecimal months = BigDecimal.valueOf(12.0);
-            if (StringUtils.hasText(m.group(5))) {
-                months = new BigDecimal(m.group(5));
-                if (months.compareTo(BigDecimal.valueOf(12)) > 0 && months.compareTo(BigDecimal.valueOf(30)) <= 0) {
-                    low = low * months.doubleValue() / 12.0;
-                    high = high * months.doubleValue() / 12.0;
+            // 至少一端含单位，或数字像月薪元区间（>=1000），避免误把 "1-3年" / "2025-2026" 当薪资
+            double rawLow = Double.parseDouble(m.group(1));
+            double rawHigh = Double.parseDouble(m.group(3));
+            boolean hasUnit = StringUtils.hasText(u1) || StringUtils.hasText(u2);
+            if (hasUnit || (rawLow >= 1500 && rawHigh <= 120000)) {
+                String effectiveUnit = StringUtils.hasText(u2) ? u2 : u1;
+                String unitLow = StringUtils.hasText(u1) ? u1 : effectiveUnit;
+                String unitPeriod = m.group(5);
+                boolean isAnnual = explicitAnnual || "年".equals(unitPeriod)
+                        || (!explicitMonthly && ("万".equals(effectiveUnit) || "w".equalsIgnoreCase(effectiveUnit)) && rawHigh >= 5);
+                double low = toMonthlyYuan(rawLow, unitLow, isAnnual);
+                double high = toMonthlyYuan(rawHigh, effectiveUnit, isAnnual);
+                BigDecimal months = BigDecimal.valueOf(12.0);
+                if (StringUtils.hasText(m.group(6))) {
+                    months = new BigDecimal(m.group(6));
+                    if (!isAnnual && months.compareTo(BigDecimal.valueOf(12)) > 0 && months.compareTo(BigDecimal.valueOf(30)) <= 0) {
+                        low = low * months.doubleValue() / 12.0;
+                        high = high * months.doubleValue() / 12.0;
+                    }
+                }
+                if (low > high) {
+                    double tmp = low;
+                    low = high;
+                    high = tmp;
+                }
+                if (high >= 1500 && high <= 200000) {
+                    return new SalaryResult((int) Math.round(low), (int) Math.round(high), isAnnual ? "YEAR" : "MONTH", months, "PARSED");
                 }
             }
+        }
+        Matcher yuanRange = PLAIN_MONTHLY_YUAN_PATTERN.matcher(s);
+        if (yuanRange.find()) {
+            int low = Integer.parseInt(yuanRange.group(1));
+            int high = Integer.parseInt(yuanRange.group(2));
             if (low > high) {
-                double tmp = low;
+                int tmp = low;
                 low = high;
                 high = tmp;
             }
-            return new SalaryResult((int) Math.round(low), (int) Math.round(high), isAnnual ? "YEAR" : "MONTH", months, "PARSED");
+            if (low >= 1500 && high <= 80000 && !explicitAnnual) {
+                return new SalaryResult(low, high, "MONTH", BigDecimal.valueOf(12.0), "PARSED");
+            }
         }
         Matcher single = SINGLE_SALARY_PATTERN.matcher(s);
         if (single.find()) {
             double val = Double.parseDouble(single.group(1));
             String unit = single.group(2);
-            boolean isAnnual = s.contains("年薪") || (("万".equals(unit) || "w".equalsIgnoreCase(unit)) && val >= 5);
+            String unitPeriod = single.group(3);
+            boolean isAnnual = explicitAnnual || "年".equals(unitPeriod)
+                    || (!explicitMonthly && ("万".equals(unit) || "w".equalsIgnoreCase(unit)) && val >= 5);
             double monthly = toMonthlyYuan(val, unit, isAnnual);
             int rounded = (int) Math.round(monthly);
-            return new SalaryResult(rounded, rounded, isAnnual ? "YEAR" : "MONTH", BigDecimal.valueOf(12.0), "PARSED");
+            if (rounded >= 1500 && rounded <= 200000) {
+                return new SalaryResult(rounded, rounded, isAnnual ? "YEAR" : "MONTH", BigDecimal.valueOf(12.0), "PARSED");
+            }
+        }
+        Matcher singleYuan = SINGLE_YUAN_MONTHLY_PATTERN.matcher(s);
+        if (singleYuan.find()) {
+            int val = Integer.parseInt(singleYuan.group(1));
+            if (val >= 1500 && val <= 80000) {
+                return new SalaryResult(val, val, "MONTH", BigDecimal.valueOf(12.0), "PARSED");
+            }
         }
         return new SalaryResult(null, null, "MONTH", BigDecimal.valueOf(12.0), "UNKNOWN");
     }

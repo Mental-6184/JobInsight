@@ -42,6 +42,32 @@ export function getStatsDashboardApi() {
   return request.get<ApiResult<StatsDashboardVO>>('/stats/dashboard').then((r) => r.data.data)
 }
 
+export interface SecurityControlItem {
+  name: string
+  status: 'ACTIVE' | 'DERIVED' | string
+  count7d: number
+  detail: string
+}
+
+export interface SecurityTelemetryVO {
+  todayAuditTotal: number
+  todayBlockedTotal: number
+  loginLocked7d: number
+  promptInjectionBlocked7d: number
+  ssrfBlocked7d: number
+  sensitiveWordBlocked7d: number
+  independentMasterKeyConfigured: boolean
+  cryptoSelfCheckOk: boolean
+  redisLockoutEnabled: boolean
+  cspEnabled: boolean
+  jwtBlacklistEnabled: boolean
+  controls: SecurityControlItem[]
+}
+
+export function getSecurityTelemetryApi() {
+  return request.get<ApiResult<SecurityTelemetryVO>>('/stats/security-telemetry').then((r) => r.data.data)
+}
+
 export function getMapDistributionApi(params: Record<string, unknown>) {
   return request.get<ApiResult<MapDistributionResponse>>('/map/distribution', { params }).then((r) => r.data.data)
 }
