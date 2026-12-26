@@ -87,6 +87,7 @@ public class SchemaMigrationRunner implements CommandLineRunner {
     public void run(String... args) {
         migrateJobColumns();
         migratePromoterRole();
+        migrateSuperAdminRole();
         migrateAiTables();
         migrateMusicTable();
         migrateTreeHoleTable();
@@ -95,6 +96,33 @@ public class SchemaMigrationRunner implements CommandLineRunner {
         fixAnnualSalaryOutliers();
         reparseUnparsedSalaries();
         backfillProvinceAndCoords();
+    }
+
+    private void migrateSuperAdminRole() {
+        Integer exists = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_role WHERE role_code = 'ROLE_SUPER_ADMIN'", Integer.class);
+        if (exists == null || exists == 0) {
+            jdbcTemplate.update(
+                    "INSERT INTO sys_role (role_code, role_name, description, status) VALUES (?, ?, ?, 1)",
+                    "ROLE_SUPER_ADMIN", "超级管理员", "全站最高权限创世管理员，不可被降权/禁用/删除，拥有唯一任命系统管理员权限"
+            );
+            log.info("Initialized ROLE_SUPER_ADMIN role");
+        }
+        Long superRoleId = jdbcTemplate.queryForObject(
+                "SELECT id FROM sys_role WHERE role_code = 'ROLE_SUPER_ADMIN' LIMIT 1", Long.class);
+        List<Long> adminUserIds = jdbcTemplate.queryForList(
+                "SELECT id FROM sys_user WHERE username = 'admin' AND deleted = 0 LIMIT 1", Long.class);
+        if (superRoleId != null && !adminUserIds.isEmpty()) {
+            Long adminId = adminUserIds.get(0);
+            Integer hasSuper = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM sys_user_role WHERE user_id = ? AND role_id = ?",
+                    Integer.class, adminId, superRoleId);
+            if (hasSuper == null || hasSuper == 0) {
+                jdbcTemplate.update("DELETE FROM sys_user_role WHERE user_id = ?", adminId);
+                jdbcTemplate.update("INSERT INTO sys_user_role (user_id, role_id) VALUES (?, ?)", adminId, superRoleId);
+                log.info("Upgraded built-in 'admin' account (id={}) to ROLE_SUPER_ADMIN", adminId);
+            }
+        }
     }
 
     private void reparseUnparsedSalaries() {

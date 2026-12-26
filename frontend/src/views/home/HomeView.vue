@@ -846,23 +846,25 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 6px 6px 6px 18px;
-  border-radius: 999px;
+  padding: 5px 5px 5px 16px;
+  border-radius: 13px;
   background: #ffffff;
-  border: 1px solid rgba(20, 20, 19, 0.12);
-  box-shadow: 0 8px 22px -18px rgba(20, 20, 19, 0.25);
+  border: 1px solid rgba(20, 20, 19, 0.13);
+  box-shadow: 0 6px 20px -16px rgba(20, 20, 19, 0.24);
   margin-bottom: 14px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 .search-shell:focus-within {
   background: #ffffff;
-  border-color: var(--ji-primary);
+  border-color: rgba(20, 20, 19, 0.42);
+  box-shadow: 0 0 0 3px rgba(20, 20, 19, 0.05);
 }
-.search-icon { color: var(--ji-text-secondary); font-size: 17px; }
-.search-input { flex: 1; min-width: 0; border: 0; outline: none; font-size: 14.5px; color: var(--ji-ink); background: transparent; }
+.search-icon { color: var(--ji-text-secondary); font-size: 16px; }
+.search-input { flex: 1; min-width: 0; border: 0; outline: none; font-size: 14px; color: var(--ji-ink); background: transparent; }
 .search-btn {
-  height: 42px;
-  padding: 0 22px;
-  border-radius: 999px;
+  height: 38px;
+  padding: 0 20px;
+  border-radius: 9px;
   border: 0;
   background: var(--ji-ink);
   color: #fcfbf8;
@@ -870,22 +872,24 @@ onUnmounted(() => {
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+  transition: background-color 0.15s ease;
 }
-.search-btn:hover { background: var(--ji-primary); }
+.search-btn:hover { background: #c96442; }
 
-.hot-cities { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.hot-label { font-size: 12px; color: var(--ji-text-secondary); }
+.hot-cities { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.hot-label { font-size: 12px; color: var(--ji-text-tertiary); margin-right: 2px; }
 .city-pill {
-  padding: 5px 12px;
-  border-radius: 999px;
-  border: 1px solid var(--ji-border);
-  background: var(--ji-bg);
-  color: var(--ji-ink);
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: rgba(20, 20, 19, 0.045);
+  color: var(--ji-text-secondary);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
-.city-pill:hover { background: #eef2ff; color: var(--ji-primary); border-color: rgba(29, 78, 216, 0.25); }
+.city-pill:hover { background: #141413; color: #faf9f5; }
 
 /* 全新设计：深炭黑实时校招脉冲终端（与下方 IP 定位引擎色调呼应） */
 .hero-radar-console {
@@ -941,10 +945,9 @@ onUnmounted(() => {
   font-size: 11px;
   font-weight: 600;
   color: #f4b084;
-  background: rgba(201, 100, 66, 0.16);
-  border: 1px solid rgba(201, 100, 66, 0.3);
-  padding: 1px 7px;
-  border-radius: 999px;
+  background: rgba(201, 100, 66, 0.14);
+  padding: 2px 7px;
+  border-radius: 5px;
   font-variant-numeric: tabular-nums;
 }
 .hrc-controls {
@@ -1329,29 +1332,28 @@ onUnmounted(() => {
 
 .job-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .job-card {
-  padding: 20px 22px;
-  border-radius: 22px;
+  padding: 18px 20px;
+  border-radius: 16px;
   background: var(--ji-surface);
   border: 1px solid var(--ji-border);
-  box-shadow: var(--ji-shadow-sm);
   cursor: pointer;
   display: flex;
   flex-direction: column;
   gap: 10px;
   min-width: 0;
-  transition: transform 0.22s ease, box-shadow 0.22s ease;
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
 }
-.job-card:hover { transform: translateY(-3px); box-shadow: var(--ji-shadow-md); }
+.job-card:hover { transform: translateY(-2px); border-color: rgba(20, 20, 19, 0.2); box-shadow: 0 10px 24px -14px rgba(20, 20, 19, 0.14); }
 .job-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .job-company-badge {
-  font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 5px;
   background: var(--ji-surface-soft); color: var(--ji-ink);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 60%;
 }
-.job-salary { font-size: 13px; font-weight: 700; color: var(--ji-coral); white-space: nowrap; }
-.job-title { font-size: 15.5px; font-weight: 700; color: var(--ji-ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.45; min-height: 44px; }
-.job-meta { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; color: var(--ji-text-secondary); }
-.job-meta span { padding: 2px 9px; border-radius: 999px; background: var(--ji-bg); }
+.job-salary { font-size: 13px; font-weight: 700; color: #c96442; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.job-title { font-size: 15px; font-weight: 700; color: var(--ji-ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.45; min-height: 44px; }
+.job-meta { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11.5px; color: var(--ji-text-secondary); }
+.job-meta span { padding: 2px 7px; border-radius: 5px; background: var(--ji-bg); }
 .job-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--ji-border); display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
 .job-type { color: var(--ji-text-secondary); }
 .job-detail-link { color: var(--ji-primary); font-weight: 600; }
@@ -1440,11 +1442,10 @@ onUnmounted(() => {
   gap: 5px;
   font-size: 11.5px;
   font-weight: 600;
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: #faf9f5;
-  border: 1px solid var(--ji-border);
-  color: var(--ji-ink);
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(15, 118, 110, 0.07);
+  color: #0f766e;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -1595,12 +1596,8 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 2px 9px;
-  border-radius: 999px;
-  background: #ecfdf5;
-  border: 1px solid rgba(15, 118, 110, 0.18);
   color: #0f766e;
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
 }
 .sp-live-dot {

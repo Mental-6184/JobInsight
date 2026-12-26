@@ -72,7 +72,7 @@ public class CommunityController {
     @DeleteMapping("/api/v1/community/posts/{id}")
     public Result<Void> deletePost(@PathVariable Long id) {
         List<String> roles = SecurityUtils.getCurrentRoles();
-        boolean isOp = roles.contains("ROLE_ADMIN") || roles.contains("ROLE_OPERATOR");
+        boolean isOp = roles.contains("ROLE_SUPER_ADMIN") || roles.contains("ROLE_ADMIN") || roles.contains("ROLE_OPERATOR");
         communityService.deletePost(id, SecurityUtils.getCurrentUserId(), isOp);
         return Result.success();
     }

@@ -466,18 +466,21 @@ onUnmounted(() => {
   margin-bottom: 14px;
 }
 .back-pill {
-  padding: 7px 15px;
-  border-radius: 999px;
-  border: 1px solid var(--ji-border);
-  background: var(--ji-surface);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
   color: var(--ji-text-secondary);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
+  transition: color 0.15s ease, transform 0.15s ease;
 }
 .back-pill:hover {
   color: var(--ji-ink);
-  border-color: var(--ji-ink);
+  transform: translateX(-2px);
 }
 .detail-grid {
   display: grid;
@@ -510,33 +513,32 @@ onUnmounted(() => {
   margin-bottom: 12px;
 }
 .badge-comp {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
-  padding: 4px 12px;
-  border-radius: 999px;
+  padding: 3px 9px;
+  border-radius: 6px;
   background: var(--ji-surface-soft);
   color: var(--ji-ink);
 }
 .badge-loc {
-  font-size: 12.5px;
-  padding: 4px 12px;
-  border-radius: 999px;
+  font-size: 12px;
+  padding: 3px 9px;
+  border-radius: 6px;
   background: var(--ji-bg);
   color: var(--ji-text-secondary);
 }
 .salary-pill {
   margin-left: auto;
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 700;
-  padding: 5px 14px;
-  border-radius: 999px;
-  background: #fff1f2;
-  color: #dc2626;
+  color: #c96442;
+  font-variant-numeric: tabular-nums;
 }
 .job-title {
   margin: 0 0 10px;
   font-size: 24px;
   line-height: 1.38;
+  letter-spacing: -0.02em;
   color: var(--ji-ink);
   word-break: break-word;
 }
@@ -554,11 +556,11 @@ onUnmounted(() => {
   gap: 6px;
 }
 .hl-pill {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
-  padding: 4px 11px;
-  border-radius: 999px;
-  background: #ecfdf5;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: rgba(15, 118, 110, 0.08);
   color: #0f766e;
 }
 .extra-meta-grid {
@@ -592,49 +594,53 @@ onUnmounted(() => {
   gap: 10px;
 }
 .btn-primary-pill {
-  height: 40px;
-  padding: 0 22px;
-  border-radius: 999px;
+  height: 38px;
+  padding: 0 20px;
+  border-radius: 9px;
   border: 0;
   background: var(--ji-ink);
   color: #fcfbf8;
   font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
+  transition: background-color 0.15s ease;
 }
 .btn-primary-pill:hover {
-  background: var(--ji-primary);
+  background: #c96442;
 }
 .btn-soft-pill {
-  height: 40px;
-  padding: 0 16px;
-  border-radius: 999px;
-  border: 1px solid var(--ji-border);
-  background: var(--ji-bg);
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 9px;
+  border: 1px solid rgba(20, 20, 19, 0.13);
+  background: var(--ji-surface);
   color: var(--ji-ink);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
 }
 .btn-soft-pill.active,
 .btn-soft-pill:hover {
-  border-color: var(--ji-primary);
-  color: var(--ji-primary);
-  background: #eef2ff;
+  border-color: var(--ji-ink);
+  color: var(--ji-ink);
+  background: var(--ji-surface-soft);
 }
 .btn-ai-pill {
-  height: 40px;
-  padding: 0 18px;
-  border-radius: 999px;
-  border: 0;
-  background: #eef2ff;
-  color: var(--ji-primary);
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 9px;
+  border: 1px solid rgba(201, 100, 66, 0.28);
+  background: rgba(201, 100, 66, 0.08);
+  color: #b85334;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 .btn-ai-pill:hover {
-  background: var(--ji-primary);
+  background: #c96442;
+  border-color: #c96442;
   color: #ffffff;
 }
 
@@ -646,13 +652,13 @@ onUnmounted(() => {
 .skills-wrap {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 7px;
 }
 .skill-pill {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
-  padding: 5px 12px;
-  border-radius: 999px;
+  padding: 4px 10px;
+  border-radius: 6px;
   background: var(--ji-surface-soft);
   color: var(--ji-ink);
 }
@@ -689,10 +695,11 @@ onUnmounted(() => {
 }
 .match-mode-pill {
   font-size: 11.5px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: #eef2ff;
-  color: var(--ji-primary);
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: var(--ji-surface-soft);
+  color: var(--ji-text-secondary);
 }
 .score-bars {
   display: grid;
@@ -751,9 +758,9 @@ onUnmounted(() => {
   margin-bottom: 16px;
 }
 .comp-tags span {
-  font-size: 12px;
-  padding: 3px 10px;
-  border-radius: 999px;
+  font-size: 11.5px;
+  padding: 3px 8px;
+  border-radius: 5px;
   background: var(--ji-surface-soft);
   color: var(--ji-text-secondary);
 }
@@ -821,18 +828,19 @@ onUnmounted(() => {
 }
 .comp-jobs-btn {
   width: 100%;
-  padding: 10px 14px;
-  border-radius: 999px;
-  border: 1px solid var(--ji-border);
+  padding: 9px 14px;
+  border-radius: 9px;
+  border: 1px solid rgba(20, 20, 19, 0.12);
   background: var(--ji-bg);
   color: var(--ji-ink);
   font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 .comp-jobs-btn:hover {
-  border-color: var(--ji-primary);
-  color: var(--ji-primary);
+  border-color: var(--ji-ink);
+  background: var(--ji-surface-soft);
 }
 
 .map-card-head {

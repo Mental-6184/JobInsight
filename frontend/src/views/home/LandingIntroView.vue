@@ -1316,15 +1316,12 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 14px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  color: #e0f2fe;
+  color: #cbd5e1;
+  font-family: ui-monospace, SFMono-Regular, monospace;
   font-size: 11.5px;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  margin-bottom: 20px;
+  letter-spacing: 0.08em;
+  margin-bottom: 18px;
 }
 .live-dot {
   width: 7px;
@@ -1358,39 +1355,41 @@ onUnmounted(() => {
   margin-bottom: 32px;
 }
 .btn-primary {
-  height: 48px;
-  padding: 0 28px;
-  border-radius: 999px;
+  height: 44px;
+  padding: 0 24px;
+  border-radius: 10px;
   border: 0;
   background: #fcfbf8;
-  color: #1c1917;
-  font-size: 15px;
+  color: #141413;
+  font-size: 14.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
 }
 .btn-primary:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 12px 28px rgba(255, 255, 255, 0.22);
+  transform: translateY(-1px);
+  background: #ffffff;
+  box-shadow: 0 10px 24px rgba(255, 255, 255, 0.18);
 }
 .btn-outline {
-  height: 48px;
-  padding: 0 24px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.32);
-  background: rgba(255, 255, 255, 0.1);
+  height: 44px;
+  padding: 0 22px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.08);
   color: #ffffff;
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 500;
   cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
 }
-.btn-outline:hover { background: rgba(255, 255, 255, 0.2); }
+.btn-outline:hover { background: rgba(255, 255, 255, 0.16); border-color: rgba(255, 255, 255, 0.45); }
 .btn-gh-pill {
-  height: 48px;
-  padding: 0 18px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  background: rgba(20, 20, 19, 0.45);
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(20, 20, 19, 0.42);
   color: #e2e8f0;
   font-size: 13.5px;
   font-weight: 500;

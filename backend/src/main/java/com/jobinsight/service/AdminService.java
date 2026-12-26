@@ -7,9 +7,12 @@ import com.jobinsight.dto.JobSaveDTO;
 import com.jobinsight.entity.*;
 import com.jobinsight.exception.BusinessException;
 import com.jobinsight.mapper.*;
+import com.jobinsight.security.JwtAuthenticationFilter;
 import com.jobinsight.service.etl.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -35,6 +38,11 @@ public class AdminService {
     private final SysUserMapper userMapper;
     private final SysRoleMapper roleMapper;
     private final SysUserRoleMapper userRoleMapper;
+    private final UserProfileMapper userProfileMapper;
+    private final UserPreferenceMapper userPreferenceMapper;
+    private final JobApplicationMapper jobApplicationMapper;
+    private final UserFavoriteMapper userFavoriteMapper;
+    private final CommunityPostMapper communityPostMapper;
     private final SyncTaskLogMapper syncTaskLogMapper;
     private final AuditLogMapper auditLogMapper;
     private final SensitiveWordMapper sensitiveWordMapper;
@@ -44,6 +52,11 @@ public class AdminService {
     private final JobImportService jobImportService;
     private final UrlContentExtractorService urlContentExtractorService;
     private final AuditLogService auditLogService;
+    private final PasswordEncoder passwordEncoder;
+    private final StringRedisTemplate stringRedisTemplate;
+
+    private static final String LOGIN_FAIL_PREFIX = "auth:login:fail:";
+    private static final int MAX_LOGIN_FAILURES = 5;
 
     public Job createOrUpdateJob(Long editJobId, JobSaveDTO dto, Long operatorId, String operatorName) {
         Job saved = jobImportService.saveManualJob(editJobId, dto, operatorId, operatorName);
@@ -291,39 +304,240 @@ public class AdminService {
         auditLogService.record("CONTENT", "DELETE_NOTICE", "system_notice", String.valueOf(id), "", "SUCCESS");
     }
 
-    public PageResult<Map<String, Object>> listUsers(int page, int size, String keyword) {
-        LambdaQueryWrapper<SysUser> wrapper = new LambdaQueryWrapper<SysUser>().orderByDesc(SysUser::getCreatedAt);
-        if (StringUtils.hasText(keyword)) {
-            wrapper.and(w -> w.like(SysUser::getUsername, keyword.trim()).or().like(SysUser::getNickname, keyword.trim()));
+    private int roleLevel(String roleCode) {
+        if ("ROLE_SUPER_ADMIN".equals(roleCode)) return 100;
+        if ("ROLE_ADMIN".equals(roleCode)) return 80;
+        if ("ROLE_OPERATOR".equals(roleCode)) return 50;
+        if ("ROLE_PROMOTER".equals(roleCode)) return 30;
+        return 10;
+    }
+
+    private int maxRoleLevel(List<String> roles, String username) {
+        int max = 10;
+        if ("admin".equalsIgnoreCase(username)) {
+            max = 100;
         }
-        Page<SysUser> p = userMapper.selectPage(new Page<>(Math.max(page, 1), Math.min(size, 50)), wrapper);
+        if (roles != null) {
+            for (String r : roles) {
+                max = Math.max(max, roleLevel(r));
+            }
+        }
+        return max;
+    }
+
+    private List<String> getRoleCodes(Long userId) {
+        return roleMapper.selectRolesByUserId(userId).stream().map(SysRole::getRoleCode).toList();
+    }
+
+    private boolean isSuperAdminUser(SysUser user, List<String> roles) {
+        return user != null && ("admin".equalsIgnoreCase(user.getUsername())
+                || (roles != null && roles.contains("ROLE_SUPER_ADMIN")));
+    }
+
+    private int getLoginFailCount(String username) {
+        if (!StringUtils.hasText(username)) return 0;
+        try {
+            String raw = stringRedisTemplate.opsForValue().get(LOGIN_FAIL_PREFIX + username.toLowerCase());
+            return StringUtils.hasText(raw) ? Integer.parseInt(raw) : 0;
+        } catch (Exception ignored) {
+            return 0;
+        }
+    }
+
+    private void revokeUserSessions(Long userId) {
+        try {
+            stringRedisTemplate.opsForValue().set(
+                    JwtAuthenticationFilter.USER_REVOKED_PREFIX + userId,
+                    String.valueOf(System.currentTimeMillis()),
+                    25,
+                    TimeUnit.HOURS
+            );
+        } catch (Exception ignored) {
+            // Redis 不可用时跳过
+        }
+    }
+
+    private void assertCanManageTarget(Long operatorId, SysUser target, String actionName) {
+        if (operatorId != null && operatorId.equals(target.getId())) {
+            throw new BusinessException(400, "不能对当前正在登录的本人账号执行「" + actionName + "」操作");
+        }
+        List<String> targetRoles = getRoleCodes(target.getId());
+        if (isSuperAdminUser(target, targetRoles)) {
+            throw new BusinessException(403, "最高权限保护：超级管理员账号不可被「" + actionName + "」");
+        }
+        SysUser operator = operatorId != null ? userMapper.selectById(operatorId) : null;
+        List<String> opRoles = operatorId != null ? getRoleCodes(operatorId) : List.of();
+        int opLevel = maxRoleLevel(opRoles, operator != null ? operator.getUsername() : null);
+        int targetLevel = maxRoleLevel(targetRoles, target.getUsername());
+        if (opLevel <= targetLevel) {
+            throw new BusinessException(403, "权限不足：无法对同级或更高级别的管理员执行「" + actionName + "」操作");
+        }
+    }
+
+    public PageResult<Map<String, Object>> listUsers(int page, int size, String keyword) {
+        LambdaQueryWrapper<SysUser> wrapper = new LambdaQueryWrapper<SysUser>().orderByAsc(SysUser::getId);
+        if (StringUtils.hasText(keyword)) {
+            wrapper.and(w -> w.like(SysUser::getUsername, keyword.trim())
+                    .or().like(SysUser::getNickname, keyword.trim())
+                    .or().like(SysUser::getEmail, keyword.trim()));
+        }
+        Page<SysUser> p = userMapper.selectPage(new Page<>(Math.max(page, 1), Math.min(size, 100)), wrapper);
         List<Map<String, Object>> records = p.getRecords().stream().map(u -> {
+            List<String> roles = getRoleCodes(u.getId());
+            boolean isSuper = isSuperAdminUser(u, roles);
+            int failCount = getLoginFailCount(u.getUsername());
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", u.getId());
             m.put("username", u.getUsername());
             m.put("nickname", u.getNickname());
             m.put("avatar", u.getAvatar());
             m.put("email", u.getEmail());
+            m.put("phone", u.getPhone());
             m.put("status", u.getStatus());
             m.put("createdAt", u.getCreatedAt());
-            m.put("roles", roleMapper.selectRolesByUserId(u.getId()).stream().map(SysRole::getRoleCode).toList());
+            m.put("updatedAt", u.getUpdatedAt());
+            m.put("roles", isSuper && !roles.contains("ROLE_SUPER_ADMIN") ? List.of("ROLE_SUPER_ADMIN") : roles);
+            m.put("isSuperAdmin", isSuper);
+            m.put("locked", failCount >= MAX_LOGIN_FAILURES);
+            m.put("failCount", failCount);
             return m;
         }).toList();
         return new PageResult<>(records, p.getTotal(), p.getCurrent(), p.getSize());
     }
 
-    public void updateUserStatus(Long userId, Integer status) {
+    public Map<String, Object> getUserDetail(Long userId) {
         SysUser user = userMapper.selectById(userId);
         if (user == null) throw new BusinessException(404, "用户不存在");
+        List<String> roles = getRoleCodes(userId);
+        boolean isSuper = isSuperAdminUser(user, roles);
+        int failCount = getLoginFailCount(user.getUsername());
+        long appCount = jobApplicationMapper.selectCount(new LambdaQueryWrapper<JobApplication>().eq(JobApplication::getUserId, userId));
+        long favCount = userFavoriteMapper.selectCount(new LambdaQueryWrapper<UserFavorite>().eq(UserFavorite::getUserId, userId));
+        long postCount = communityPostMapper.selectCount(new LambdaQueryWrapper<CommunityPost>().eq(CommunityPost::getUserId, userId));
+        List<AuditLog> recentLogs = auditLogMapper.selectList(new LambdaQueryWrapper<AuditLog>()
+                .eq(AuditLog::getTargetId, String.valueOf(userId))
+                .or().eq(AuditLog::getOperatorName, user.getUsername())
+                .orderByDesc(AuditLog::getCreatedAt)
+                .last("LIMIT 10"));
+
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("id", user.getId());
+        res.put("username", user.getUsername());
+        res.put("nickname", user.getNickname());
+        res.put("avatar", user.getAvatar());
+        res.put("email", user.getEmail());
+        res.put("phone", user.getPhone());
+        res.put("status", user.getStatus());
+        res.put("roles", isSuper && !roles.contains("ROLE_SUPER_ADMIN") ? List.of("ROLE_SUPER_ADMIN") : roles);
+        res.put("isSuperAdmin", isSuper);
+        res.put("locked", failCount >= MAX_LOGIN_FAILURES);
+        res.put("failCount", failCount);
+        res.put("createdAt", user.getCreatedAt());
+        res.put("updatedAt", user.getUpdatedAt());
+        res.put("applicationCount", appCount);
+        res.put("favoriteCount", favCount);
+        res.put("postCount", postCount);
+        res.put("recentLogs", recentLogs);
+        return res;
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> createUserByAdmin(Map<String, String> body, Long operatorId) {
+        String username = body.getOrDefault("username", "").trim();
+        String password = body.getOrDefault("password", "").trim();
+        String nickname = body.getOrDefault("nickname", "").trim();
+        String email = body.getOrDefault("email", "").trim();
+        String phone = body.getOrDefault("phone", "").trim();
+        String roleCode = body.getOrDefault("roleCode", "ROLE_USER").trim();
+
+        if (username.length() < 3 || username.length() > 32) {
+            throw new BusinessException(400, "用户名长度须为 3-32 个字符");
+        }
+        if (password.length() < 8 || !password.matches(".*[A-Za-z].*") || !password.matches(".*\\d.*")) {
+            throw new BusinessException(400, "初始密码至少 8 位且须包含字母和数字");
+        }
+        if ("ROLE_SUPER_ADMIN".equals(roleCode)) {
+            throw new BusinessException(403, "超级管理员身份由系统创世账号专属，不可创建第二个超级管理员");
+        }
+        SysUser operator = operatorId != null ? userMapper.selectById(operatorId) : null;
+        List<String> opRoles = operatorId != null ? getRoleCodes(operatorId) : List.of();
+        int opLevel = maxRoleLevel(opRoles, operator != null ? operator.getUsername() : null);
+        if (roleLevel(roleCode) >= opLevel) {
+            throw new BusinessException(403, "权限不足：仅超级管理员可创建系统管理员账号");
+        }
+
+        Long dup = userMapper.selectCount(new LambdaQueryWrapper<SysUser>().eq(SysUser::getUsername, username));
+        if (dup != null && dup > 0) {
+            throw new BusinessException(400, "用户名「" + username + "」已存在");
+        }
+        if (StringUtils.hasText(email)) {
+            Long emailDup = userMapper.selectCount(new LambdaQueryWrapper<SysUser>().eq(SysUser::getEmail, email));
+            if (emailDup != null && emailDup > 0) {
+                throw new BusinessException(400, "该邮箱已被使用");
+            }
+        }
+
+        SysUser user = new SysUser();
+        user.setUsername(username);
+        user.setPasswordHash(passwordEncoder.encode(password));
+        user.setNickname(StringUtils.hasText(nickname) ? nickname : username);
+        user.setEmail(StringUtils.hasText(email) ? email : null);
+        user.setPhone(StringUtils.hasText(phone) ? phone : null);
+        user.setStatus(1);
+        userMapper.insert(user);
+
+        SysRole role = roleMapper.selectOne(new LambdaQueryWrapper<SysRole>().eq(SysRole::getRoleCode, roleCode));
+        if (role != null) {
+            SysUserRole ur = new SysUserRole();
+            ur.setUserId(user.getId());
+            ur.setRoleId(role.getId());
+            userRoleMapper.insert(ur);
+        }
+
+        UserProfile profile = new UserProfile();
+        profile.setUserId(user.getId());
+        userProfileMapper.insert(profile);
+
+        UserPreference pref = new UserPreference();
+        pref.setUserId(user.getId());
+        userPreferenceMapper.insert(pref);
+
+        auditLogService.record("USER", "CREATE_USER", "sys_user", String.valueOf(user.getId()),
+                "username=" + username + ", role=" + roleCode, "SUCCESS");
+        return Map.of("id", user.getId(), "username", user.getUsername(), "roleCode", roleCode);
+    }
+
+    public void updateUserStatus(Long userId, Integer status, Long operatorId) {
+        SysUser user = userMapper.selectById(userId);
+        if (user == null) throw new BusinessException(404, "用户不存在");
+        assertCanManageTarget(operatorId, user, Integer.valueOf(1).equals(status) ? "启用账号" : "禁用账号");
         user.setStatus(status);
         userMapper.updateById(user);
+        if (!Integer.valueOf(1).equals(status)) {
+            revokeUserSessions(userId);
+        }
         auditLogService.record("USER", "UPDATE_STATUS", "sys_user", String.valueOf(userId), "status=" + status, "SUCCESS");
     }
 
     @Transactional(rollbackFor = Exception.class)
-    public void updateUserRoles(Long userId, List<String> roleCodes) {
+    public void updateUserRoles(Long userId, List<String> roleCodes, Long operatorId) {
         SysUser user = userMapper.selectById(userId);
         if (user == null) throw new BusinessException(404, "用户不存在");
+        assertCanManageTarget(operatorId, user, "变更角色");
+        if (roleCodes == null || roleCodes.isEmpty()) {
+            throw new BusinessException(400, "至少需要保留一个角色");
+        }
+        if (roleCodes.contains("ROLE_SUPER_ADMIN")) {
+            throw new BusinessException(403, "超级管理员身份由系统创世账号专属，不可通过界面授予");
+        }
+        SysUser operator = operatorId != null ? userMapper.selectById(operatorId) : null;
+        List<String> opRoles = operatorId != null ? getRoleCodes(operatorId) : List.of();
+        int opLevel = maxRoleLevel(opRoles, operator != null ? operator.getUsername() : null);
+        for (String code : roleCodes) {
+            if (roleLevel(code) >= opLevel) {
+                throw new BusinessException(403, "权限不足：仅超级管理员有权任命或撤销系统管理员");
+            }
+        }
         userRoleMapper.delete(new LambdaQueryWrapper<SysUserRole>().eq(SysUserRole::getUserId, userId));
         for (String code : roleCodes) {
             SysRole role = roleMapper.selectOne(new LambdaQueryWrapper<SysRole>().eq(SysRole::getRoleCode, code));
@@ -334,39 +548,80 @@ public class AdminService {
                 userRoleMapper.insert(ur);
             }
         }
+        revokeUserSessions(userId);
         auditLogService.record("USER", "UPDATE_ROLES", "sys_user", String.valueOf(userId), "roles=" + roleCodes, "SUCCESS");
+    }
+
+    public void resetUserPassword(Long userId, String newPassword, Long operatorId) {
+        SysUser user = userMapper.selectById(userId);
+        if (user == null) throw new BusinessException(404, "用户不存在");
+        assertCanManageTarget(operatorId, user, "重置密码");
+        String pwd = newPassword == null ? "" : newPassword.trim();
+        if (pwd.length() < 8 || !pwd.matches(".*[A-Za-z].*") || !pwd.matches(".*\\d.*")) {
+            throw new BusinessException(400, "新密码至少 8 位且须包含字母和数字");
+        }
+        user.setPasswordHash(passwordEncoder.encode(pwd));
+        userMapper.updateById(user);
+        try {
+            stringRedisTemplate.delete(LOGIN_FAIL_PREFIX + user.getUsername().toLowerCase());
+        } catch (Exception ignored) {}
+        revokeUserSessions(userId);
+        auditLogService.record("USER", "RESET_PASSWORD", "sys_user", String.valueOf(userId),
+                "username=" + user.getUsername() + " (sessions revoked)", "SUCCESS");
+    }
+
+    public void forceLogoutUser(Long userId, Long operatorId) {
+        SysUser user = userMapper.selectById(userId);
+        if (user == null) throw new BusinessException(404, "用户不存在");
+        assertCanManageTarget(operatorId, user, "强制踢下线");
+        revokeUserSessions(userId);
+        auditLogService.record("USER", "FORCE_LOGOUT", "sys_user", String.valueOf(userId),
+                "username=" + user.getUsername(), "SUCCESS");
+    }
+
+    public void unlockUserLogin(Long userId, Long operatorId) {
+        SysUser user = userMapper.selectById(userId);
+        if (user == null) throw new BusinessException(404, "用户不存在");
+        if (operatorId != null && !operatorId.equals(userId)) {
+            assertCanManageTarget(operatorId, user, "解除登录锁定");
+        }
+        try {
+            stringRedisTemplate.delete(LOGIN_FAIL_PREFIX + user.getUsername().toLowerCase());
+        } catch (Exception ignored) {}
+        auditLogService.record("USER", "UNLOCK_LOGIN", "sys_user", String.valueOf(userId),
+                "username=" + user.getUsername(), "SUCCESS");
+    }
+
+    public void updateUserProfileByAdmin(Long userId, Map<String, String> body, Long operatorId) {
+        SysUser user = userMapper.selectById(userId);
+        if (user == null) throw new BusinessException(404, "用户不存在");
+        if (operatorId == null || !operatorId.equals(userId)) {
+            assertCanManageTarget(operatorId, user, "编辑资料");
+        }
+        if (body.containsKey("nickname") && StringUtils.hasText(body.get("nickname"))) {
+            user.setNickname(body.get("nickname").trim());
+        }
+        if (body.containsKey("email")) {
+            String email = body.get("email") == null ? "" : body.get("email").trim();
+            user.setEmail(email.isEmpty() ? null : email);
+        }
+        if (body.containsKey("phone")) {
+            String phone = body.get("phone") == null ? "" : body.get("phone").trim();
+            user.setPhone(phone.isEmpty() ? null : phone);
+        }
+        userMapper.updateById(user);
+        auditLogService.record("USER", "ADMIN_UPDATE_PROFILE", "sys_user", String.valueOf(userId),
+                "username=" + user.getUsername(), "SUCCESS");
     }
 
     @Transactional(rollbackFor = Exception.class)
     public void deleteUser(Long userId, Long operatorId) {
-        if (operatorId != null && operatorId.equals(userId)) {
-            throw new BusinessException(400, "不能删除当前正在登录的管理员账号");
-        }
         SysUser user = userMapper.selectById(userId);
         if (user == null) {
             throw new BusinessException(404, "用户不存在");
         }
-        List<SysRole> userRoles = roleMapper.selectRolesByUserId(userId);
-        boolean isTargetAdmin = userRoles.stream().anyMatch(r -> "ROLE_ADMIN".equals(r.getRoleCode()));
-        if (isTargetAdmin) {
-            SysRole adminRole = roleMapper.selectOne(new LambdaQueryWrapper<SysRole>().eq(SysRole::getRoleCode, "ROLE_ADMIN"));
-            if (adminRole != null) {
-                List<SysUserRole> adminBindings = userRoleMapper.selectList(
-                        new LambdaQueryWrapper<SysUserRole>().eq(SysUserRole::getRoleId, adminRole.getId()));
-                long otherActiveAdmins = adminBindings.stream()
-                        .map(SysUserRole::getUserId)
-                        .filter(id -> !id.equals(userId))
-                        .distinct()
-                        .filter(id -> {
-                            SysUser other = userMapper.selectById(id);
-                            return other != null && Integer.valueOf(1).equals(other.getStatus());
-                        })
-                        .count();
-                if (otherActiveAdmins == 0) {
-                    throw new BusinessException(400, "系统至少需要保留一名启用中的管理员账号");
-                }
-            }
-        }
+        assertCanManageTarget(operatorId, user, "删除账号");
+        revokeUserSessions(userId);
         userRoleMapper.delete(new LambdaQueryWrapper<SysUserRole>().eq(SysUserRole::getUserId, userId));
         userMapper.deleteById(userId);
         auditLogService.record("USER", "DELETE_USER", "sys_user", String.valueOf(userId),

@@ -792,8 +792,8 @@ onMounted(async () => {
 .claude-ai-shell {
   display: grid;
   grid-template-columns: 252px minmax(0, 1fr);
-  height: calc(100vh - 59px);
-  min-height: 560px;
+  height: 100%;
+  min-height: 0;
   background: #faf9f5;
   overflow: hidden;
 }
@@ -823,8 +823,8 @@ onMounted(async () => {
 }
 .resume-jump-link:hover { background: rgba(20, 20, 19, 0.055); color: #141413; }
 .resume-jump-link em {
-  margin-left: auto; font-style: normal; font-size: 9.5px; font-weight: 700;
-  padding: 1px 6px; border-radius: 999px; background: #fdf2ec; color: #c96442;
+  margin-left: auto; font-style: normal; font-size: 9.5px; font-weight: 700; letter-spacing: 0.04em;
+  padding: 1px 5px; border-radius: 4px; background: rgba(201, 100, 66, 0.1); color: #c96442;
 }
 
 .csb-group { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
@@ -946,21 +946,20 @@ onMounted(async () => {
 .cst-scope { font-size: 11.5px; color: #87867f; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cst-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .quota-pill {
-  font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 999px;
-  background: #f2f0ea; color: #5e5d59; white-space: nowrap; font-variant-numeric: tabular-nums;
+  font-size: 11.5px; font-weight: 500; padding: 3px 8px; border-radius: 6px;
+  background: rgba(20, 20, 19, 0.045); color: #5e5d59; white-space: nowrap; font-variant-numeric: tabular-nums;
 }
 .model-select { width: 268px; }
 :deep(.model-select .el-select__wrapper) {
-  border-radius: 999px !important; background: #ffffff !important;
+  border-radius: 9px !important; background: #ffffff !important;
   box-shadow: 0 0 0 1px rgba(20, 20, 19, 0.1) inset !important;
 }
 
-.cs-welcome { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px 28px 68px; overflow-y: auto; }
+.cs-welcome { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px 28px 68px; overflow-y: auto; overscroll-behavior: contain; }
 .welcome-inner { width: 100%; max-width: 780px; display: flex; flex-direction: column; align-items: center; text-align: center; }
 .w-eyebrow {
-  display: inline-flex; align-items: center; gap: 7px; margin-bottom: 16px;
-  padding: 4px 12px; border-radius: 999px; background: rgba(20, 20, 19, 0.04);
-  font-size: 11.5px; font-weight: 500; letter-spacing: 0.03em; color: #5e5d59;
+  display: inline-flex; align-items: center; gap: 7px; margin-bottom: 14px;
+  font-size: 11.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #7c7b74;
 }
 .w-eyebrow-dot { width: 6px; height: 6px; border-radius: 50%; background: #c96442; }
 .w-eyebrow-dot.chat { background: #0f766e; }
@@ -997,7 +996,7 @@ onMounted(async () => {
 .cb-send:hover:not(:disabled) { background: #c96442; transform: translateY(-1px); }
 .cb-send:disabled { background: #e8e6df; color: #a8a7a1; cursor: not-allowed; }
 .cb-stop {
-  height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid rgba(185, 28, 28, 0.3);
+  height: 32px; padding: 0 11px; border-radius: 8px; border: 1px solid rgba(185, 28, 28, 0.25);
   background: #fef2f2; color: #b91c1c; font-size: 12px; font-weight: 600;
   display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
 }
@@ -1058,16 +1057,16 @@ onMounted(async () => {
   line-height: 1.4;
 }
 
-.cs-thread { flex: 1; overflow-y: auto; padding: 12px 24px 20px; }
+.cs-thread { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 12px 24px 20px; }
 .thread-inner { max-width: 780px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
 .msg-block.user { display: flex; justify-content: flex-end; }
 .user-msg-pill {
-  max-width: 78%; padding: 11px 16px; border-radius: 18px 18px 4px 18px;
+  max-width: 78%; padding: 11px 16px; border-radius: 16px 16px 4px 16px;
   background: #f2f0ea; color: #141413; font-size: 14px; line-height: 1.6; white-space: pre-wrap;
 }
 .ai-msg-col { display: flex; flex-direction: column; gap: 10px; }
 .amc-head { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #141413; }
-.amc-model { font-size: 11px; color: #87867f; padding: 1px 7px; border-radius: 999px; background: #f2f0ea; }
+.amc-model { font-size: 11px; color: #87867f; font-family: ui-monospace, SFMono-Regular, monospace; }
 
 /* 工具调用轨迹 */
 .tool-trace-card, .thinking-card {

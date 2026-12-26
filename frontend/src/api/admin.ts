@@ -88,8 +88,54 @@ export function adminDeleteNoticeApi(id: number) {
   return request.delete<ApiResult<void>>(`/admin/notices/${id}`)
 }
 
-export function adminListUsersApi(page = 1, size = 20, keyword?: string) {
-  return request.get<ApiResult<PageResult<{ id: number; username: string; nickname: string; email?: string; status: number; roles: string[]; createdAt: string }>>>('/admin/users', { params: { page, size, keyword } }).then((r) => r.data.data)
+export interface AdminUserItem {
+  id: number
+  username: string
+  nickname: string
+  avatar?: string
+  email?: string
+  phone?: string
+  status: number
+  roles: string[]
+  isSuperAdmin?: boolean
+  locked?: boolean
+  failCount?: number
+  createdAt: string
+  updatedAt?: string
+}
+
+export interface AdminUserDetailVO extends AdminUserItem {
+  applicationCount: number
+  favoriteCount: number
+  postCount: number
+  recentLogs: Array<{
+    id: number
+    operatorName: string
+    module: string
+    action: string
+    detail: string
+    result: string
+    createdAt: string
+  }>
+}
+
+export function adminListUsersApi(page = 1, size = 50, keyword?: string) {
+  return request.get<ApiResult<PageResult<AdminUserItem>>>('/admin/users', { params: { page, size, keyword } }).then((r) => r.data.data)
+}
+
+export function adminGetUserDetailApi(id: number) {
+  return request.get<ApiResult<AdminUserDetailVO>>(`/admin/users/${id}/detail`).then((r) => r.data.data)
+}
+
+export function adminCreateUserApi(payload: {
+  username: string
+  password: string
+  nickname?: string
+  email?: string
+  phone?: string
+  roleCode: string
+}) {
+  return request.post<ApiResult<{ id: number; username: string; roleCode: string }>>('/admin/users', payload).then((r) => r.data.data)
 }
 
 export function adminUpdateUserStatusApi(id: number, status: number) {
@@ -98,6 +144,22 @@ export function adminUpdateUserStatusApi(id: number, status: number) {
 
 export function adminUpdateUserRolesApi(id: number, roleCodes: string[]) {
   return request.put<ApiResult<void>>(`/admin/users/${id}/roles`, roleCodes)
+}
+
+export function adminResetUserPasswordApi(id: number, newPassword: string) {
+  return request.put<ApiResult<void>>(`/admin/users/${id}/password`, { newPassword })
+}
+
+export function adminForceLogoutUserApi(id: number) {
+  return request.post<ApiResult<void>>(`/admin/users/${id}/force-logout`)
+}
+
+export function adminUnlockUserApi(id: number) {
+  return request.post<ApiResult<void>>(`/admin/users/${id}/unlock`)
+}
+
+export function adminUpdateUserProfileApi(id: number, payload: { nickname?: string; email?: string; phone?: string }) {
+  return request.put<ApiResult<void>>(`/admin/users/${id}/profile`, payload)
 }
 
 export function adminDeleteUserApi(id: number) {

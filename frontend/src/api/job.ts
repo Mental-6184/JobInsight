@@ -1,4 +1,5 @@
 import request from '@/utils/request'
+import { cachedFetch } from '@/utils/cache'
 import type { ApiResult, CompanyVO, JobDetailVO, JobFilterOptionsVO, JobVO, PageResult } from '@/types/api'
 
 export function searchJobsApi(params: Record<string, unknown>, signal?: AbortSignal) {
@@ -6,7 +7,11 @@ export function searchJobsApi(params: Record<string, unknown>, signal?: AbortSig
 }
 
 export function getJobFiltersApi() {
-  return request.get<ApiResult<JobFilterOptionsVO>>('/jobs/filters').then((r) => r.data.data)
+  return cachedFetch(
+    'jobs:filters',
+    () => request.get<ApiResult<JobFilterOptionsVO>>('/jobs/filters').then((r) => r.data.data),
+    180_000
+  )
 }
 
 export function getJobDetailApi(id: number | string) {
@@ -18,9 +23,17 @@ export function listCompaniesApi(params: Record<string, unknown>, signal?: Abort
 }
 
 export function getCompanyCategoriesApi() {
-  return request.get<ApiResult<Array<{ industry: string; count: number }>>>('/companies/categories').then((r) => r.data.data)
+  return cachedFetch(
+    'companies:categories',
+    () => request.get<ApiResult<Array<{ industry: string; count: number }>>>('/companies/categories').then((r) => r.data.data),
+    180_000
+  )
 }
 
 export function getPublicNoticesApi() {
-  return request.get<ApiResult<Array<{ id: number; title: string; content: string; noticeType: string; publishedAt: string }>>>('/notices/public').then((r) => r.data.data)
+  return cachedFetch(
+    'notices:public',
+    () => request.get<ApiResult<Array<{ id: number; title: string; content: string; noticeType: string; publishedAt: string }>>>('/notices/public').then((r) => r.data.data),
+    120_000
+  )
 }

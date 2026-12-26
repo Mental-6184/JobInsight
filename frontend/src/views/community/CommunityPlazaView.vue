@@ -801,7 +801,7 @@ onMounted(() => {
 
 <style scoped>
 .cp-shell { height: 100%; display: flex; flex-direction: column; overflow: hidden; }
-.cp-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.cp-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .cp-scroll::-webkit-scrollbar { width: 6px; }
 .cp-scroll::-webkit-scrollbar-thumb { background: rgba(20, 20, 19, 0.14); border-radius: 999px; }
 .cp-scroll::-webkit-scrollbar-track { background: transparent; }
@@ -878,14 +878,15 @@ onMounted(() => {
   font-size: 13px; font-weight: 500; color: #7c7b74; cursor: pointer;
 }
 .cf-tab.active { background: #141413; color: #faf9f5; font-weight: 600; }
-.cf-topic-chip { font-size: 12px; color: #b85334; background: #fdf3ed; padding: 3px 10px; border-radius: 999px; cursor: pointer; }
+.cf-topic-chip { font-size: 12px; font-weight: 500; color: #b85334; background: rgba(201, 100, 66, 0.09); padding: 3px 9px; border-radius: 6px; cursor: pointer; }
 
 .cp-empty { padding: 38px 16px; text-align: center; font-size: 13px; color: #87867f; background: #fff; border-radius: 14px; border: 1px dashed rgba(20,20,19,0.12); }
 
 /* 动态卡 */
 .cp-post-card {
-  background: #ffffff; border: 1px solid rgba(20, 20, 19, 0.085); border-radius: 16px;
+  background: #ffffff; border: 1px solid rgba(20, 20, 19, 0.085); border-radius: 14px;
   padding: 16px 18px; display: flex; flex-direction: column; gap: 11px;
+  content-visibility: auto; contain-intrinsic-size: auto 220px;
 }
 .cp-post-card.pinned { border-color: rgba(201, 100, 66, 0.28); background: #fffdfa; }
 .post-head { display: flex; align-items: center; gap: 10px; }

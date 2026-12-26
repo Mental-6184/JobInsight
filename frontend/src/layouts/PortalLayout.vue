@@ -169,6 +169,7 @@ const consoleLabel = computed(() => {
 })
 
 const roleBadge = computed(() => {
+  if (authStore.isSuperAdmin) return '超级管理员'
   if (authStore.isAdmin) return '系统管理员'
   if (authStore.isOperator) return '运营专员'
   if (authStore.isPromoter) return '校招推广员'
@@ -176,6 +177,7 @@ const roleBadge = computed(() => {
 })
 
 const roleGreeting = computed(() => {
+  if (authStore.isSuperAdmin) return '全站最高权限 · 创世超级管理员'
   if (authStore.isAdmin) return '全站调度与 AI 权限中心'
   if (authStore.isOperator) return '内容审核与同步治理'
   if (authStore.isPromoter) return '职位采集与推荐专员'
@@ -199,8 +201,21 @@ const quickLinks = [
 const remoteCities = ['全国', '北京', '上海', '深圳', '杭州', '成都']
 const activeRemoteCity = ref<string>('全国')
 const isGuestLanding = computed(() => !authStore.isAuthenticated && route.path === '/')
+// 全屏沉浸式工作台（锁定视口 100dvh，消除多余外层滚动条与冗余底栏）
 const isImmersiveRoute = computed(
-  () => route.path === '/ai' || route.path.startsWith('/community')
+  () => route.path === '/ai' || route.path.startsWith('/community') || route.path === '/map'
+)
+// 鉴权页已有独立底部版权与条款栏，不再重复显示门户页脚
+const hideFooter = computed(
+  () => isImmersiveRoute.value || route.path === '/login' || route.path === '/register'
+)
+
+watch(
+  isImmersiveRoute,
+  (immersive) => {
+    document.documentElement.classList.toggle('ji-no-scroll', immersive)
+  },
+  { immediate: true }
 )
 const remoteNavRef = ref<HTMLElement | null>(null)
 const remoteLineStyle = ref<{ transform: string; width: string; opacity: number }>({
@@ -301,7 +316,16 @@ function openCmdPalette() {
 }
 
 function handleScroll() {
-  isScrolled.value = window.scrollY > 8
+  const scrolled = window.scrollY > 8
+  if (isScrolled.value !== scrolled) {
+    isScrolled.value = scrolled
+  }
+}
+
+function handleVisibilityChange() {
+  if (!document.hidden) {
+    fetchCommunityUnread()
+  }
 }
 
 function handleKeydown(e: KeyboardEvent) {
@@ -351,7 +375,9 @@ onMounted(() => {
   handleScroll()
   fetchNotices()
   fetchCommunityUnread()
-  unreadTimer = window.setInterval(fetchCommunityUnread, 15000)
+  unreadTimer = window.setInterval(() => {
+    if (!document.hidden) fetchCommunityUnread()
+  }, 15000)
   syncActiveIndicator()
   syncRemoteIndicator()
   window.addEventListener('scroll', handleScroll, { passive: true })
@@ -360,17 +386,20 @@ onMounted(() => {
   window.addEventListener('resize', syncRemoteIndicator, { passive: true })
   window.addEventListener('ji-hero-city-sync', handleHeroCitySync)
   window.addEventListener('ji-community-unread-refresh', fetchCommunityUnread)
+  document.addEventListener('visibilitychange', handleVisibilityChange)
 })
 
 onUnmounted(() => {
   if (unreadTimer) window.clearInterval(unreadTimer)
   window.clearTimeout(dropdownCloseTimer)
+  document.documentElement.classList.remove('ji-no-scroll')
   window.removeEventListener('scroll', handleScroll)
   window.removeEventListener('keydown', handleKeydown)
   window.removeEventListener('resize', syncActiveIndicator)
   window.removeEventListener('resize', syncRemoteIndicator)
   window.removeEventListener('ji-hero-city-sync', handleHeroCitySync)
   window.removeEventListener('ji-community-unread-refresh', fetchCommunityUnread)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
 })
 
 async function handleLogout() {
@@ -700,8 +729,8 @@ async function handleLogout() {
       </router-view>
     </main>
 
-    <!-- 极简轻量单行页脚（AI 与好友私聊全屏沉浸工作台隐藏页脚，消除双重滚动与底部露边） -->
-    <footer v-if="!isImmersiveRoute" class="portal-footer">
+    <!-- 极简轻量单行页脚（沉浸式工作台与鉴权页隐藏页脚，消除多余外层滚动条） -->
+    <footer v-if="!hideFooter" class="portal-footer">
       <div class="footer-bar">
         <div class="fb-left">
           <router-link :to="authStore.isAuthenticated ? '/explore' : '/'" class="fb-brand">
@@ -746,12 +775,19 @@ async function handleLogout() {
 }
 .portal-layout.immersive {
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
 }
 .portal-layout.immersive .portal-main {
   flex: 1;
   min-height: 0;
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.portal-layout.immersive .portal-main > * {
+  flex: 1;
+  min-height: 0;
 }
 .portal-header {
   position: sticky;
@@ -1449,7 +1485,7 @@ async function handleLogout() {
 .portal-footer {
   background: #f5f4ef;
   border-top: 1px solid rgba(20, 20, 19, 0.08);
-  padding: 18px 28px;
+  padding: 16px 88px 16px 28px;
   margin-top: 0;
 }
 .footer-bar {

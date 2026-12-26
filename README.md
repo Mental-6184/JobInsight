@@ -118,7 +118,7 @@ npm run dev
 
 | 角色 | 用户名 | 默认密码 | 说明 |
 | :--- | :--- | :--- | :--- |
-| 系统管理员 (`ROLE_ADMIN`) | `admin` | `Admin@2026!` | 全站权限、用户角色、AI 模型/库权限与审计日志 |
+| 超级管理员 (`ROLE_SUPER_ADMIN`) | `admin` | `Admin@2026!` | 全站最高创世权限、唯一任命/撤销系统管理员、全套用户治理、AI 权限与审计日志 |
 | 运营人员 (`ROLE_OPERATOR`) | `operator` | `Operator@2026!` | 岗位审核上下架、敏感词与公告治理 |
 | 校招推广员 (`ROLE_PROMOTER`) | `promoter` | `Promoter@2026!` | 招聘信息录入、链接智能抓取与飞书同步 |
 | 普通用户 (`ROLE_USER`) | `student` | `Student@2026!` | 岗位检索对比、热力地图、截止日历、拖拽看板与 AI 助手 |
@@ -153,3 +153,4 @@ npm run dev
 - [x] **Phase 13**：落地毕业设计任务书对标闭环——**真实订阅匹配与截止提醒**（`@Async` 事件监听、手动「立即匹配」与每日 09:00 定时扫描）；**SDL 全链路安全加固**（`SafeUrlValidator` 逐跳防 SSRF、`SecretCryptoUtil` AES-256-GCM 密钥加密、`PromptGuard` 防提示词注入、`CsvSecurityUtil`、Excel ZIP 炸弹防护、Redis 登录失败锁定、注册密码复杂度、CSP/安全响应头）及 `SecurityHardeningTest` 与 [系统脆弱性评估报告.md](file:///e:/Project/JobInsight/docs/系统脆弱性评估报告.md)；新增暖纸极简全屏态势大屏 `/screen`（放大分档暖陶土中国地图 + 终端 IP 与安全态势卡片）
 - [x] **Phase 14–16**：全屏极光开场动画、三宠鉴权页、SVG 图形验证码与协议弹窗；企业名录 Redis 缓存与防风暴、`bootId`/`sessionStorage` 会话重置、9 章 AI 配音教学视频；悬浮黑胶伴学音乐舱（纯音 + 后台批量上传多格式音频 + Web Audio 5 路白噪音混音 + 联动番茄钟）；全栈 MySQL「每日一句 · 深夜树洞」匿名便签墙、`/admin/users` 安全删除账号以及 `/explore` 首屏无边框暖杏渐变排版精修
 - [x] **Phase 17**：新增全栈 MySQL「职析社区」三页套件（聊天广场 / 好友私聊 / 好友通讯录），挂载 `企业名录 ▾` 660px Stripe/Linear 宽幅 Mega-Menu 与统一全屏沉浸子导航栏 `CommunitySubNav`（含 `Ctrl+V` 截图粘贴、表情选择器、Offer/面经卡片转发、日期分隔与消息聚合）；统一 `SensitiveWordService` 全局拦截用户发布内容；同步后台用户头像、修复面经管理操作列排版、优化岗位管理表宽与音乐极简行内试听条、扩充未登录首页第 05 节/九大模块与返回顶部
+- [x] **Phase 18**：前端性能与质感全面精修（新增内存 TTL + 并发去重缓存 `cache.ts`、非阻塞 `bootId` 首屏挂载、隐藏标签页自动暂停轮询、`content-visibility: auto` 滚动加速、沉浸式路由 `/ai` `/community*` `/map` 与鉴权页隐藏页脚并锁定 `100dvh` 根滚动条彻底消除多余外层灰条、页脚右侧留白防音乐按钮遮挡、全站去廉价大胶囊并清理残留蓝底统一暖纸/炭黑/陶土红质感）；升级五级权限体系（内置 `admin` 自动晋升为唯一最高「超级管理员 `ROLE_SUPER_ADMIN`」，不可被任何人越级降权/禁用/改密/踢下线/删除，且唯一有权任命或撤销 `ROLE_ADMIN`），并在 `/admin/users` 新增后台新建账号、一键重置密码并吊销旧会话、强制踢下线（Redis JWT 时间戳实时吊销）、一键解除登录锁定、编辑资料与用户全景档案抽屉

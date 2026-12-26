@@ -141,7 +141,9 @@ class SecurityIntegrationTest {
             return new UrlContentExtractorService(new ObjectMapper(), null);
         }
         @Bean @Primary AdminService adminService() {
-            return new AdminService(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+            return new AdminService(
+                    null, null, null, null, null, null, null, null, null, null, null,
+                    null, null, null, null, null, null, null, null, null, null, null);
         }
         @Bean @Primary AdminAiService adminAiService() {
             return new AdminAiService(null, null, null, null, null, null, null, null, null, null, null) {

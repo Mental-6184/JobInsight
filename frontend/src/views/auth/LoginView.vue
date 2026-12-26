@@ -217,12 +217,12 @@ async function handleLogin() {
 
 <style scoped>
 .g-auth-page {
-  min-height: calc(100vh - 132px);
+  min-height: calc(100vh - 59px);
   background: #f6f4ef;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 96px 20px 44px;
+  padding: 76px 20px 32px;
 }
 .g-auth-wrapper {
   width: 100%;
@@ -275,20 +275,20 @@ async function handleLogin() {
   gap: 8px;
 }
 .g-chip {
-  padding: 6px 14px;
-  border-radius: 999px;
-  border: 1px solid #dadce0;
-  background: #f8fafd;
-  color: #1f1f1f;
-  font-size: 12.5px;
+  padding: 5px 11px;
+  border-radius: 7px;
+  border: 1px solid rgba(20, 20, 19, 0.12);
+  background: #ffffff;
+  color: #3d3d3a;
+  font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.16s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 .g-chip:hover {
-  background: #e8f0fe;
-  border-color: #0b57d0;
-  color: #0b57d0;
+  background: #141413;
+  border-color: #141413;
+  color: #faf9f5;
 }
 .g-form {
   display: flex;
@@ -303,12 +303,12 @@ async function handleLogin() {
   margin-bottom: 7px;
 }
 :deep(.g-field .el-input__wrapper) {
-  height: 50px;
-  border-radius: 12px !important;
-  box-shadow: 0 0 0 1px #747775 inset;
+  height: 48px;
+  border-radius: 10px !important;
+  box-shadow: 0 0 0 1px rgba(20, 20, 19, 0.18) inset;
 }
 :deep(.g-field .el-input__wrapper.is-focus) {
-  box-shadow: 0 0 0 2px #0b57d0 inset !important;
+  box-shadow: 0 0 0 1.5px #141413 inset !important;
 }
 .g-hint {
   font-size: 12.5px;
@@ -344,7 +344,7 @@ async function handleLogin() {
   padding: 0 2px;
   border: 0;
   background: transparent;
-  color: #0b57d0;
+  color: #c96442;
   font-size: 12.5px;
   font-weight: 500;
   font-family: inherit;
@@ -385,29 +385,31 @@ async function handleLogin() {
   justify-content: space-between;
 }
 .g-text-link {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
-  color: #0b57d0;
-  padding: 8px 12px;
-  margin-left: -12px;
-  border-radius: 999px;
-  transition: background-color 0.18s ease;
+  color: #5e5d59;
+  padding: 7px 10px;
+  margin-left: -10px;
+  border-radius: 8px;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 .g-text-link:hover {
-  background: #e8f0fe;
+  color: #141413;
+  background: rgba(20, 20, 19, 0.055);
 }
 .g-next-btn {
   height: 42px;
-  padding: 0 28px;
-  border-radius: 999px;
-  background: #0b57d0;
-  border-color: #0b57d0;
+  padding: 0 26px;
+  border-radius: 10px;
+  background: #141413;
+  border-color: #141413;
+  color: #faf9f5;
   font-size: 14px;
   font-weight: 600;
 }
 .g-next-btn:hover {
-  background: #0842a0;
-  border-color: #0842a0;
+  background: #c96442;
+  border-color: #c96442;
 }
 .g-bottom-bar {
   margin-top: 18px;

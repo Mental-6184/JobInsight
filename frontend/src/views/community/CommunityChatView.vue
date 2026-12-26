@@ -555,6 +555,7 @@ onUnmounted(() => {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 0 8px 16px;
   display: flex;
   flex-direction: column;
@@ -610,6 +611,7 @@ onUnmounted(() => {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 20px 32px;
   display: flex;
   flex-direction: column;

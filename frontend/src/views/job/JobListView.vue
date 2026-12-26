@@ -657,6 +657,8 @@ onMounted(async () => {
   padding: 16px 20px;
   border-bottom: 1px solid rgba(20, 20, 19, 0.06);
   cursor: pointer;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 96px;
   transition: background-color 0.14s ease;
 }
 .job-row:last-child {

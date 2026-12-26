@@ -17,7 +17,7 @@ const BOOT_ID_KEY = 'ji_boot_id'
  */
 async function syncBackendBootState(authStore: ReturnType<typeof useAuthStore>) {
   const ctrl = new AbortController()
-  const timer = window.setTimeout(() => ctrl.abort(), 1500)
+  const timer = window.setTimeout(() => ctrl.abort(), 700)
   try {
     const resp = await fetch('/api/v1/health', { signal: ctrl.signal, cache: 'no-store' })
     if (!resp.ok) return
@@ -50,13 +50,18 @@ async function bootstrap() {
   app.use(pinia)
 
   const authStore = useAuthStore(pinia)
-  await syncBackendBootState(authStore)
+  // 未登录访客访问公开页时不阻塞首屏挂载，后台异步同步 bootId
+  const path = window.location.pathname
+  const isPublic = path === '/' || path === '/login' || path === '/register'
+  if (authStore.isAuthenticated) {
+    await syncBackendBootState(authStore)
+  } else {
+    void syncBackendBootState(authStore)
+  }
 
   app.use(router)
   app.use(ElementPlus, { locale: zhCn })
 
-  const path = window.location.pathname
-  const isPublic = path === '/' || path === '/login' || path === '/register'
   if (!authStore.isAuthenticated && !isPublic) {
     await router.replace('/')
   }

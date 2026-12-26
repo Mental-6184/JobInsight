@@ -34,25 +34,25 @@ const route = useRoute()
 .ji-subtabs-bar {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px;
-  border-radius: 12px;
-  background: #f2f0ea;
-  border: 1px solid rgba(20, 20, 19, 0.08);
-  margin-bottom: 18px;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(20, 20, 19, 0.045);
+  border: 1px solid rgba(20, 20, 19, 0.06);
+  margin-bottom: 16px;
   flex-wrap: wrap;
 }
 .ji-subtab {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 14px;
-  border-radius: 8px;
+  padding: 6px 14px;
+  border-radius: 7px;
   font-size: 13px;
   font-weight: 500;
   color: var(--ji-text-secondary);
   white-space: nowrap;
-  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
 }
 .ji-subtab:hover {
   color: var(--ji-ink);
@@ -61,15 +61,16 @@ const route = useRoute()
   background: #ffffff;
   color: var(--ji-ink);
   font-weight: 600;
-  box-shadow: 0 1px 3px rgba(20, 20, 19, 0.08);
+  box-shadow: 0 1px 2px rgba(20, 20, 19, 0.08), 0 0 0 1px rgba(20, 20, 19, 0.04);
 }
 .ji-subtab-badge {
   font-style: normal;
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 700;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: #fdf2ec;
+  letter-spacing: 0.04em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(201, 100, 66, 0.12);
   color: #c96442;
 }
 </style>

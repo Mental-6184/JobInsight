@@ -56,6 +56,14 @@ html {
   scrollbar-color: rgba(20, 20, 19, 0.16) transparent;
 }
 
+/* 沉浸式全屏工作台锁定根滚动条，杜绝右侧多余外层灰条 */
+html.ji-no-scroll,
+html.ji-no-scroll body {
+  height: 100%;
+  overflow: hidden !important;
+  overscroll-behavior: none;
+}
+
 /* 全站纤细温润滚动条（告别 Windows 原生宽灰条） */
 ::-webkit-scrollbar {
   width: 7px;
@@ -93,18 +101,19 @@ a {
   padding: 0 24px;
 }
 
-/* Route transition */
-.ji-page-enter-active,
+/* Route transition：极速轻盈切换，减少等待卡顿感 */
+.ji-page-enter-active {
+  transition: opacity 0.15s cubic-bezier(0.22, 1, 0.36, 1), transform 0.15s cubic-bezier(0.22, 1, 0.36, 1);
+}
 .ji-page-leave-active {
-  transition: opacity 0.2s cubic-bezier(0.22, 1, 0.36, 1), transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.1s ease;
 }
 .ji-page-enter-from {
   opacity: 0;
-  transform: translateY(6px);
+  transform: translateY(4px);
 }
 .ji-page-leave-to {
   opacity: 0;
-  transform: translateY(-4px);
 }
 
 /* Hairline editorial Element Plus overrides */

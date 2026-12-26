@@ -25,20 +25,20 @@ export const useAuthStore = defineStore('auth', () => {
   const user = ref<UserInfo | null>(parsedUser)
 
   const isAuthenticated = computed(() => Boolean(token.value))
-  const isAdmin = computed(() => user.value?.roles?.includes('ROLE_ADMIN') ?? false)
+  const isSuperAdmin = computed(
+    () =>
+      (user.value?.roles?.includes('ROLE_SUPER_ADMIN') ||
+        user.value?.username?.toLowerCase() === 'admin') ??
+      false
+  )
+  const isAdmin = computed(
+    () => (isSuperAdmin.value || user.value?.roles?.includes('ROLE_ADMIN')) ?? false
+  )
   const isPromoter = computed(() => user.value?.roles?.includes('ROLE_PROMOTER') ?? false)
   const isOperator = computed(
-    () =>
-      (user.value?.roles?.includes('ROLE_OPERATOR') || user.value?.roles?.includes('ROLE_ADMIN')) ??
-      false
+    () => (isAdmin.value || user.value?.roles?.includes('ROLE_OPERATOR')) ?? false
   )
-  const canAccessConsole = computed(
-    () =>
-      (user.value?.roles?.includes('ROLE_ADMIN') ||
-        user.value?.roles?.includes('ROLE_OPERATOR') ||
-        user.value?.roles?.includes('ROLE_PROMOTER')) ??
-      false
-  )
+  const canAccessConsole = computed(() => (isOperator.value || isPromoter.value) ?? false)
 
   function setAuth(loginVO: LoginVO) {
     token.value = loginVO.token
@@ -75,6 +75,7 @@ export const useAuthStore = defineStore('auth', () => {
     token,
     user,
     isAuthenticated,
+    isSuperAdmin,
     isAdmin,
     isPromoter,
     isOperator,

@@ -25,6 +25,7 @@ import java.util.List;
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     public static final String BLACKLIST_PREFIX = "jwt:blacklist:";
+    public static final String USER_REVOKED_PREFIX = "jwt:user:revoked_before:";
 
     private final JwtUtil jwtUtil;
     private final StringRedisTemplate stringRedisTemplate;
@@ -39,12 +40,26 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             try {
                 Claims claims = jwtUtil.parseClaims(token);
                 String jti = claims.getId();
+                Long userId = claims.get("uid", Number.class).longValue();
+                boolean revokedByUser = false;
+                try {
+                    String revokedRaw = stringRedisTemplate.opsForValue().get(USER_REVOKED_PREFIX + userId);
+                    if (StringUtils.hasText(revokedRaw) && claims.getIssuedAt() != null) {
+                        long revokedBefore = Long.parseLong(revokedRaw);
+                        if (claims.getIssuedAt().getTime() < revokedBefore) {
+                            revokedByUser = true;
+                        }
+                    }
+                } catch (Exception ignored) {
+                    // Redis 不可用时不阻塞正常请求
+                }
                 if (!jwtUtil.isCurrentBoot(claims)) {
                     log.debug("Rejected JWT from previous backend boot jti={}", jti);
+                } else if (revokedByUser) {
+                    log.debug("Rejected revoked JWT for userId={} jti={}", userId, jti);
                 } else if (StringUtils.hasText(jti) && Boolean.TRUE.equals(stringRedisTemplate.hasKey(BLACKLIST_PREFIX + jti))) {
                     log.debug("Rejected blacklisted JWT jti={}", jti);
                 } else {
-                    Long userId = claims.get("uid", Number.class).longValue();
                     String username = claims.getSubject();
                     @SuppressWarnings("unchecked")
                     List<String> roles = claims.get("roles", List.class);

@@ -21,6 +21,7 @@ const route = useRoute()
 const authStore = useAuthStore()
 
 const roleDisplay = computed(() => {
+  if (authStore.isSuperAdmin) return '超级管理员'
   const roles = authStore.user?.roles || []
   if (roles.includes('ROLE_ADMIN')) return '系统管理员'
   if (roles.includes('ROLE_OPERATOR')) return '运营专员'
@@ -149,6 +150,7 @@ const navItems = computed(() => {
   overflow-y: auto;
 }
 .aside-link {
+  position: relative;
   width: 100%;
   display: flex;
   align-items: center;
@@ -163,7 +165,7 @@ const navItems = computed(() => {
   cursor: pointer;
   text-align: left;
   white-space: nowrap;
-  transition: all 0.14s ease;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 .aside-link:hover {
   background: var(--ji-surface-soft);
@@ -173,6 +175,16 @@ const navItems = computed(() => {
   background: var(--ji-surface-soft);
   color: var(--ji-ink);
   font-weight: 600;
+}
+.aside-link.active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 2.5px;
+  border-radius: 0 2px 2px 0;
+  background: #c96442;
 }
 .al-icon {
   font-size: 15px;

@@ -1,4 +1,5 @@
 import request from '@/utils/request'
+import { cachedFetch } from '@/utils/cache'
 import type { ApiResult, CityStat, CompanyShowcaseItem, ProvinceStat, StatsDashboardVO, StatsOverviewVO } from '@/types/api'
 
 export interface MapPointItem {
@@ -31,15 +32,27 @@ export interface MapDistributionResponse {
 }
 
 export function getStatsOverviewApi() {
-  return request.get<ApiResult<StatsOverviewVO>>('/stats/overview').then((r) => r.data.data)
+  return cachedFetch(
+    'stats:overview',
+    () => request.get<ApiResult<StatsOverviewVO>>('/stats/overview').then((r) => r.data.data),
+    90_000
+  )
 }
 
 export function getCompanyShowcaseApi(limit = 40) {
-  return request.get<ApiResult<CompanyShowcaseItem[]>>('/stats/company-showcase', { params: { limit } }).then((r) => r.data.data)
+  return cachedFetch(
+    `stats:showcase:${limit}`,
+    () => request.get<ApiResult<CompanyShowcaseItem[]>>('/stats/company-showcase', { params: { limit } }).then((r) => r.data.data),
+    180_000
+  )
 }
 
 export function getStatsDashboardApi() {
-  return request.get<ApiResult<StatsDashboardVO>>('/stats/dashboard').then((r) => r.data.data)
+  return cachedFetch(
+    'stats:dashboard',
+    () => request.get<ApiResult<StatsDashboardVO>>('/stats/dashboard').then((r) => r.data.data),
+    90_000
+  )
 }
 
 export interface SecurityControlItem {
@@ -69,5 +82,10 @@ export function getSecurityTelemetryApi() {
 }
 
 export function getMapDistributionApi(params: Record<string, unknown>) {
-  return request.get<ApiResult<MapDistributionResponse>>('/map/distribution', { params }).then((r) => r.data.data)
+  const key = `map:dist:${JSON.stringify(Object.entries(params || {}).filter(([, v]) => v !== undefined && v !== '').sort())}`
+  return cachedFetch(
+    key,
+    () => request.get<ApiResult<MapDistributionResponse>>('/map/distribution', { params }).then((r) => r.data.data),
+    90_000
+  )
 }

@@ -202,7 +202,7 @@ public class AdminController {
         return Result.success();
     }
 
-    // 以下接口在 SecurityConfig 中严格限制为 ROLE_ADMIN
+    // 以下接口在 SecurityConfig 中严格限制为 ROLE_SUPER_ADMIN / ROLE_ADMIN
     @Operation(summary = "用户列表（仅管理员）")
     @GetMapping("/users")
     public Result<PageResult<Map<String, Object>>> listUsers(
@@ -212,21 +212,61 @@ public class AdminController {
         return Result.success(adminService.listUsers(page, size, keyword));
     }
 
-    @Operation(summary = "启停用户账号（仅管理员）")
+    @Operation(summary = "查看用户全景详情与审计记录（仅管理员）")
+    @GetMapping("/users/{id}/detail")
+    public Result<Map<String, Object>> getUserDetail(@PathVariable Long id) {
+        return Result.success(adminService.getUserDetail(id));
+    }
+
+    @Operation(summary = "后台直接新建用户账号（仅管理员，任命系统管理员需超级管理员）")
+    @PostMapping("/users")
+    public Result<Map<String, Object>> createUser(@RequestBody Map<String, String> body) {
+        return Result.success(adminService.createUserByAdmin(body, SecurityUtils.getCurrentUserId()));
+    }
+
+    @Operation(summary = "启停用户账号（仅管理员，严禁越权）")
     @PutMapping("/users/{id}/status")
     public Result<Void> updateUserStatus(@PathVariable Long id, @RequestParam Integer status) {
-        adminService.updateUserStatus(id, status);
+        adminService.updateUserStatus(id, status, SecurityUtils.getCurrentUserId());
         return Result.success();
     }
 
-    @Operation(summary = "分配用户角色（仅管理员）")
+    @Operation(summary = "分配用户角色（仅管理员，任命/撤销系统管理员仅限超级管理员）")
     @PutMapping("/users/{id}/roles")
     public Result<Void> updateUserRoles(@PathVariable Long id, @RequestBody List<String> roleCodes) {
-        adminService.updateUserRoles(id, roleCodes);
+        adminService.updateUserRoles(id, roleCodes, SecurityUtils.getCurrentUserId());
         return Result.success();
     }
 
-    @Operation(summary = "删除用户账号（仅管理员）")
+    @Operation(summary = "一键重置用户密码并撤销其旧登录会话（仅管理员）")
+    @PutMapping("/users/{id}/password")
+    public Result<Void> resetUserPassword(@PathVariable Long id, @RequestBody Map<String, String> body) {
+        adminService.resetUserPassword(id, body.get("newPassword"), SecurityUtils.getCurrentUserId());
+        return Result.success();
+    }
+
+    @Operation(summary = "强制踢用户下线，立即吊销其全部在线 JWT（仅管理员）")
+    @PostMapping("/users/{id}/force-logout")
+    public Result<Void> forceLogoutUser(@PathVariable Long id) {
+        adminService.forceLogoutUser(id, SecurityUtils.getCurrentUserId());
+        return Result.success();
+    }
+
+    @Operation(summary = "一键解除用户密码错误锁定（仅管理员）")
+    @PostMapping("/users/{id}/unlock")
+    public Result<Void> unlockUserLogin(@PathVariable Long id) {
+        adminService.unlockUserLogin(id, SecurityUtils.getCurrentUserId());
+        return Result.success();
+    }
+
+    @Operation(summary = "后台编辑用户资料（仅管理员）")
+    @PutMapping("/users/{id}/profile")
+    public Result<Void> updateUserProfile(@PathVariable Long id, @RequestBody Map<String, String> body) {
+        adminService.updateUserProfileByAdmin(id, body, SecurityUtils.getCurrentUserId());
+        return Result.success();
+    }
+
+    @Operation(summary = "删除用户账号（仅管理员，严禁越权）")
     @DeleteMapping("/users/{id}")
     public Result<Void> deleteUser(@PathVariable Long id) {
         adminService.deleteUser(id, SecurityUtils.getCurrentUserId());

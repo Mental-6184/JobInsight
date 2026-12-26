@@ -88,16 +88,16 @@ public class SecurityConfig {
                     if (swaggerEnabled) {
                         auth.requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll();
                     }
-                    auth.requestMatchers("/actuator/**").hasRole("ADMIN")
+                    auth.requestMatchers("/actuator/**").hasAnyRole("SUPER_ADMIN", "ADMIN")
                             .requestMatchers(HttpMethod.GET, "/api/v1/stats/overview", "/api/v1/stats/company-showcase", "/api/v1/stats/ip-info").permitAll()
                             .requestMatchers("/api/v1/admin/users/**", "/api/v1/admin/audit-logs/**", "/api/v1/admin/configs/**", "/api/v1/admin/ai/**")
-                            .hasRole("ADMIN")
+                            .hasAnyRole("SUPER_ADMIN", "ADMIN")
                             .requestMatchers("/api/v1/admin/sensitive-words/**", "/api/v1/admin/notices/**", "/api/v1/admin/music/**", "/api/v1/admin/tree-hole/**")
-                            .hasAnyRole("OPERATOR", "ADMIN")
+                            .hasAnyRole("OPERATOR", "ADMIN", "SUPER_ADMIN")
                             .requestMatchers("/api/v1/admin/jobs/**", "/api/v1/admin/sync/**", "/api/v1/admin/geo/**")
-                            .hasAnyRole("PROMOTER", "OPERATOR", "ADMIN")
+                            .hasAnyRole("PROMOTER", "OPERATOR", "ADMIN", "SUPER_ADMIN")
                             .requestMatchers("/api/v1/admin/**")
-                            .hasAnyRole("PROMOTER", "OPERATOR", "ADMIN")
+                            .hasAnyRole("PROMOTER", "OPERATOR", "ADMIN", "SUPER_ADMIN")
                             .anyRequest().authenticated();
                 })
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);

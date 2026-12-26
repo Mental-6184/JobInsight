@@ -175,7 +175,7 @@ onMounted(() => {
           :city-stats="nationalData.cityStats"
           :active-province="selectedProvince"
           :user-location="ipInfo && ipInfo.lng && ipInfo.lat ? { city: ipInfo.city || '当前定位', country: ipInfo.country, lng: ipInfo.lng, lat: ipInfo.lat } : null"
-          height="610px"
+          height="100%"
           @select-province="loadProvinceDetail"
           @select-city="handleSelectCity"
           @back-national="handleBackNational"
@@ -275,16 +275,21 @@ onMounted(() => {
 
 <style scoped>
 .map-page {
-  padding-top: 28px;
-  padding-bottom: 60px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding-top: 16px;
+  padding-bottom: 16px;
+  overflow: hidden;
 }
 .map-header {
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
-  gap: 16px;
+  gap: 14px;
   flex-wrap: wrap;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
+  flex-shrink: 0;
 }
 .eyebrow {
   display: block;
@@ -292,18 +297,18 @@ onMounted(() => {
   font-weight: 600;
   letter-spacing: 0.12em;
   color: #c96442;
-  margin-bottom: 4px;
+  margin-bottom: 3px;
 }
 .map-header h1 {
-  margin: 0 0 4px;
-  font-size: 24px;
+  margin: 0 0 2px;
+  font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.025em;
   color: var(--ji-ink);
 }
 .sub {
   margin: 0;
-  font-size: 13px;
+  font-size: 12.5px;
   color: var(--ji-text-secondary);
 }
 .filter-bar {
@@ -317,11 +322,12 @@ onMounted(() => {
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
-  padding-bottom: 16px;
-  margin-bottom: 16px;
+  padding-bottom: 12px;
+  margin-bottom: 12px;
   border-bottom: 1px solid rgba(20, 20, 19, 0.08);
   font-size: 12.5px;
   color: var(--ji-text-secondary);
+  flex-shrink: 0;
 }
 .kpi-line strong {
   color: var(--ji-ink);
@@ -338,16 +344,21 @@ onMounted(() => {
 }
 
 .map-workspace {
+  flex: 1;
+  min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 336px;
   gap: 16px;
-  align-items: start;
+  align-items: stretch;
 }
 .map-main {
   min-width: 0;
+  height: 100%;
+  min-height: 0;
 }
 .side-panel {
-  height: 610px;
+  height: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   border-radius: 14px;
@@ -413,6 +424,7 @@ onMounted(() => {
 .panel-body {
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 4px 0;
 }
 .rank-row {
@@ -546,8 +558,15 @@ onMounted(() => {
   cursor: pointer;
 }
 @media (max-width: 1024px) {
+  .map-page {
+    height: auto;
+    overflow: visible;
+  }
   .map-workspace {
     grid-template-columns: 1fr;
+  }
+  .map-main {
+    height: 480px;
   }
   .side-panel {
     height: 440px;

@@ -470,20 +470,28 @@ onUnmounted(() => {
   gap: 10px;
 }
 .da-btn {
-  height: 40px;
-  padding: 0 18px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  height: 36px;
+  padding: 0 15px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
   background: rgba(255, 255, 255, 0.08);
   color: #ffffff;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.da-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
 }
 .da-btn.primary {
   background: #ffffff;
-  color: #111827;
+  color: #141413;
   border-color: #ffffff;
+  font-weight: 600;
+}
+.da-btn.primary:hover {
+  background: #f2f0ea;
 }
 
 .kpi-row {
@@ -536,7 +544,8 @@ onUnmounted(() => {
 .ins-tag {
   font-size: 11px;
   font-weight: 700;
-  color: #0b57d0;
+  letter-spacing: 0.04em;
+  color: #c96442;
 }
 .ins-val {
   font-size: 17px;
@@ -576,18 +585,20 @@ onUnmounted(() => {
   gap: 6px;
 }
 .pb-chip {
-  border: 0;
-  padding: 4px 12px;
-  border-radius: 999px;
-  background: #f0f4f9;
-  color: #0b57d0;
+  border: 1px solid rgba(20, 20, 19, 0.09);
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: #faf9f5;
+  color: #141413;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 }
 .pb-chip:hover {
-  background: #0b57d0;
-  color: #ffffff;
+  background: #141413;
+  border-color: #141413;
+  color: #faf9f5;
 }
 .pb-note {
   font-size: 12.5px;
@@ -629,10 +640,10 @@ onUnmounted(() => {
 .cc-badge {
   font-size: 11px;
   font-weight: 600;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: #e8f0fe;
-  color: #0b57d0;
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: var(--ji-surface-soft);
+  color: var(--ji-text-secondary);
   white-space: nowrap;
 }
 .chart-box {

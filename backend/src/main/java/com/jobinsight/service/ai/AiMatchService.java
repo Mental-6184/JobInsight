@@ -296,7 +296,7 @@ public class AiMatchService {
                     new LambdaQueryWrapper<AiAgentPolicy>().eq(AiAgentPolicy::getAgentCode, "JOB_RAG")
             );
         }
-        boolean isAdmin = userRoles != null && userRoles.contains("ROLE_ADMIN");
+        boolean isAdmin = userRoles != null && (userRoles.contains("ROLE_SUPER_ADMIN") || userRoles.contains("ROLE_ADMIN"));
         if (policy != null && (!Integer.valueOf(1).equals(policy.getEnabled()) || !isRolePermitted(policy.getAllowedRoles(), userRoles))) {
             throw new BusinessException(403, "当前账号角色暂无权限使用该 AI Agent 模块，请联系管理员授权");
         }
@@ -1099,7 +1099,7 @@ public class AiMatchService {
     }
 
     private boolean isRolePermitted(String allowedRolesCsv, List<String> userRoles) {
-        if (userRoles != null && userRoles.contains("ROLE_ADMIN")) return true;
+        if (userRoles != null && (userRoles.contains("ROLE_SUPER_ADMIN") || userRoles.contains("ROLE_ADMIN"))) return true;
         if (!StringUtils.hasText(allowedRolesCsv)) return true;
         Set<String> allowed = new HashSet<>(parseCsv(allowedRolesCsv));
         if (userRoles == null || userRoles.isEmpty()) return false;

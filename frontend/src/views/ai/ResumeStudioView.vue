@@ -629,14 +629,15 @@ onMounted(fetchJobs)
 .card-head h3 { margin: 0 0 2px; font-size: 16px; font-weight: 700; color: var(--ji-ink); }
 .card-sub { margin: 0; font-size: 12px; color: var(--ji-text-tertiary); }
 .live-chip {
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: #f2f0ea;
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: rgba(20, 20, 19, 0.05);
   color: var(--ji-text-secondary);
   white-space: nowrap;
   flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
 .del-link {
   display: inline-flex;
@@ -681,19 +682,19 @@ onMounted(fetchJobs)
   margin-bottom: 5px;
 }
 
-.chip-grid { display: flex; flex-wrap: wrap; gap: 7px; }
+.chip-grid { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip {
-  padding: 5px 12px;
-  border-radius: 999px;
-  border: 1px solid rgba(20, 20, 19, 0.11);
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(20, 20, 19, 0.1);
   background: #faf9f5;
   color: var(--ji-text-secondary);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
-.chip:hover { border-color: rgba(20, 20, 19, 0.3); color: var(--ji-ink); }
+.chip:hover { border-color: rgba(20, 20, 19, 0.3); color: var(--ji-ink); background: #ffffff; }
 .chip.active { background: #141413; color: #faf9f5; border-color: #141413; }
 .chip.skill.active { background: #c96442; color: #ffffff; border-color: #c96442; }
 

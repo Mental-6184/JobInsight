@@ -520,7 +520,12 @@ defineExpose({ drillDownProvince, backToNational, highlightProvince, flyToUserIp
 </script>
 
 <template>
-  <div class="heatmap-shell" :class="{ dark: baseStyle === 'dark' }" @wheel.passive="onShellWheel">
+  <div
+    class="heatmap-shell"
+    :class="{ dark: baseStyle === 'dark' }"
+    :style="height === '100%' ? { height: '100%' } : undefined"
+    @wheel.passive="onShellWheel"
+  >
     <!-- 左上角简洁导航控件 -->
     <div class="heatmap-hud-left">
       <div class="breadcrumb-bar">
