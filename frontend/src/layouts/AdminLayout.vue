@@ -9,7 +9,6 @@ import {
   User,
   MagicStick,
   Lock,
-  Plus,
   Back,
   ChatLineSquare,
   Headset
@@ -87,7 +86,6 @@ const navItems = computed(() => {
           <span class="role-pill">{{ roleDisplay }}</span>
         </div>
         <div class="header-actions">
-          <el-button type="primary" :icon="Plus" @click="router.push('/admin/jobs')">录入岗位</el-button>
           <el-button @click="router.push('/explore')">前台门户</el-button>
         </div>
       </header>

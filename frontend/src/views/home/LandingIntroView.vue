@@ -419,6 +419,10 @@ function toggleDemoSpeed() {
   demoSpeed.value = demoSpeed.value === 1 ? 1.5 : 1
 }
 
+function scrollToTop() {
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+}
+
 function handleResize() {
   bgMap?.invalidateSize({ animate: false })
 }
@@ -453,29 +457,33 @@ const painComparisons = [
 
 const features = [
   { tag: 'FEISHU SYNC', title: '多源飞书实时同步引擎', desc: '深度解析飞书多维表格与公众号/官网原文链接，精准同步最新校招、实习、央国企与事业编机会。', path: '/jobs', accent: '#1d4ed8' },
-  { tag: 'GEO HEATMAP', title: '高德坐标与省市下钻地图', desc: '全国省级热力分布一览无余，悬浮呈现均薪与单位数，平滑飞行放大至省内城市气泡集群。', path: '/map', accent: '#0f766e' },
-  { tag: 'DECISION BI', title: '高洞察就业决策大屏', desc: '城市机会与薪酬双维对比、企业性质结构、技术栈需求热度与点击直达岗位联动筛选。', path: '/analysis', accent: '#4f46e5' },
-  { tag: 'AI AGENTS', title: '多角色 AI Agent 工作台', desc: '内置岗位检索、简历诊断、企业对比与校招规划四大 Agent，严格基于管理员授权数据库作答。', path: '/ai', accent: '#0284c7' },
-  { tag: 'WORKFLOW', title: '个人收藏与投递进度看板', desc: '从待投递、已投递、笔试、面试到 Offer 全链路追踪，配合个性化订阅规则不错过好机会。', path: '/user', accent: '#d97706' },
-  { tag: 'GOVERNANCE', title: '推广员录入与管理员治理', desc: '粘贴链接一键抓取填充字段，管理员可配置 AI 模型接入、数据库权限分配与全链路审计。', path: '/admin/jobs', accent: '#be185d' }
+  { tag: 'GEO HEATMAP', title: '高德坐标与省市下钻地图', desc: '标准路网 / 暗夜 / 卫星三底图叠加暖陶土热力，平滑飞行放大至省内城市气泡与全球 IP 定位信标。', path: '/map', accent: '#0f766e' },
+  { tag: 'DECISION BI', title: '就业分析与独立态势大屏', desc: '双轴薪酬对比、行业结构环形图与暖纸全屏态势大屏（/screen），叠加终端 IP 与安全运行监控。', path: '/analysis', accent: '#4f46e5' },
+  { tag: 'AI AGENTS', title: '双模式 AI Agent 工作台', desc: '支持数据库智能体与自由对话，流式输出思考过程、工具轨迹 Trace 与真实岗位防幻觉引用卡片。', path: '/ai', accent: '#0284c7' },
+  { tag: 'OFFER & RESUME', title: 'Offer 对比器与简历工坊', desc: '最多 4 个 Offer 横向算清税后年包、生活成本与净结余；多版本简历关联真实库一键诊断技能缺口。', path: '/offers', accent: '#c96442' },
+  { tag: 'INTERVIEW & DDL', title: '面经情报与宣讲 .ics 日历', desc: '企业库绑定笔面试真题与避坑指南，截止日历与宣讲双选日程支持一键导出至手机/电脑系统日历。', path: '/interviews', accent: '#7c3aed' },
+  { tag: 'WORKFLOW', title: '拖拽看板与 32 款头像工坊', desc: '5 列 Trello 式投递看板配复盘笔记、订阅自动匹配提醒与 8 大系列共 32 款个性化头像实时切换。', path: '/user', accent: '#d97706' },
+  { tag: 'COMPANION', title: '伴学音乐舱与深夜树洞', desc: '悬浮黑胶纯音 + 多格式音频上传、5 路 Web Audio 白噪音混音、联动番茄钟与匿名心情树洞便签墙。', path: '/explore', accent: '#059669' },
+  { tag: 'GOVERNANCE & SDL', title: '后台治理与全链路安全', desc: 'Redis 查询缓存防风暴、SVG 图形验证码、AES-256-GCM 加密、安全删号与批量音频上传管理。', path: '/admin/jobs', accent: '#be185d' }
 ]
 
 onMounted(async () => {
   window.addEventListener('resize', handleResize)
   window.addEventListener('ji-hero-city-select', handleHeaderCitySelect)
 
-  // 注册向下滑动时动态显现观察器
+  // 注册每次向下滑入视口均重新触发的动态显现观察器
   revealObserver = new IntersectionObserver(
     (entries) => {
       entries.forEach((entry) => {
         if (entry.isIntersecting) {
           entry.target.classList.add('is-visible')
-          // 仅在首次向下滑入视口时播放入场动效；翻上去再滑下来保持稳定不再重复播放
-          revealObserver?.unobserve(entry.target)
+        } else if (entry.boundingClientRect.top > 0) {
+          // 仅在元素回到视口下方（向上滚过它）时重置，确保下次下滑重新播放首次入场动效
+          entry.target.classList.remove('is-visible')
         }
       })
     },
-    { threshold: 0.14, rootMargin: '0px 0px -36px 0px' }
+    { threshold: 0.12, rootMargin: '0px 0px -36px 0px' }
   )
   document.querySelectorAll('.ji-reveal').forEach((el) => revealObserver?.observe(el))
 
@@ -912,9 +920,9 @@ onUnmounted(() => {
           <h3>校招截止日历提醒，多岗位一键横向对比</h3>
           <p>把零散的网申截止日期自动汇总到月度日历，点击任意日期即可筛选当天急需投递的机会；勾选 2–4 个心仪岗位，一屏直观对比薪资、学历门槛、单位性质与核心技能。</p>
           <ul class="ss-list">
-            <li>月视图截止角标直击本周黄金投递窗口期</li>
+            <li>月视图高亮「今天」与截止角标，支持导出 `.ics` 至系统日历</li>
             <li>底部浮动对比坞随时收纳，生成清晰横向对照表</li>
-            <li>内置活跃企业热度榜与校招内推码复制专区</li>
+            <li>配套 Offer 税后年包算账对比器与面经笔试情报专区</li>
           </ul>
         </div>
         <div class="ss-visual ss-cal-vis">
@@ -981,6 +989,41 @@ onUnmounted(() => {
           </div>
         </div>
       </div>
+      <!-- 5. 左图右文：伴学音乐舱（白噪音 + 番茄钟）与深夜树洞 -->
+      <div class="split-showcase ji-reveal">
+        <div class="ss-visual ss-companion-vis">
+          <div class="comp-mock-player">
+            <div class="cmp-top">
+              <span class="cmp-vinyl"><i /></span>
+              <div class="cmp-meta">
+                <strong>晨光暖雾 · 原创温柔纯音</strong>
+                <small>音乐 / 白噪音混音 / 专注番茄钟</small>
+              </div>
+              <span class="cmp-pomo-tag">25:00</span>
+            </div>
+            <div class="cmp-mixers">
+              <div><span>雨声</span><i><b style="width: 68%" /></i><em>68%</em></div>
+              <div><span>咖啡馆</span><i><b style="width: 42%" /></i><em>42%</em></div>
+              <div><span>翻书声</span><i><b style="width: 50%" /></i><em>50%</em></div>
+            </div>
+          </div>
+          <div class="comp-mock-note">
+            <div class="cmn-head"><span>每日一句 · 深夜树洞</span><em>刚刚</em></div>
+            <p>“允许自己偶尔慢半拍，听一会儿雨声、喝杯热饮，明天继续加油。”</p>
+            <div class="cmn-foot"><span>— 晚风旅人</span><b>抱抱 28 · 同感 19</b></div>
+          </div>
+        </div>
+        <div class="ss-copy">
+          <span class="ss-tag">05 · FOCUS &amp; COMPANION STUDIO</span>
+          <h3>悬浮黑胶伴学音乐舱与深夜树洞，让准备期更有温度</h3>
+          <p>除了硬核校招数据，职析也为你留了一处温柔安静的角落。内置原创免版权纯音，支持后台批量上传 MP3 / M4A 等多格式音频，可叠加零版权白噪音混音与联动番茄钟，累了还能在匿名树洞留一张心情纸条。</p>
+          <ul class="ss-list">
+            <li>Web Audio 实时合成雨声、咖啡馆、壁炉、蝉鸣与翻书声</li>
+            <li>15 / 25 / 45 分钟番茄钟自动联动音乐，结束播放温柔风铃</li>
+            <li>「每日一句」翻页纸卡 + 匿名树洞便签墙，支持抱抱与同感</li>
+          </ul>
+        </div>
+      </div>
     </section>
 
     <!-- 板块 1.8：左边高清带配音教学视频 + 右边分节操作目录 -->
@@ -1028,7 +1071,7 @@ onUnmounted(() => {
     <section class="ji-container section-space ji-reveal">
       <div class="section-center">
         <span class="sec-eyebrow">CORE CAPABILITIES</span>
-        <h2>六大核心功能，注册登录后全面解锁</h2>
+        <h2>九大核心模块，注册登录后全面解锁</h2>
       </div>
 
       <div class="bento-grid">
@@ -1091,8 +1134,8 @@ onUnmounted(() => {
               <div><b>Frontend</b><span>Vue 3 · TypeScript · Vite</span></div>
               <div><b>Storage</b><span>MySQL 8.0 · Redis 7</span></div>
               <div><b>Visual</b><span>Leaflet · ECharts 5</span></div>
-              <div><b>Crawler</b><span>Python · 飞书双表 Gzip</span></div>
-              <div><b>AI Engine</b><span>4 Agents · SSE RAG</span></div>
+              <div><b>Security</b><span>SVG 验证码 · AES-256 · SSRF</span></div>
+              <div><b>AI &amp; Cozy</b><span>4 Agents · 白噪音 · 树洞</span></div>
             </div>
           </div>
         </div>
@@ -1109,7 +1152,8 @@ onUnmounted(() => {
 
           <div class="cta-trust-pills">
             <span><i>✓</i> {{ animatedJobs || '10,336' }}+ 实时在招</span>
-            <span><i>✓</i> 飞书双表自动同步</span>
+            <span><i>✓</i> 全屏极光开场 + 教学视频</span>
+            <span><i>✓</i> 伴学白噪音 · 番茄钟 · 树洞</span>
             <span><i>✓</i> 免费开源零广告</span>
           </div>
 
@@ -1144,12 +1188,62 @@ onUnmounted(() => {
         </div>
       </div>
     </section>
+
+    <!-- 底部极简一键返回顶部入口（居中开放排版，不遮挡右下角悬浮黑胶播放器） -->
+    <div class="ji-container back-top-band">
+      <span class="btb-line" aria-hidden="true" />
+      <button type="button" class="btb-btn" @click="scrollToTop">
+        <span class="btb-arrow" aria-hidden="true">↑</span>
+        <span>返回顶部</span>
+      </button>
+      <span class="btb-line" aria-hidden="true" />
+    </div>
   </div>
 </template>
 
 <style scoped>
 .landing-page {
-  padding-bottom: 52px;
+  padding-bottom: 36px;
+}
+.back-top-band {
+  margin-top: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+}
+.btb-line {
+  flex: 1;
+  max-width: 180px;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(20, 20, 19, 0.02), rgba(20, 20, 19, 0.12));
+}
+.btb-line:last-child {
+  background: linear-gradient(90deg, rgba(20, 20, 19, 0.12), rgba(20, 20, 19, 0.02));
+}
+.btb-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 14px;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ji-text-secondary);
+  cursor: pointer;
+  transition: color 0.18s ease, transform 0.18s ease;
+}
+.btb-arrow {
+  display: inline-flex;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.btb-btn:hover {
+  color: #c96442;
+}
+.btb-btn:hover .btb-arrow {
+  transform: translateY(-3px);
 }
 .hero-stage {
   position: relative;
@@ -2168,6 +2262,118 @@ onUnmounted(() => {
 .av2 img { width: 100% !important; height: 100% !important; object-fit: cover !important; }
 .av3 { background: linear-gradient(135deg,#F1F5F9,#CBD5E1); }
 .av4 { background: linear-gradient(135deg,#1E293B,#334155); }
+
+/* 05 伴学音乐舱 & 深夜树洞展示卡 */
+.ss-companion-vis {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: linear-gradient(145deg, #fffdfa 0%, #f7f1e8 100%);
+}
+.comp-mock-player {
+  padding: 14px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid rgba(20, 20, 19, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.cmp-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cmp-vinyl {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #141413;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.cmp-vinyl i {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #c96442;
+  border: 2px solid #faf9f5;
+}
+.cmp-meta { flex: 1; min-width: 0; }
+.cmp-meta strong { display: block; font-size: 13px; color: #141413; }
+.cmp-meta small { display: block; font-size: 11px; color: #7c7b74; }
+.cmp-pomo-tag {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #b85334;
+  background: #fdf3ed;
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+.cmp-mixers {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 11.5px;
+  color: #5e5d59;
+}
+.cmp-mixers > div {
+  display: grid;
+  grid-template-columns: 44px 1fr 34px;
+  align-items: center;
+  gap: 8px;
+}
+.cmp-mixers i {
+  height: 4px;
+  border-radius: 999px;
+  background: #eceae3;
+  overflow: hidden;
+  display: block;
+}
+.cmp-mixers b {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #c96442, #e0986f);
+}
+.cmp-mixers em {
+  font-style: normal;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 10.5px;
+  text-align: right;
+  color: #87867f;
+}
+.comp-mock-note {
+  padding: 13px 15px;
+  border-radius: 14px;
+  background: #fdf3ed;
+  border: 1px solid rgba(201, 100, 66, 0.16);
+  transform: rotate(-0.6deg);
+}
+.cmn-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  margin-bottom: 6px;
+}
+.cmn-head span { font-weight: 600; color: #b85334; }
+.cmn-head em { font-style: normal; color: #9b8c83; }
+.comp-mock-note p {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  line-height: 1.62;
+  color: #2c2825;
+}
+.cmn-foot {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #7c7b74;
+}
+.cmn-foot b { color: #b85334; font-weight: 600; }
 
 .ss-photo-frame {
   position: relative;

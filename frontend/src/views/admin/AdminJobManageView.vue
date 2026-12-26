@@ -281,37 +281,78 @@ onMounted(load)
       </div>
     </div>
 
-    <el-table :data="jobs" v-loading="loading" stripe>
-      <el-table-column prop="id" label="ID" width="66" />
-      <el-table-column prop="companyName" label="企业名称" min-width="140" show-overflow-tooltip />
-      <el-table-column prop="title" label="岗位名称" min-width="180" show-overflow-tooltip />
-      <el-table-column label="省 / 市" width="120">
-        <template #default="{ row }">{{ row.province ? `${row.province.replace(/省|市|自治区|特别行政区/g, '')}·` : '' }}{{ row.city || '全国' }}</template>
-      </el-table-column>
-      <el-table-column prop="recruitBatch" label="批次" width="95" />
-      <el-table-column prop="salaryRaw" label="薪资" width="110" show-overflow-tooltip />
-      <el-table-column prop="publishDate" label="发布日期" width="108" />
-      <el-table-column prop="deadlineRaw" label="截止时间" width="105" show-overflow-tooltip />
-      <el-table-column label="状态" width="92">
+    <el-table :data="jobs" v-loading="loading" stripe class="ajm-table">
+      <el-table-column prop="id" label="ID" width="64">
         <template #default="{ row }">
-          <el-tag size="small" :type="row.status === 'ACTIVE' ? 'success' : 'info'">{{ row.status }}</el-tag>
+          <span class="ajm-id">{{ row.id }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="265" fixed="right">
+      <el-table-column label="企业 / 岗位" min-width="240" show-overflow-tooltip>
         <template #default="{ row }">
-          <el-button link type="primary" size="small" @click="openEdit(row.id)">编辑完善</el-button>
-          <el-button
-            link
-            type="primary"
-            size="small"
-            :loading="enrichingId === row.id"
-            @click="handleEnrichRow(row.id)"
-          >
-            抓取链接
-          </el-button>
-          <el-button link type="success" size="small" @click="setStatus(row.id, 'APPROVED', 'ACTIVE')">上架</el-button>
-          <el-button link type="warning" size="small" @click="setStatus(row.id, undefined, 'OFFLINE')">下架</el-button>
-          <el-button link type="danger" size="small" @click="remove(row.id)">删除</el-button>
+          <div class="ajm-main-cell">
+            <strong class="ajm-comp">{{ row.companyName }}</strong>
+            <span class="ajm-title">{{ row.title }}</span>
+          </div>
+        </template>
+      </el-table-column>
+      <el-table-column label="城市" min-width="96" show-overflow-tooltip>
+        <template #default="{ row }">
+          <template v-if="row.province && row.city && !row.province.startsWith(row.city)">
+            {{ row.province.replace(/省|市|自治区|特别行政区/g, '') }}·{{ row.city }}
+          </template>
+          <template v-else>{{ row.city || '全国' }}</template>
+        </template>
+      </el-table-column>
+      <el-table-column prop="recruitBatch" label="批次" width="82" show-overflow-tooltip />
+      <el-table-column prop="salaryRaw" label="薪资" width="96" show-overflow-tooltip />
+      <el-table-column label="发布 / 截止" width="112">
+        <template #default="{ row }">
+          <div class="ajm-date-cell">
+            <span>{{ row.publishDate || '—' }}</span>
+            <small>{{ row.deadlineRaw || '招满为止' }}</small>
+          </div>
+        </template>
+      </el-table-column>
+      <el-table-column label="状态" width="76" align="center">
+        <template #default="{ row }">
+          <span class="ajm-status" :class="row.status === 'ACTIVE' ? 'on' : 'off'">
+            <i />{{ row.status === 'ACTIVE' ? '在招' : (row.status === 'OFFLINE' ? '已下架' : '已过期') }}
+          </span>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="188" align="right">
+        <template #default="{ row }">
+          <div class="ajm-ops">
+            <el-button link type="primary" size="small" @click="openEdit(row.id)">编辑</el-button>
+            <el-button
+              link
+              type="primary"
+              size="small"
+              :loading="enrichingId === row.id"
+              @click="handleEnrichRow(row.id)"
+            >
+              抓取
+            </el-button>
+            <el-button
+              v-if="row.status === 'ACTIVE'"
+              link
+              type="warning"
+              size="small"
+              @click="setStatus(row.id, undefined, 'OFFLINE')"
+            >
+              下架
+            </el-button>
+            <el-button
+              v-else
+              link
+              type="success"
+              size="small"
+              @click="setStatus(row.id, 'APPROVED', 'ACTIVE')"
+            >
+              上架
+            </el-button>
+            <el-button link type="danger" size="small" @click="remove(row.id)">删除</el-button>
+          </div>
         </template>
       </el-table-column>
     </el-table>
@@ -553,4 +594,71 @@ onMounted(load)
   margin: 10px 0 12px;
 }
 .preset-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.ajm-table { width: 100%; }
+.ajm-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  color: var(--ji-text-tertiary);
+}
+.ajm-main-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ajm-comp {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ji-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ajm-title {
+  font-size: 12px;
+  color: var(--ji-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ajm-date-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--ji-ink);
+}
+.ajm-date-cell small {
+  font-family: inherit;
+  font-size: 11px;
+  color: var(--ji-text-tertiary);
+}
+.ajm-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.ajm-status i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.ajm-status.on { color: #0f766e; }
+.ajm-status.on i { background: #10b981; }
+.ajm-status.off { color: #7c7b74; }
+.ajm-status.off i { background: #a8a7a1; }
+.ajm-ops {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  white-space: nowrap;
+}
+.ajm-ops :deep(.el-button + .el-button) {
+  margin-left: 4px;
+}
 </style>

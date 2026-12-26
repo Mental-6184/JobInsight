@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
-import { Plus, Upload, Delete, Edit } from '@element-plus/icons-vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { Plus, Upload, Delete, Edit, VideoPlay, VideoPause } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   createMusicTrackApi,
@@ -22,6 +22,66 @@ const hiddenFileInput = ref<HTMLInputElement | null>(null)
 const batchFileInput = ref<HTMLInputElement | null>(null)
 const batchUploading = ref(false)
 const targetRowForUpload = ref<MusicTrack | null>(null)
+
+// 极简统一试听播放器（单实例，切换曲目自动暂停上一首）
+const previewAudioRef = ref<HTMLAudioElement | null>(null)
+const previewTrackId = ref<number | null>(null)
+const previewPlaying = ref(false)
+const previewTime = ref(0)
+const previewDur = ref(0)
+
+function togglePreview(row: MusicTrack) {
+  const audio = previewAudioRef.value
+  if (!audio || !row.fileUrl) return
+  if (previewTrackId.value === row.id) {
+    if (audio.paused) {
+      audio.play().catch(() => {})
+    } else {
+      audio.pause()
+    }
+    return
+  }
+  previewTrackId.value = row.id
+  previewTime.value = 0
+  previewDur.value = row.durationSec || 0
+  audio.setAttribute('src', row.fileUrl)
+  audio.load()
+  audio.play().catch(() => {
+    ElMessage.warning('音频暂时无法试听，请检查文件状态')
+  })
+}
+
+function stopPreviewIfMatch(id: number) {
+  if (previewTrackId.value === id) {
+    previewAudioRef.value?.pause()
+    previewTrackId.value = null
+    previewPlaying.value = false
+    previewTime.value = 0
+  }
+}
+
+function onPreviewTimeUpdate() {
+  const audio = previewAudioRef.value
+  if (!audio) return
+  previewTime.value = audio.currentTime || 0
+  if (Number.isFinite(audio.duration) && audio.duration > 0) {
+    previewDur.value = audio.duration
+  }
+}
+
+function onPreviewSeek(row: MusicTrack, e: Event) {
+  const audio = previewAudioRef.value
+  if (!audio || previewTrackId.value !== row.id || !previewDur.value) return
+  const pct = Number((e.target as HTMLInputElement).value)
+  const next = (pct / 100) * previewDur.value
+  audio.currentTime = next
+  previewTime.value = next
+}
+
+function getPreviewPct(row: MusicTrack): number {
+  if (previewTrackId.value !== row.id || !previewDur.value) return 0
+  return Math.max(0, Math.min(100, (previewTime.value / previewDur.value) * 100))
+}
 
 const categoryOptions: Array<{ value: MusicCategory; label: string }> = [
   { value: 'INSTRUMENTAL', label: '温柔纯音' },
@@ -290,6 +350,7 @@ async function toggleEnabled(row: MusicTrack, val: boolean | string | number) {
 
 async function removeTrack(row: MusicTrack) {
   await ElMessageBox.confirm(`确认删除《${row.title}》吗？`, '删除曲目', { type: 'warning' })
+  stopPreviewIfMatch(row.id)
   await deleteMusicTrackApi(row.id)
   ElMessage.success('已删除曲目')
   await load()
@@ -297,13 +358,16 @@ async function removeTrack(row: MusicTrack) {
 }
 
 function fmtDur(sec: number) {
-  if (!sec) return '—'
+  if (!sec) return '00:00'
   const m = Math.floor(sec / 60)
-  const s = sec % 60
+  const s = Math.floor(sec % 60)
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 }
 
 onMounted(load)
+onUnmounted(() => {
+  previewAudioRef.value?.pause()
+})
 </script>
 
 <template>
@@ -357,13 +421,45 @@ onMounted(load)
             <el-tag size="small" effect="plain">{{ categoryLabelMap[row.category] || row.category }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="音频状态 / 试听" min-width="240">
+        <el-table-column label="音频状态 / 试听" min-width="250">
           <template #default="{ row }">
-            <div v-if="row.fileUrl" class="am-audio-cell">
-              <audio :src="row.fileUrl" controls preload="none" class="am-audio" />
-              <span class="am-dur">{{ fmtDur(row.durationSec) }}</span>
+            <div v-if="row.fileUrl" class="am-player" :class="{ active: previewTrackId === row.id }">
+              <button
+                type="button"
+                class="amp-btn"
+                :class="{ playing: previewTrackId === row.id && previewPlaying }"
+                :aria-label="previewTrackId === row.id && previewPlaying ? '暂停' : '试听'"
+                @click="togglePreview(row)"
+              >
+                <el-icon>
+                  <VideoPause v-if="previewTrackId === row.id && previewPlaying" />
+                  <VideoPlay v-else />
+                </el-icon>
+              </button>
+              <div class="amp-bar-wrap">
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="0.5"
+                  :value="getPreviewPct(row)"
+                  :disabled="previewTrackId !== row.id"
+                  class="amp-range"
+                  aria-label="试听进度"
+                  @input="onPreviewSeek(row, $event)"
+                />
+                <i class="amp-fill" :style="{ width: `${getPreviewPct(row)}%` }" />
+              </div>
+              <span class="amp-time">
+                <template v-if="previewTrackId === row.id">
+                  {{ fmtDur(previewTime) }} / {{ fmtDur(previewDur || row.durationSec) }}
+                </template>
+                <template v-else>
+                  {{ fmtDur(row.durationSec) }}
+                </template>
+              </span>
             </div>
-            <span v-else class="am-pending-pill">待上传 MP3 文件</span>
+            <span v-else class="am-pending-pill">待上传音频</span>
           </template>
         </el-table-column>
         <el-table-column label="启用" width="84" align="center">
@@ -371,7 +467,7 @@ onMounted(load)
             <el-switch :model-value="row.enabled === 1" size="small" @change="(val: any) => toggleEnabled(row, val)" />
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="230" fixed="right">
+        <el-table-column label="操作" width="210" align="right">
           <template #default="{ row }">
             <el-button
               size="small"
@@ -381,7 +477,7 @@ onMounted(load)
               :loading="uploadingRowId === row.id"
               @click="triggerRowUpload(row)"
             >
-              {{ row.fileUrl ? '替换' : '上传 MP3' }}
+              {{ row.fileUrl ? '替换' : '上传音频' }}
             </el-button>
             <el-button size="small" :icon="Edit" text @click="openEditDialog(row)" />
             <el-button size="small" :icon="Delete" text type="danger" @click="removeTrack(row)" />
@@ -389,6 +485,16 @@ onMounted(load)
         </el-table-column>
       </el-table>
     </el-card>
+
+    <audio
+      ref="previewAudioRef"
+      preload="metadata"
+      @play="previewPlaying = true"
+      @pause="previewPlaying = false"
+      @ended="previewPlaying = false; previewTime = 0"
+      @timeupdate="onPreviewTimeUpdate"
+      @loadedmetadata="onPreviewTimeUpdate"
+    />
 
     <input
       ref="batchFileInput"
@@ -470,9 +576,96 @@ onMounted(load)
 .am-title-cell { display: flex; flex-direction: column; gap: 2px; }
 .am-title-cell strong { font-size: 13.5px; color: var(--ji-ink); }
 .am-title-cell small { font-size: 11.5px; color: var(--ji-text-tertiary); }
-.am-audio-cell { display: flex; align-items: center; gap: 8px; }
-.am-audio { height: 30px; width: 196px; }
-.am-dur { font-family: ui-monospace, monospace; font-size: 11.5px; color: var(--ji-text-secondary); }
+.am-player {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 260px;
+  padding: 4px 8px 4px 4px;
+  border-radius: 8px;
+  background: transparent;
+  transition: background-color 0.16s ease;
+}
+.am-player:hover,
+.am-player.active {
+  background: #f5f4ef;
+}
+.amp-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #141413;
+  color: #faf9f5;
+  font-size: 13px;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.15s ease, transform 0.12s ease;
+}
+.amp-btn:hover {
+  transform: scale(1.06);
+}
+.amp-btn.playing {
+  background: #c96442;
+}
+.amp-bar-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 68px;
+  height: 14px;
+  display: flex;
+  align-items: center;
+}
+.amp-range {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 3px;
+  margin: 0;
+  padding: 0;
+  appearance: none;
+  background: rgba(20, 20, 19, 0.12);
+  border-radius: 999px;
+  outline: none;
+  cursor: pointer;
+}
+.amp-range:disabled {
+  cursor: default;
+}
+.amp-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #c96442;
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 1px 3px rgba(20, 20, 19, 0.25);
+}
+.amp-range:disabled::-webkit-slider-thumb {
+  opacity: 0;
+}
+.amp-fill {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  height: 3px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  background: #c96442;
+  pointer-events: none;
+  z-index: 1;
+}
+.amp-time {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  color: #7c7b74;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 .am-pending-pill {
   font-size: 11.5px; padding: 3px 10px; border-radius: 999px;
   background: #fdf3ed; color: #b85334; border: 1px solid rgba(201, 100, 66, 0.22);
