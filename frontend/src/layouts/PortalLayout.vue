@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { Search, User, Setting, MagicStick, SwitchButton, ArrowRight, Bell, ArrowDown, RefreshRight, Notebook } from '@element-plus/icons-vue'
+import { Search, User, Setting, MagicStick, SwitchButton, ArrowRight, Bell, ArrowDown, RefreshRight, Notebook, OfficeBuilding, ChatLineSquare, ChatDotRound, Message, UserFilled } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { logoutApi } from '@/api/auth'
 import { getPublicNoticesApi, searchJobsApi } from '@/api/job'
+import { getCommunityUnreadApi } from '@/api/community'
 import type { JobVO } from '@/types/api'
 import { ElMessage } from 'element-plus'
 import BrandLogo from '@/components/BrandLogo.vue'
@@ -29,16 +30,55 @@ const cmdLoading = ref(false)
 const cmdResults = ref<JobVO[]>([])
 let cmdTimer: number | undefined
 
-// 动态滑动下划线 + 悬浮柔光胶囊（Vercel / Linear 风格）
+// 动态滑动下划线 + Stripe/Linear 宽幅两栏 Mega-Menu（含 160ms 悬停防误关缓冲）
 const navRef = ref<HTMLElement | null>(null)
+const navDropdownOpen = ref(false)
+const communityUnread = ref(0)
+let unreadTimer: number | undefined
+let dropdownCloseTimer: number | undefined
+
+const companyMenuGroups = [
+  {
+    heading: '企业与情报',
+    items: [
+      { label: '企业名录', desc: '12 大行业重点招聘单位', to: '/companies', icon: OfficeBuilding },
+      { label: '面经情报', desc: '笔面试真题与复盘沉淀', to: '/interviews', icon: ChatLineSquare }
+    ]
+  },
+  {
+    heading: '职析社区 · 互动',
+    items: [
+      { label: '聊天广场', desc: '晒 Offer、转面经、图文讨论', to: '/community', icon: ChatDotRound },
+      { label: '好友私聊', desc: '一对一消息、截图粘贴与表情', to: '/community/chat', icon: Message, isUnread: true },
+      { label: '好友通讯录', desc: '搜同学、加好友与申请管理', to: '/community/friends', icon: UserFilled, isPending: true }
+    ]
+  }
+]
+const communityPendingFriends = ref(0)
+
 const navItems = [
   { label: '求职首页', to: '/explore', match: (p: string) => p === '/explore' },
   { label: '岗位聚合', to: '/jobs', match: (p: string) => p.startsWith('/jobs') },
-  { label: '企业名录', to: '/companies', match: (p: string) => p.startsWith('/companies') || p.startsWith('/interviews') },
+  { label: '企业名录', to: '/companies', match: (p: string) => p.startsWith('/companies') || p.startsWith('/interviews') || p.startsWith('/community'), hasDropdown: true },
   { label: '截止日历', to: '/calendar', match: (p: string) => p === '/calendar' },
   { label: '就业分析', to: '/analysis', match: (p: string) => p === '/analysis' || p === '/map' || p === '/offers' },
   { label: 'AI 助手', to: '/ai', match: (p: string) => p === '/ai' || p === '/resume' }
 ]
+
+async function fetchCommunityUnread() {
+  if (!authStore.isAuthenticated) {
+    communityUnread.value = 0
+    communityPendingFriends.value = 0
+    return
+  }
+  try {
+    const res = await getCommunityUnreadApi()
+    communityUnread.value = res.unreadMessages || 0
+    communityPendingFriends.value = res.pendingFriends || 0
+  } catch {
+    // 后端未重启时静默忽略
+  }
+}
 const indicatorStyle = ref<{ transform: string; width: string; opacity: number }>({
   transform: 'translateX(0px)',
   width: '0px',
@@ -82,14 +122,29 @@ function syncActiveIndicator() {
   })
 }
 
-function onNavItemEnter(e: MouseEvent) {
+function onNavItemEnter(e: MouseEvent, hasDropdown?: boolean) {
+  window.clearTimeout(dropdownCloseTimer)
   isHoveringNav.value = true
+  navDropdownOpen.value = Boolean(hasDropdown)
   moveLineToEl(e.currentTarget as HTMLElement)
+}
+
+function keepDropdownOpen() {
+  window.clearTimeout(dropdownCloseTimer)
 }
 
 function onNavLeave() {
   isHoveringNav.value = false
+  dropdownCloseTimer = window.setTimeout(() => {
+    navDropdownOpen.value = false
+  }, 160)
   syncActiveIndicator()
+}
+
+function handleDropdownNav(to: string) {
+  window.clearTimeout(dropdownCloseTimer)
+  navDropdownOpen.value = false
+  router.push(to)
 }
 
 watch(
@@ -144,7 +199,9 @@ const quickLinks = [
 const remoteCities = ['全国', '北京', '上海', '深圳', '杭州', '成都']
 const activeRemoteCity = ref<string>('全国')
 const isGuestLanding = computed(() => !authStore.isAuthenticated && route.path === '/')
-const isAiRoute = computed(() => route.path === '/ai')
+const isImmersiveRoute = computed(
+  () => route.path === '/ai' || route.path.startsWith('/community')
+)
 const remoteNavRef = ref<HTMLElement | null>(null)
 const remoteLineStyle = ref<{ transform: string; width: string; opacity: number }>({
   transform: 'translateX(0px)',
@@ -248,6 +305,10 @@ function handleScroll() {
 }
 
 function handleKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && navDropdownOpen.value) {
+    navDropdownOpen.value = false
+    return
+  }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
     if (!authStore.isAuthenticated) {
@@ -289,6 +350,8 @@ function jumpTo(path: string) {
 onMounted(() => {
   handleScroll()
   fetchNotices()
+  fetchCommunityUnread()
+  unreadTimer = window.setInterval(fetchCommunityUnread, 15000)
   syncActiveIndicator()
   syncRemoteIndicator()
   window.addEventListener('scroll', handleScroll, { passive: true })
@@ -296,14 +359,18 @@ onMounted(() => {
   window.addEventListener('resize', syncActiveIndicator, { passive: true })
   window.addEventListener('resize', syncRemoteIndicator, { passive: true })
   window.addEventListener('ji-hero-city-sync', handleHeroCitySync)
+  window.addEventListener('ji-community-unread-refresh', fetchCommunityUnread)
 })
 
 onUnmounted(() => {
+  if (unreadTimer) window.clearInterval(unreadTimer)
+  window.clearTimeout(dropdownCloseTimer)
   window.removeEventListener('scroll', handleScroll)
   window.removeEventListener('keydown', handleKeydown)
   window.removeEventListener('resize', syncActiveIndicator)
   window.removeEventListener('resize', syncRemoteIndicator)
   window.removeEventListener('ji-hero-city-sync', handleHeroCitySync)
+  window.removeEventListener('ji-community-unread-refresh', fetchCommunityUnread)
 })
 
 async function handleLogout() {
@@ -321,7 +388,7 @@ async function handleLogout() {
 </script>
 
 <template>
-  <div class="portal-layout">
+  <div class="portal-layout" :class="{ immersive: isImmersiveRoute }">
     <header class="portal-header" :class="{ scrolled: isScrolled }">
       <div class="header-grid">
         <!-- 左区：干净品牌标识 -->
@@ -342,16 +409,77 @@ async function handleLogout() {
           aria-label="主导航"
           @mouseleave="onNavLeave"
         >
-          <router-link
+          <div
             v-for="item in navItems"
             :key="item.to"
-            :to="item.to"
-            class="nav-item"
-            :class="{ active: item.match(route.path) }"
-            @mouseenter="onNavItemEnter"
+            class="nav-item-wrap"
+            @mouseenter="onNavItemEnter($event, item.hasDropdown)"
           >
-            {{ item.label }}
-          </router-link>
+            <router-link
+              :to="item.to"
+              class="nav-item"
+              :class="{ active: item.match(route.path) }"
+              @click="item.hasDropdown ? (navDropdownOpen = false) : undefined"
+            >
+              <span>{{ item.label }}</span>
+              <el-icon v-if="item.hasDropdown" class="nav-caret" :class="{ open: navDropdownOpen }">
+                <ArrowDown />
+              </el-icon>
+              <i
+                v-if="item.hasDropdown && (communityUnread + communityPendingFriends) > 0"
+                class="nav-unread-dot"
+                aria-label="有未读消息"
+              />
+            </router-link>
+
+            <Transition name="ji-nav-drop">
+              <div
+                v-if="item.hasDropdown && navDropdownOpen"
+                class="nav-mega-panel"
+                role="menu"
+                @mouseenter="keepDropdownOpen"
+              >
+                <div class="nmp-cols">
+                  <div v-for="grp in companyMenuGroups" :key="grp.heading" class="nmp-group">
+                    <div class="nmp-heading">{{ grp.heading }}</div>
+                    <button
+                      v-for="sub in grp.items"
+                      :key="sub.to"
+                      type="button"
+                      class="nmp-item"
+                      :class="{ active: route.path === sub.to }"
+                      role="menuitem"
+                      @click="handleDropdownNav(sub.to)"
+                    >
+                      <span class="nmp-ico">
+                        <el-icon><component :is="sub.icon" /></el-icon>
+                      </span>
+                      <div class="nmp-text">
+                        <strong>
+                          <span>{{ sub.label }}</span>
+                          <em v-if="sub.isUnread && communityUnread > 0" class="nmp-count">{{ communityUnread }}</em>
+                          <em v-if="sub.isPending && communityPendingFriends > 0" class="nmp-count">{{ communityPendingFriends }}</em>
+                        </strong>
+                        <small>{{ sub.desc }}</small>
+                      </div>
+                    </button>
+                  </div>
+                </div>
+
+                <button type="button" class="nmp-spotlight" @click="handleDropdownNav('/community')">
+                  <div class="nmps-top">
+                    <span class="nmps-kicker">COMMUNITY · LIVE</span>
+                    <span v-if="communityUnread + communityPendingFriends > 0" class="nmps-badge">
+                      {{ communityUnread + communityPendingFriends }} 待查看
+                    </span>
+                  </div>
+                  <strong>晒 Offer · 转面经 · 交朋友</strong>
+                  <p>支持直接粘贴截图、表情互动、转发卡片给好友发起一对一私聊。</p>
+                  <span class="nmps-cta">进入聊天广场 <i>→</i></span>
+                </button>
+              </div>
+            </Transition>
+          </div>
           <span class="nav-sliding-line" :style="indicatorStyle" aria-hidden="true" />
         </nav>
 
@@ -572,8 +700,8 @@ async function handleLogout() {
       </router-view>
     </main>
 
-    <!-- 极简轻量单行页脚（AI 全屏对话工作台隐藏页脚，避免双重滚动与底部露边） -->
-    <footer v-if="!isAiRoute" class="portal-footer">
+    <!-- 极简轻量单行页脚（AI 与好友私聊全屏沉浸工作台隐藏页脚，消除双重滚动与底部露边） -->
+    <footer v-if="!isImmersiveRoute" class="portal-footer">
       <div class="footer-bar">
         <div class="fb-left">
           <router-link :to="authStore.isAuthenticated ? '/explore' : '/'" class="fb-brand">
@@ -615,6 +743,15 @@ async function handleLogout() {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+}
+.portal-layout.immersive {
+  height: 100vh;
+  overflow: hidden;
+}
+.portal-layout.immersive .portal-main {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 .portal-header {
   position: sticky;
@@ -714,6 +851,230 @@ async function handleLogout() {
 .nav-item.active {
   color: var(--ji-ink);
   font-weight: 600;
+}
+.nav-item-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+}
+.nav-caret {
+  margin-left: 3px;
+  font-size: 10.5px;
+  color: var(--ji-text-tertiary);
+  transition: transform 0.2s ease;
+}
+.nav-caret.open {
+  transform: rotate(180deg);
+}
+.nav-unread-dot {
+  position: absolute;
+  top: 15px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #c96442;
+  box-shadow: 0 0 0 2px #faf9f5;
+}
+.nav-mega-panel {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 660px;
+  padding: 14px;
+  border-radius: 20px;
+  background: rgba(255, 253, 249, 0.96);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  border: 1px solid rgba(20, 20, 19, 0.1);
+  box-shadow:
+    0 28px 64px -20px rgba(20, 20, 19, 0.24),
+    0 6px 18px -6px rgba(20, 20, 19, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) 196px;
+  gap: 14px;
+  z-index: 260;
+}
+/* 透明安全桥接区，防止鼠标从按钮斜移向面板时提前触发 mouseleave */
+.nav-mega-panel::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -12px;
+  height: 12px;
+}
+.nmp-cols {
+  display: grid;
+  grid-template-columns: 1fr 1.15fr;
+  gap: 10px;
+}
+.nmp-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.nmp-heading {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #9b9991;
+  padding: 4px 10px 6px;
+}
+.nmp-item {
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.nmp-item:hover,
+.nmp-item.active {
+  background: #f3f1ea;
+}
+.nmp-ico {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: #faf9f5;
+  border: 1px solid rgba(20, 20, 19, 0.08);
+  color: #3d3d3a;
+  font-size: 15px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+.nmp-item:hover .nmp-ico,
+.nmp-item.active .nmp-ico {
+  background: #141413;
+  border-color: #141413;
+  color: #faf9f5;
+}
+.nmp-text {
+  min-width: 0;
+  flex: 1;
+}
+.nmp-text strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #141413;
+  line-height: 1.3;
+}
+.nmp-text small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #87867f;
+}
+.nmp-count {
+  font-style: normal;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #c96442;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.nmp-spotlight {
+  position: relative;
+  overflow: hidden;
+  border: 0;
+  border-radius: 14px;
+  padding: 15px 14px;
+  background:
+    radial-gradient(circle at 90% 10%, rgba(201, 100, 66, 0.34) 0%, transparent 62%),
+    linear-gradient(155deg, #1b1a18 0%, #141413 100%);
+  color: #faf9f5;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+.nmp-spotlight:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 26px -10px rgba(20, 20, 19, 0.42);
+}
+.nmps-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.nmps-kicker {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #f4b084;
+}
+.nmps-badge {
+  font-size: 10px;
+  font-weight: 600;
+  color: #faf9f5;
+  background: #c96442;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+.nmp-spotlight strong {
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #ffffff;
+}
+.nmp-spotlight p {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.55;
+  color: #b7b5ad;
+}
+.nmps-cta {
+  margin-top: auto;
+  padding-top: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #f4b084;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.nmps-cta i {
+  font-style: normal;
+  transition: transform 0.15s ease;
+}
+.nmp-spotlight:hover .nmps-cta i {
+  transform: translateX(3px);
+}
+.ji-nav-drop-enter-active {
+  transition: opacity 0.16s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ji-nav-drop-leave-active {
+  transition: opacity 0.12s ease, transform 0.14s ease;
+}
+.ji-nav-drop-enter-from,
+.ji-nav-drop-leave-to {
+  opacity: 0;
+  transform: translateX(-50%) translateY(-6px) scale(0.97);
 }
 .nav-item.muted-nav {
   color: var(--ji-text-tertiary);

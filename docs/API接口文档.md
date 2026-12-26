@@ -3,7 +3,7 @@
 ## 1. 接口规范
 
 - **Base URL**：`/api/v1`
-- **认证方式**：`Authorization: Bearer <JWT>`（仅 `/api/v1/health`、`/api/v1/auth/captcha|login|register`、`/api/v1/notices/public`、`/api/v1/music/tracks`、`/api/v1/music/files/**`、`/api/v1/tree-hole/**`、`/api/v1/stats/overview|company-showcase|ip-info` 及 OpenAPI 文档可匿名访问，其余业务接口需登录认证）
+- **认证方式**：`Authorization: Bearer <JWT>`（仅 `/api/v1/health`、`/api/v1/auth/captcha|login|register`、`/api/v1/notices/public`、`/api/v1/music/tracks`、`/api/v1/music/files/**`、`/api/v1/community/files/**`、`/api/v1/tree-hole/**`、`/api/v1/stats/overview|company-showcase|ip-info` 及 OpenAPI 文档可匿名访问，其余业务接口需登录认证）
 - **统一响应结构**：
 ```json
 {
@@ -97,3 +97,18 @@
 - `POST /api/v1/tree-hole/notes` — 公开接口，投递匿名心情便签（限流 10/min，240 字内，经敏感词校验并随机分配默认匿名署名）
 - `POST /api/v1/tree-hole/notes/{id}/react?type=hug|empathy` — 公开接口，原子递增「抱抱」或「同感」计数（限流 60/min）
 - `DELETE /api/v1/admin/tree-hole/notes/{id}` — 逻辑删除/移除不当便签（`OPERATOR`/`ADMIN`）
+
+### 2.10 内容安全敏感词校验 (`/api/v1/content`)
+- `POST /api/v1/content/check` — 校验用户提交文本是否触发敏感词（支持去除空格/零宽字符防绕过；敏感词统一作用于深夜树洞、面经复盘、聊天广场、私聊消息与用户昵称，管理员系统公告免拦截）
+
+### 2.11 职析社区、好友与私聊 (`/api/v1/community`)
+- `POST /api/v1/community/upload` — 上传社区/私聊图片（魔数校验 `JPG/PNG/WEBP/GIF`，≤ 5MB，UUID 命名落盘至 `data/community/`）
+- `GET /api/v1/community/files/{fileName}` — 公开只读图片访问（白名单文件名防路径穿越，按真实格式返回 `Content-Type`）
+- `GET /api/v1/community/posts?postType=&topic=&keyword=&page=1&size=15` — 分页查询广场动态（置顶优先 + 最新排序，含点赞状态与好友关系）
+- `POST /api/v1/community/posts` / `DELETE /api/v1/community/posts/{id}` — 发布动态（支持 `CHAT / OFFER / INTERVIEW / HELP`、多图及 Offer/面经卡片，敏感词校验）与删除
+- `POST /api/v1/community/posts/{id}/like` — 切换动态点赞状态
+- `GET /api/v1/community/posts/{id}/comments` / `POST /api/v1/community/posts/{id}/comments` — 评论列表与发布（支持 `replyToUserId` 回复及敏感词校验）
+- `GET /api/v1/community/users/search?keyword=` — 搜索用户并附带好友关系状态
+- `GET /api/v1/community/friends` / `POST /api/v1/community/friends/request` / `POST /api/v1/community/friends/{relationId}/respond` / `DELETE /api/v1/community/friends/{friendId}` — 好友通讯录与申请流转
+- `GET /api/v1/community/conversations` / `GET /api/v1/community/messages?peerId=&afterId=&limit=60` / `POST /api/v1/community/messages` — 会话列表、增量消息拉取与自动标已读、发送私聊（支持 `TEXT / IMAGE / OFFER / INTERVIEW` 卡片及敏感词校验）
+- `GET /api/v1/community/unread-count` — 返回未读私信数与待处理好友申请数（驱动顶栏 Mega-Menu 与社区导航角标）

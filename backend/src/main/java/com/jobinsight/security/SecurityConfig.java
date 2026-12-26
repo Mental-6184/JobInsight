@@ -82,6 +82,7 @@ public class SecurityConfig {
                             "/api/v1/notices/public",
                             "/api/v1/music/tracks",
                             "/api/v1/music/files/**",
+                            "/api/v1/community/files/**",
                             "/api/v1/tree-hole/**"
                     ).permitAll();
                     if (swaggerEnabled) {

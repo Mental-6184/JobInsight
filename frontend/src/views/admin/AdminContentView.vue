@@ -207,7 +207,7 @@ onMounted(load)
     <div class="ac-head">
       <div>
         <h2>公告与敏感词治理</h2>
-        <p>管理前台公告发布与排版（支持换行及【小标题】自动蓝线分节），维护内容安全敏感词库。</p>
+        <p>管理前台系统公告排版；敏感词库自动拦截用户发布的深夜树洞、面经复盘、聊天广场、私聊消息与昵称（管理员公告不受拦截）。</p>
       </div>
       <div class="ac-head-right">
         <div class="ac-tab-switch">
@@ -230,8 +230,8 @@ onMounted(load)
         </div>
 
         <div class="word-add-bar">
-          <el-input v-model="newWord" placeholder="输入敏感词按回车添加..." @keyup.enter="addWord" />
-          <el-select v-model="wordCat" style="width: 108px">
+          <el-input v-model="newWord" placeholder="输入敏感词按回车添加..." style="flex: 1; min-width: 120px" @keyup.enter="addWord" />
+          <el-select v-model="wordCat" style="width: 82px; flex-shrink: 0">
             <el-option label="通用" value="GENERAL" />
             <el-option label="广告" value="SPAM" />
             <el-option label="违规" value="RISK" />
@@ -240,6 +240,7 @@ onMounted(load)
             <el-icon><Plus /></el-icon> 添加
           </button>
         </div>
+        <p class="word-scope-tip">生效范围：深夜树洞 · 面经复盘 · 聊天广场 · 好友私聊 · 用户昵称（自动忽略空格与符号绕过；管理员公告免拦截）</p>
 
         <div v-if="!words.length" class="empty-zone">
           暂无敏感词记录，可在上方输入关键词实时加入拦截库。
@@ -397,7 +398,8 @@ onMounted(load)
 .ap-count { font-size: 11.5px; color: #87867f; }
 .cancel-edit { border: 0; background: transparent; color: #c96442; font-size: 12px; cursor: pointer; }
 
-.word-add-bar { display: flex; gap: 8px; margin-bottom: 14px; }
+.word-add-bar { display: flex; gap: 8px; margin-bottom: 8px; }
+.word-scope-tip { margin: 0 0 12px; font-size: 11.5px; line-height: 1.5; color: #87867f; }
 .add-btn {
   display: inline-flex; align-items: center; gap: 4px; padding: 0 14px; height: 32px;
   border-radius: 8px; border: 0; background: #141413; color: #faf9f5; font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap;

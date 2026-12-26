@@ -58,4 +58,6 @@ deploy/mysql/data/
 deploy/redis/data/
 data/music/
 backend/data/music/
+data/community/
+backend/data/community/
 logs/

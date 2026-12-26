@@ -44,6 +44,24 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '面经与笔试情报 - JobInsight', requiresAuth: true }
       },
       {
+        path: 'community',
+        name: 'CommunityPlaza',
+        component: () => import('@/views/community/CommunityPlazaView.vue'),
+        meta: { title: '聊天广场 - JobInsight', requiresAuth: true }
+      },
+      {
+        path: 'community/chat',
+        name: 'CommunityChat',
+        component: () => import('@/views/community/CommunityChatView.vue'),
+        meta: { title: '好友私聊 - JobInsight', requiresAuth: true }
+      },
+      {
+        path: 'community/friends',
+        name: 'CommunityFriends',
+        component: () => import('@/views/community/CommunityFriendsView.vue'),
+        meta: { title: '好友通讯录 - JobInsight', requiresAuth: true }
+      },
+      {
         path: 'analysis',
         name: 'Analysis',
         component: () => import('@/views/analysis/AnalysisDashboardView.vue'),

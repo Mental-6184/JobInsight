@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import * as echarts from '@/utils/echarts'
 import { Plus, Delete, Trophy, Search, Download } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
@@ -257,6 +258,21 @@ function applyCityCost(o: OfferItem) {
   }
 }
 
+const router = useRouter()
+
+function shareOfferToPlaza(o: OfferItem) {
+  router.push({
+    path: '/community',
+    query: {
+      shareOffer: '1',
+      company: o.company,
+      role: o.role,
+      city: o.city,
+      pkg: `${Math.round(o.baseMonthly / 1000)}k × ${o.months}薪`
+    }
+  })
+}
+
 function addOffer() {
   if (offers.value.length >= 4) {
     ElMessage.warning('最多同时对比 4 个 Offer')
@@ -454,9 +470,18 @@ onUnmounted(() => {
       >
         <div class="card-top">
           <span class="score-chip">{{ row.totalScore }} 分</span>
-          <button type="button" class="del-btn" title="移除" @click="removeOffer(row.offer.id)">
-            <el-icon><Delete /></el-icon>
-          </button>
+          <div style="display:flex;align-items:center;gap:6px">
+            <button
+              type="button"
+              style="border:0;background:#fdf3ed;color:#b85334;font-size:11px;font-weight:600;padding:3px 8px;border-radius:6px;cursor:pointer"
+              @click="shareOfferToPlaza(row.offer)"
+            >
+              晒到广场
+            </button>
+            <button type="button" class="del-btn" title="移除" @click="removeOffer(row.offer.id)">
+              <el-icon><Delete /></el-icon>
+            </button>
+          </div>
         </div>
 
         <div class="field-group">

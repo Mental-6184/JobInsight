@@ -475,6 +475,93 @@ export interface TreeHoleNote {
   createdAt: string
 }
 
+export type CommunityPostType = 'CHAT' | 'OFFER' | 'INTERVIEW' | 'HELP'
+export type FriendRelationStatus = 'NONE' | 'SELF' | 'ACCEPTED' | 'PENDING_IN' | 'PENDING_OUT'
+
+export interface CommunityAuthor {
+  userId: number
+  username: string
+  nickname: string
+  avatar?: string | null
+  role?: string
+  friendStatus?: FriendRelationStatus
+}
+
+export interface OfferShareCard {
+  company: string
+  role: string
+  city?: string
+  package?: string
+  bonus?: string
+  education?: string
+}
+
+export interface InterviewShareCard {
+  companyName: string
+  role: string
+  round: string
+  difficulty?: string
+  excerpt: string
+}
+
+export interface CommunityPostItem {
+  id: number
+  userId: number
+  author: CommunityAuthor
+  postType: CommunityPostType
+  topic: string
+  title?: string | null
+  content: string
+  images: string[]
+  sharePayload?: Record<string, any> | null
+  likeCount: number
+  commentCount: number
+  liked: boolean
+  pinned: number
+  friendStatus: FriendRelationStatus
+  createdAt: string
+}
+
+export interface CommunityCommentItem {
+  id: number
+  postId: number
+  userId: number
+  author: CommunityAuthor
+  replyToUserId?: number | null
+  replyTo?: CommunityAuthor | null
+  content: string
+  createdAt: string
+}
+
+export interface FriendRelationItem {
+  relationId: number
+  user: CommunityAuthor
+  note?: string
+  status: string
+  createdAt: string
+}
+
+export interface ChatConversationItem {
+  peer: CommunityAuthor
+  friendStatus: FriendRelationStatus
+  unreadCount: number
+  lastMessage: string
+  lastTime?: string | null
+  lastMsgId: number
+}
+
+export interface ChatMessageItem {
+  id: number
+  senderId: number
+  receiverId: number
+  sender?: CommunityAuthor
+  msgType: 'TEXT' | 'IMAGE' | 'OFFER' | 'INTERVIEW'
+  content: string
+  payload?: Record<string, any> | null
+  isRead: number
+  createdAt: string
+}
+
 export interface SyncTaskLog {
   id: number
   sourceType: string

@@ -3,10 +3,9 @@ package com.jobinsight.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.jobinsight.common.PageResult;
-import com.jobinsight.entity.SensitiveWord;
 import com.jobinsight.entity.TreeHoleNote;
 import com.jobinsight.exception.BusinessException;
-import com.jobinsight.mapper.SensitiveWordMapper;
+import com.jobinsight.mapper.TreeHoleNoteMapper;
 import com.jobinsight.mapper.TreeHoleNoteMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -24,7 +23,7 @@ import java.util.concurrent.ThreadLocalRandom;
 public class TreeHoleService {
 
     private final TreeHoleNoteMapper noteMapper;
-    private final SensitiveWordMapper sensitiveWordMapper;
+    private final SensitiveWordService sensitiveWordService;
 
     private static final Set<String> ALLOWED_MOODS = Set.of("暖心", "迷茫", "疲惫", "开心", "晚安");
     private static final Set<String> ALLOWED_COLORS = Set.of("#fffdf8", "#fdf3ed", "#eef5f3", "#f3f1fa");
@@ -94,7 +93,7 @@ public class TreeHoleService {
         if (text.length() > 240) {
             throw new BusinessException(400, "便签内容请控制在 240 字以内");
         }
-        checkSensitiveWords(text);
+        sensitiveWordService.assertClean(text, "树洞便签");
 
         String safeMood = (mood != null && ALLOWED_MOODS.contains(mood.trim())) ? mood.trim() : "暖心";
         String safeColor = (paperColor != null && ALLOWED_COLORS.contains(paperColor.trim().toLowerCase()))
@@ -107,7 +106,7 @@ public class TreeHoleService {
         if (safeNick.isEmpty()) {
             safeNick = ANON_ALIASES.get(ThreadLocalRandom.current().nextInt(ANON_ALIASES.size()));
         } else {
-            checkSensitiveWords(safeNick);
+            sensitiveWordService.assertClean(safeNick, "署名");
         }
 
         TreeHoleNote note = new TreeHoleNote();
@@ -144,19 +143,5 @@ public class TreeHoleService {
             throw new BusinessException(404, "便签不存在");
         }
         noteMapper.deleteById(id);
-    }
-
-    private void checkSensitiveWords(String text) {
-        List<SensitiveWord> words = sensitiveWordMapper.selectList(
-                new LambdaQueryWrapper<SensitiveWord>().eq(SensitiveWord::getEnabled, 1));
-        if (words == null || words.isEmpty()) {
-            return;
-        }
-        String lower = text.toLowerCase();
-        for (SensitiveWord sw : words) {
-            if (StringUtils.hasText(sw.getWord()) && lower.contains(sw.getWord().trim().toLowerCase())) {
-                throw new BusinessException(400, "内容包含不适宜词汇，请换一种温柔的表达方式");
-            }
-        }
     }
 }

@@ -302,6 +302,7 @@ public class AdminService {
             m.put("id", u.getId());
             m.put("username", u.getUsername());
             m.put("nickname", u.getNickname());
+            m.put("avatar", u.getAvatar());
             m.put("email", u.getEmail());
             m.put("status", u.getStatus());
             m.put("createdAt", u.getCreatedAt());

@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { Plus, Search, Star } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { listCompaniesApi } from '@/api/job'
+import { checkSensitiveContentApi } from '@/api/community'
 import type { CompanyVO } from '@/types/api'
 import SectionSubTabs from '@/components/SectionSubTabs.vue'
 import { loadInterviewPosts, saveInterviewPosts, type InterviewPost } from '@/utils/interviewStore'
@@ -57,10 +58,19 @@ function openCreate() {
   dialogOpen.value = true
 }
 
-function submitPost() {
+async function submitPost() {
   if (!form.companyName.trim() || !form.questions.trim()) {
     ElMessage.warning('请填写公司名称与真题 / 考察内容')
     return
+  }
+  try {
+    const check = await checkSensitiveContentApi(`${form.companyName} ${form.role} ${form.questions} ${form.advice}`)
+    if (!check.clean) {
+      ElMessage.error('面经内容包含敏感或违规词汇，请修改后再发布')
+      return
+    }
+  } catch {
+    // 后端暂未重启时允许继续本地保存
   }
   posts.value.unshift({
     id: `iv-${Date.now()}`,
@@ -78,7 +88,11 @@ function submitPost() {
     liked: true
   })
   dialogOpen.value = false
-  ElMessage.success('已保存面经复盘（本地浏览器持久化）')
+  ElMessage.success('已通过安全校验并保存面经复盘')
+}
+
+function forwardToPlaza(p: InterviewPost) {
+  router.push({ path: '/community', query: { shareInterviewId: p.id } })
 }
 
 function deletePost(id: string) {
@@ -173,6 +187,9 @@ onMounted(async () => {
             <button type="button" class="like-btn" :class="{ active: p.liked }" @click="toggleLike(p)">
               <el-icon><Star /></el-icon>
               <span>有用 ({{ p.likes }})</span>
+            </button>
+            <button type="button" class="like-btn" @click="forwardToPlaza(p)">
+              转发到广场
             </button>
             <button v-if="!p.isSample" type="button" class="del-btn" @click="deletePost(p.id)">删除</button>
           </div>

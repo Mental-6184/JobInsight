@@ -35,6 +35,7 @@ public class UserService {
     private final UserPreferenceMapper preferenceMapper;
     private final PasswordEncoder passwordEncoder;
     private final ObjectMapper objectMapper;
+    private final SensitiveWordService sensitiveWordService;
 
     public UserProfileVO getProfile(Long userId) {
         SysUser user = userMapper.selectById(userId);
@@ -78,6 +79,7 @@ public class UserService {
             throw new BusinessException(404, "用户不存在");
         }
         if (StringUtils.hasText(req.getNickname())) {
+            sensitiveWordService.assertClean(req.getNickname(), "昵称");
             user.setNickname(req.getNickname().trim());
         }
         if (req.getAvatar() != null) {

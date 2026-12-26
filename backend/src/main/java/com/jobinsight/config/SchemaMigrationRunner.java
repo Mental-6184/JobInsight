@@ -90,6 +90,7 @@ public class SchemaMigrationRunner implements CommandLineRunner {
         migrateAiTables();
         migrateMusicTable();
         migrateTreeHoleTable();
+        migrateCommunityTables();
         reclassifyCompanies();
         fixAnnualSalaryOutliers();
         reparseUnparsedSalaries();
@@ -645,5 +646,115 @@ public class SchemaMigrationRunner implements CommandLineRunner {
             );
         }
         log.info("Seeded {} tree hole mood notes", seeds.length);
+    }
+
+    private void migrateCommunityTables() {
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS community_post (
+                  id BIGINT NOT NULL AUTO_INCREMENT,
+                  user_id BIGINT NOT NULL,
+                  post_type VARCHAR(24) NOT NULL DEFAULT 'CHAT' COMMENT 'CHAT/OFFER/INTERVIEW/HELP',
+                  topic VARCHAR(32) NOT NULL DEFAULT '日常聊聊',
+                  title VARCHAR(140) DEFAULT NULL,
+                  content TEXT,
+                  images_json TEXT DEFAULT NULL,
+                  share_payload_json TEXT DEFAULT NULL,
+                  like_count INT NOT NULL DEFAULT 0,
+                  comment_count INT NOT NULL DEFAULT 0,
+                  pinned TINYINT NOT NULL DEFAULT 0,
+                  status TINYINT NOT NULL DEFAULT 1,
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  deleted TINYINT NOT NULL DEFAULT 0,
+                  PRIMARY KEY (id),
+                  KEY idx_cp_type_time (post_type, created_at),
+                  KEY idx_cp_user (user_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='聊天广场动态表'
+                """);
+
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS community_comment (
+                  id BIGINT NOT NULL AUTO_INCREMENT,
+                  post_id BIGINT NOT NULL,
+                  user_id BIGINT NOT NULL,
+                  reply_to_user_id BIGINT DEFAULT NULL,
+                  content VARCHAR(600) NOT NULL,
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  deleted TINYINT NOT NULL DEFAULT 0,
+                  PRIMARY KEY (id),
+                  KEY idx_cc_post (post_id, created_at)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='聊天广场评论表'
+                """);
+
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS community_post_like (
+                  id BIGINT NOT NULL AUTO_INCREMENT,
+                  post_id BIGINT NOT NULL,
+                  user_id BIGINT NOT NULL,
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  PRIMARY KEY (id),
+                  UNIQUE KEY uk_cpl_post_user (post_id, user_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='动态点赞表'
+                """);
+
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS user_friend (
+                  id BIGINT NOT NULL AUTO_INCREMENT,
+                  user_id BIGINT NOT NULL,
+                  friend_id BIGINT NOT NULL,
+                  note VARCHAR(120) DEFAULT NULL,
+                  status VARCHAR(16) NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING/ACCEPTED/REJECTED',
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                  PRIMARY KEY (id),
+                  KEY idx_uf_user (user_id),
+                  KEY idx_uf_friend (friend_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='好友关系表'
+                """);
+
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS chat_message (
+                  id BIGINT NOT NULL AUTO_INCREMENT,
+                  sender_id BIGINT NOT NULL,
+                  receiver_id BIGINT NOT NULL,
+                  msg_type VARCHAR(16) NOT NULL DEFAULT 'TEXT' COMMENT 'TEXT/IMAGE/OFFER/INTERVIEW',
+                  content TEXT,
+                  payload_json TEXT DEFAULT NULL,
+                  is_read TINYINT NOT NULL DEFAULT 0,
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  deleted TINYINT NOT NULL DEFAULT 0,
+                  PRIMARY KEY (id),
+                  KEY idx_cm_pair (sender_id, receiver_id, id),
+                  KEY idx_cm_recv_read (receiver_id, is_read)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='好友私聊消息表'
+                """);
+
+        Integer count = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM community_post WHERE deleted = 0", Integer.class);
+        if (count != null && count > 0) return;
+
+        Long adminId = jdbcTemplate.query("SELECT id FROM sys_user WHERE username = 'admin' LIMIT 1",
+                rs -> rs.next() ? rs.getLong("id") : null);
+        Long studentId = jdbcTemplate.query("SELECT id FROM sys_user WHERE username = 'student' LIMIT 1",
+                rs -> rs.next() ? rs.getLong("id") : adminId);
+        if (adminId == null) return;
+        if (studentId == null) studentId = adminId;
+
+        jdbcTemplate.update(
+                "INSERT INTO community_post (user_id, post_type, topic, title, content, like_count, comment_count, pinned, status) VALUES (?, 'CHAT', '日常聊聊', ?, ?, 12, 0, 1, 1)",
+                adminId, "欢迎来到职析聊天广场 🎉",
+                "大家可以在这里晒自己的 Offer 卡片、转发面经真题、发图片和表情交流吐槽，也可以点开对方头像加好友发起一对一私聊。祝各位秋招顺顺利利，早日上岸！"
+        );
+        jdbcTemplate.update(
+                "INSERT INTO community_post (user_id, post_type, topic, title, content, share_payload_json, like_count, comment_count, pinned, status) VALUES (?, 'OFFER', '晒Offer', ?, ?, ?, 9, 0, 0, 1)",
+                studentId, "收到第一份研发 OC，分享一下供大家参考",
+                "双非本+一段实习，面了三轮技术面和一轮 HR 面，终于等到了！城市和生活成本算下来还挺香，有同样在等开奖的同学欢迎私聊交流 😊",
+                "{\"company\":\"某互联网科技\",\"role\":\"Java 后端开发\",\"city\":\"杭州\",\"package\":\"20k × 15薪\",\"bonus\":\"签字费 + 住房补贴\",\"education\":\"本科\"}"
+        );
+        jdbcTemplate.update(
+                "INSERT INTO community_post (user_id, post_type, topic, title, content, share_payload_json, like_count, comment_count, pinned, status) VALUES (?, 'INTERVIEW', '面经分享', ?, ?, ?, 15, 0, 0, 1)",
+                adminId, "热门后端一面高频考点汇总",
+                "整理了一份最近大家常被问到的问题，建议配合右下角白噪音和番茄钟过一遍，觉得有用可以收藏或转发给好友～",
+                "{\"companyName\":\"华为技术有限公司\",\"role\":\"通用软件开发工程师\",\"round\":\"一面\",\"difficulty\":\"适中\",\"excerpt\":\"1. 手撕算法：滑动窗口求最长无重复子串 2. 项目的并发瓶颈如何定位与优化？ 3. TCP 拥塞控制与粘包处理机制\"}"
+        );
+        log.info("Seeded starter community posts");
     }
 }

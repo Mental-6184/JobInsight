@@ -196,7 +196,7 @@ onMounted(async () => {
       </div>
 
       <el-table :data="filteredPosts" class="adm-table">
-        <el-table-column label="企业 / 岗位" min-width="200">
+        <el-table-column label="企业 / 岗位" min-width="175">
           <template #default="{ row }">
             <div class="cell-comp">
               <strong>{{ row.companyName }}</strong>
@@ -205,18 +205,18 @@ onMounted(async () => {
             <div class="cell-sub">{{ row.role }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="轮次 / 难度" width="128">
+        <el-table-column label="轮次 / 难度" width="112">
           <template #default="{ row }">
             <span class="round-pill">{{ row.round }}</span>
             <span class="diff-text">{{ row.difficulty }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="真题摘要" min-width="240">
+        <el-table-column label="真题摘要" min-width="195">
           <template #default="{ row }">
             <div class="cell-clamp">{{ row.questions }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="发布人 / 日期" width="140">
+        <el-table-column label="发布人 / 日期" width="118">
           <template #default="{ row }">
             <div class="cell-author">{{ row.author }}</div>
             <div class="cell-sub">{{ row.createdAt }}</div>
@@ -229,7 +229,7 @@ onMounted(async () => {
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="210" fixed="right">
+        <el-table-column label="操作" width="236" align="right">
           <template #default="{ row }">
             <div class="act-group">
               <button type="button" class="act-btn" title="查看" @click="openView(row)">查看</button>
@@ -350,15 +350,16 @@ onMounted(async () => {
 .status-pill.pub { background: #ecfdf5; color: #0f766e; }
 .status-pill.hid { background: #f2f0ea; color: #5e5d59; }
 
-.act-group { display: flex; align-items: center; gap: 6px; }
+.act-group { display: inline-flex; align-items: center; justify-content: flex-end; gap: 5px; flex-wrap: nowrap; white-space: nowrap; }
 .act-btn {
-  display: inline-flex; align-items: center; gap: 3px; height: 26px; padding: 0 8px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 3px; height: 26px; padding: 0 9px;
   border-radius: 6px; border: 1px solid rgba(20,20,19,0.1); background: #faf9f5; color: #141413;
-  font-size: 11.5px; font-weight: 500; cursor: pointer;
+  font-size: 11.5px; font-weight: 500; cursor: pointer; white-space: nowrap; flex-shrink: 0;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 .act-btn:hover { background: #eae7df; }
 .act-btn.warn { color: #b45309; border-color: rgba(180,83,9,0.2); background: #fffbeb; }
-.act-btn.danger { color: #b91c1c; border-color: rgba(185,28,28,0.2); background: #fef2f2; }
+.act-btn.danger { color: #b91c1c; border-color: rgba(185,28,28,0.2); background: #fef2f2; padding: 0 7px; }
 
 .dv-wrap { display: flex; flex-direction: column; gap: 10px; }
 .dv-head { display: flex; justify-content: space-between; align-items: center; font-size: 15px; }
