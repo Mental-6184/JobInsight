@@ -253,6 +253,45 @@ async function savePreference() {
   ElMessage.success('求职意向偏好已更新')
 }
 
+function exportApplicationsCsv() {
+  if (!applications.value.length) {
+    ElMessage.info('当前投递看板为空，暂无可导出记录')
+    return
+  }
+  const statusMap: Record<string, string> = {
+    SAVED: '待投递',
+    APPLIED: '已投递',
+    WRITTEN_TEST: '笔试中',
+    INTERVIEW: '面试中',
+    OFFER: '已斩获 Offer',
+    REJECTED: '已结束'
+  }
+  const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
+  const header = ['企业名称', '岗位名称', '城市', '薪资', '当前阶段', '复盘笔记', '最近更新'].map(esc).join(',')
+  const rows = applications.value.map((a) =>
+    [
+      a.companyName || '',
+      a.jobTitle || '',
+      a.city || '',
+      a.salaryRaw || '',
+      statusMap[a.status] || a.status,
+      a.notes || '',
+      a.statusUpdatedAt || a.appliedAt || ''
+    ]
+      .map(esc)
+      .join(',')
+  )
+  const csv = '\uFEFF' + [header, ...rows].join('\r\n')
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `jobinsight-applications-${new Date().toISOString().slice(0, 10)}.csv`
+  link.click()
+  URL.revokeObjectURL(url)
+  ElMessage.success(`已导出 ${applications.value.length} 条投递与复盘记录`)
+}
+
 async function savePassword() {
   await updatePasswordApi(pwdForm)
   pwdForm.oldPassword = ''
@@ -375,7 +414,12 @@ onMounted(() => {
 
     <!-- 1. Trello 风格拖拽投递进度看板 + 面试复盘笔记 -->
     <div v-if="activeTab === 'applications'" class="hub-panel">
-      <div class="kb-hint">支持跨列拖拽卡片更新投递状态，点击「复盘笔记」记录笔试时间与面试问题</div>
+      <div class="kb-hint-row">
+        <div class="kb-hint">支持跨列拖拽卡片更新投递状态，点击「复盘笔记」记录笔试时间与面试问题</div>
+        <button v-if="applications.length" type="button" class="kb-export-btn" @click="exportApplicationsCsv">
+          导出 CSV 备份
+        </button>
+      </div>
       <div v-if="applications.length === 0" class="kb-empty-wrap">
         <el-empty description="暂无投递记录，前往岗位详情页点击「加入投递看板」即可开始拖拽管理">
           <el-button type="primary" @click="router.push('/jobs')">去浏览在招岗位</el-button>
@@ -857,6 +901,33 @@ onMounted(() => {
 }
 .ip-jump-btn:hover { background: var(--ji-accent-dark); }
 
+.kb-hint-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.kb-hint-row .kb-hint {
+  margin-bottom: 0;
+}
+.kb-export-btn {
+  padding: 6px 14px;
+  border-radius: 7px;
+  border: 1px solid rgba(20, 20, 19, 0.14);
+  background: #ffffff;
+  color: #141413;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.kb-export-btn:hover {
+  background: #141413;
+  color: #ffffff;
+  border-color: #141413;
+}
 .kb-hint { font-size: 13px; color: var(--ji-text-tertiary); margin-bottom: 16px; }
 .kanban-board { display: grid; grid-template-columns: repeat(5, minmax(236px, 1fr)); gap: 14px; overflow-x: auto; padding-bottom: 6px; }
 .kb-col { background: var(--ji-bg); border: 1px solid var(--ji-border); border-radius: 8px; min-height: 280px; display: flex; flex-direction: column; transition: border-color 0.14s ease, background-color 0.14s ease; }

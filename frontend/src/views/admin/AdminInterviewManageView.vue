@@ -3,10 +3,17 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { Plus, Search, EditPen, Delete, View, Hide } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { listCompaniesApi } from '@/api/job'
+import {
+  adminListInterviewsApi,
+  adminCreateInterviewApi,
+  adminUpdateInterviewApi,
+  adminDeleteInterviewApi,
+  type InterviewPostDTO
+} from '@/api/content'
 import type { CompanyVO } from '@/types/api'
-import { loadInterviewPosts, saveInterviewPosts, type InterviewPost } from '@/utils/interviewStore'
+import { loadInterviewPosts, type InterviewPost } from '@/utils/interviewStore'
 
-const posts = ref<InterviewPost[]>(loadInterviewPosts())
+const posts = ref<InterviewPost[]>([])
 const companyOptions = ref<CompanyVO[]>([])
 const keyword = ref('')
 const roundFilter = ref('')
@@ -16,6 +23,33 @@ const dialogOpen = ref(false)
 const detailOpen = ref(false)
 const viewingPost = ref<InterviewPost | null>(null)
 const editingId = ref<string | null>(null)
+
+function mapDto(dto: InterviewPostDTO): InterviewPost {
+  return {
+    id: String(dto.id),
+    companyName: dto.companyName,
+    role: dto.role,
+    round: dto.round,
+    result: dto.result,
+    difficulty: dto.difficulty,
+    questions: dto.questions,
+    advice: dto.advice || '',
+    createdAt: (dto.createdAt || '').slice(0, 10),
+    author: dto.author || '匿名用户',
+    likes: dto.likes || 0,
+    status: dto.status || 'PUBLISHED',
+    isOfficial: dto.isOfficial === 1
+  }
+}
+
+async function loadPosts() {
+  try {
+    const list = await adminListInterviewsApi()
+    posts.value = list.map(mapDto)
+  } catch {
+    posts.value = loadInterviewPosts()
+  }
+}
 
 const form = reactive({
   companyName: '',
@@ -47,10 +81,6 @@ const filteredPosts = computed(() => {
     return `${p.companyName} ${p.role} ${p.questions} ${p.advice} ${p.author}`.toLowerCase().includes(q)
   })
 })
-
-function persist() {
-  saveInterviewPosts(posts.value)
-}
 
 function openCreate() {
   editingId.value = null
@@ -87,55 +117,38 @@ function openView(row: InterviewPost) {
   detailOpen.value = true
 }
 
-function savePost() {
+async function savePost() {
   if (!form.companyName.trim() || !form.questions.trim()) {
     ElMessage.warning('请填写企业名称和真题内容')
     return
   }
+  const payload = {
+    companyName: form.companyName.trim(),
+    role: form.role.trim() || '校招岗位',
+    round: form.round,
+    result: form.result,
+    difficulty: form.difficulty,
+    author: form.author.trim() || '官方核验整理',
+    status: form.status,
+    isOfficial: form.isOfficial ? 1 : 0,
+    questions: form.questions.trim(),
+    advice: form.advice.trim()
+  }
   if (editingId.value) {
-    const idx = posts.value.findIndex((p) => p.id === editingId.value)
-    if (idx >= 0) {
-      posts.value[idx] = {
-        ...posts.value[idx],
-        companyName: form.companyName.trim(),
-        role: form.role.trim() || '校招岗位',
-        round: form.round,
-        result: form.result,
-        difficulty: form.difficulty,
-        author: form.author.trim() || '匿名用户',
-        status: form.status,
-        isOfficial: form.isOfficial,
-        questions: form.questions.trim(),
-        advice: form.advice.trim()
-      }
-      persist()
-      ElMessage.success('面经记录已更新')
-    }
+    await adminUpdateInterviewApi(Number(editingId.value), payload)
+    ElMessage.success('面经记录已更新')
   } else {
-    posts.value.unshift({
-      id: `iv-${Date.now()}`,
-      companyName: form.companyName.trim(),
-      role: form.role.trim() || '校招岗位',
-      round: form.round,
-      result: form.result,
-      difficulty: form.difficulty,
-      author: form.author.trim() || '官方核验整理',
-      status: form.status,
-      isOfficial: form.isOfficial,
-      questions: form.questions.trim(),
-      advice: form.advice.trim(),
-      createdAt: new Date().toISOString().slice(0, 10),
-      likes: 0
-    })
-    persist()
-    ElMessage.success('已新增面经记录')
+    await adminCreateInterviewApi(payload)
+    ElMessage.success('已新增面经记录并同步至前台')
   }
   dialogOpen.value = false
+  await loadPosts()
 }
 
-function toggleStatus(row: InterviewPost) {
-  row.status = (row.status || 'PUBLISHED') === 'PUBLISHED' ? 'HIDDEN' : 'PUBLISHED'
-  persist()
+async function toggleStatus(row: InterviewPost) {
+  const nextStatus = (row.status || 'PUBLISHED') === 'PUBLISHED' ? 'HIDDEN' : 'PUBLISHED'
+  await adminUpdateInterviewApi(Number(row.id), { status: nextStatus })
+  row.status = nextStatus
   ElMessage.success(row.status === 'PUBLISHED' ? '已恢复前台展示' : '已隐藏该条面经')
 }
 
@@ -145,12 +158,13 @@ async function removePost(row: InterviewPost) {
     confirmButtonText: '确认删除',
     cancelButtonText: '取消'
   })
+  await adminDeleteInterviewApi(Number(row.id))
   posts.value = posts.value.filter((p) => p.id !== row.id)
-  persist()
   ElMessage.success('已删除面经记录')
 }
 
 onMounted(async () => {
+  await loadPosts()
   try {
     const res = await listCompaniesApi({ page: 1, size: 60 })
     companyOptions.value = res.records

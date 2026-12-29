@@ -22,4 +22,6 @@ public class LoginRequest {
     @NotNull(message = "请先阅读并同意《服务条款》和《隐私权政策》")
     @AssertTrue(message = "请先阅读并同意《服务条款》和《隐私权政策》")
     private Boolean agreed;
+
+    private Boolean rememberMe = false;
 }

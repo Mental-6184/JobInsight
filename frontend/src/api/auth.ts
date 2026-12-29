@@ -11,8 +11,27 @@ export function loginApi(data: {
   captchaId: string
   captchaCode: string
   agreed: boolean
+  rememberMe?: boolean
 }) {
   return request.post<ApiResult<LoginVO>>('/auth/login', data).then((r) => r.data.data)
+}
+
+export function sendPasswordResetCodeApi(data: {
+  account: string
+  captchaId: string
+  captchaCode: string
+}) {
+  return request
+    .post<ApiResult<{ maskedEmail: string; mailSent: boolean; devHintCode?: string }>>('/auth/password-reset/send', data)
+    .then((r) => r.data.data)
+}
+
+export function confirmPasswordResetApi(data: {
+  account: string
+  code: string
+  newPassword: string
+}) {
+  return request.post<ApiResult<void>>('/auth/password-reset/confirm', data)
 }
 
 export function registerApi(data: {

@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Calendar, ArrowLeft, ArrowRight, CopyDocument, Download } from '@element-plus/icons-vue'
 import { searchJobsApi, listCompaniesApi } from '@/api/job'
+import { listCampusTalksApi } from '@/api/content'
 import { useAuthStore } from '@/stores/auth'
 import { downloadIcsFile, type CalendarExportEvent } from '@/utils/exportIcs'
 import { loadCampusTalks, type CampusTalkEvent } from '@/utils/campusTalkStore'
@@ -188,12 +189,28 @@ function copyCode(code?: string) {
 onMounted(async () => {
   loading.value = true
   try {
-    const [jobsRes, compRes] = await Promise.all([
+    const [jobsRes, compRes, talksRes] = await Promise.all([
       searchJobsApi({ status: 'ACTIVE', page: 1, size: 120, sortBy: 'verified_desc' }),
-      listCompaniesApi({ page: 1, size: 18 })
+      listCompaniesApi({ page: 1, size: 18 }),
+      listCampusTalksApi().catch(() => null)
     ])
     deadlineJobs.value = jobsRes.records
     hotCompanies.value = compRes.records
+    if (talksRes && talksRes.length) {
+      campusTalks.value = talksRes.map((t) => ({
+        id: String(t.id),
+        title: t.title,
+        organizer: t.organizer,
+        date: t.eventDate,
+        startTime: t.startTime,
+        endTime: t.endTime,
+        mode: t.mode,
+        location: t.location,
+        link: t.link,
+        status: t.status,
+        isOfficial: t.isOfficial === 1
+      }))
+    }
   } finally {
     loading.value = false
   }

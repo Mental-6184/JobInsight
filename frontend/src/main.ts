@@ -23,7 +23,7 @@ async function syncBackendBootState(authStore: ReturnType<typeof useAuthStore>) 
     if (!resp.ok) return
     const payload = await resp.json()
     const remoteBootId: string | undefined = payload?.data?.bootId
-    if (!remoteBootId) return
+    if (!remoteBootId || remoteBootId === 'persistent') return
 
     const localBootId = localStorage.getItem(BOOT_ID_KEY)
     if (localBootId !== remoteBootId) {

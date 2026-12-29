@@ -116,6 +116,12 @@ const routes: RouteRecordRaw[] = [
         name: 'UserCenter',
         component: () => import('@/views/user/UserCenterView.vue'),
         meta: { title: '个人求职工作台 - JobInsight', requiresAuth: true }
+      },
+      {
+        path: ':pathMatch(.*)*',
+        name: 'NotFound',
+        component: () => import('@/views/common/NotFoundView.vue'),
+        meta: { title: '页面未找到 - JobInsight' }
       }
     ]
   },

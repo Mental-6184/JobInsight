@@ -9,11 +9,15 @@ import BrandLogo from '@/components/BrandLogo.vue'
 import AuthMascot from '@/components/AuthMascot.vue'
 import LegalInfoModal, { type LegalTab } from '@/components/LegalInfoModal.vue'
 import CaptchaField from '@/components/CaptchaField.vue'
+import ForgotPasswordModal from '@/components/ForgotPasswordModal.vue'
 
+const isDev = import.meta.env.DEV
 const legalOpen = ref(false)
 const legalTab = ref<LegalTab>('about')
+const forgotOpen = ref(false)
 const captchaRef = ref<InstanceType<typeof CaptchaField> | null>(null)
 const agreed = ref(false)
+const rememberMe = ref(true)
 const agreeShake = ref(false)
 
 function openLegal(tab: LegalTab) {
@@ -76,9 +80,10 @@ async function handleLogin() {
       password: form.password,
       captchaId: form.captchaId,
       captchaCode: form.captchaCode.trim(),
-      agreed: agreed.value
+      agreed: agreed.value,
+      rememberMe: rememberMe.value
     })
-    authStore.setAuth(res)
+    authStore.setAuth(res, rememberMe.value)
     ElMessage.success('登录成功，欢迎回来')
     const redirect = (route.query.redirect as string) || '/explore'
     router.push(redirect)
@@ -135,7 +140,7 @@ async function handleLogin() {
             </div>
           </div>
 
-          <div class="aside-demo">
+          <div v-if="isDev" class="aside-demo">
             <div class="aside-demo-label">快速体验演示账号</div>
             <div class="aside-demo-chips">
               <button type="button" class="demo-chip" @click="fillDemo('student', 'Student@2026!')">应届生</button>
@@ -170,7 +175,10 @@ async function handleLogin() {
             </div>
 
             <div class="f-group">
-              <label for="login-password">密码</label>
+              <div class="pwd-label-row">
+                <label for="login-password">密码</label>
+                <button type="button" class="forgot-link" @click="forgotOpen = true">忘记密码？</button>
+              </div>
               <el-input
                 id="login-password"
                 v-model="form.password"
@@ -203,6 +211,12 @@ async function handleLogin() {
               @focus="textFocused = true"
               @blur="textFocused = false"
             />
+
+            <div class="remember-row">
+              <el-checkbox v-model="rememberMe" class="agree-checkbox">
+                <span class="agree-text">7 天内记住登录状态</span>
+              </el-checkbox>
+            </div>
 
             <div class="agree-row" :class="{ shake: agreeShake }">
               <el-checkbox v-model="agreed" class="agree-checkbox">
@@ -240,10 +254,31 @@ async function handleLogin() {
     </div>
 
     <LegalInfoModal v-model="legalOpen" :initial-tab="legalTab" />
+    <ForgotPasswordModal v-model="forgotOpen" />
   </div>
 </template>
 
 <style scoped>
+.pwd-label-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.forgot-link {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 12.5px;
+  color: #c96442;
+  cursor: pointer;
+}
+.forgot-link:hover {
+  text-decoration: underline;
+}
+.remember-row {
+  margin-top: -4px;
+  margin-bottom: -4px;
+}
 .auth-page {
   height: calc(100vh - 64px);
   overflow: hidden;

@@ -92,6 +92,9 @@ public class SchemaMigrationRunner implements CommandLineRunner {
         migrateMusicTable();
         migrateTreeHoleTable();
         migrateCommunityTables();
+        migrateInterviewAndTalkTables();
+        migrateWorkspaceDocTable();
+        migrateJobFeedbackTable();
         reclassifyCompanies();
         fixAnnualSalaryOutliers();
         reparseUnparsedSalaries();
@@ -784,5 +787,133 @@ public class SchemaMigrationRunner implements CommandLineRunner {
                 "{\"companyName\":\"华为技术有限公司\",\"role\":\"通用软件开发工程师\",\"round\":\"一面\",\"difficulty\":\"适中\",\"excerpt\":\"1. 手撕算法：滑动窗口求最长无重复子串 2. 项目的并发瓶颈如何定位与优化？ 3. TCP 拥塞控制与粘包处理机制\"}"
         );
         log.info("Seeded starter community posts");
+    }
+
+    private void migrateInterviewAndTalkTables() {
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS interview_post (
+                  id BIGINT NOT NULL AUTO_INCREMENT,
+                  user_id BIGINT DEFAULT NULL COMMENT '发布人ID',
+                  company_name VARCHAR(128) NOT NULL COMMENT '企业名称',
+                  role VARCHAR(128) NOT NULL COMMENT '岗位名称',
+                  round VARCHAR(32) NOT NULL DEFAULT '一面' COMMENT '轮次: 笔试/一面/二面/HR面/OC/经验',
+                  result VARCHAR(32) NOT NULL DEFAULT '待通知' COMMENT '结果: 通过/待通知/未通过',
+                  difficulty VARCHAR(16) NOT NULL DEFAULT '适中' COMMENT '难度: 偏易/适中/偏难',
+                  questions TEXT NOT NULL COMMENT '高频问题与考察内容',
+                  advice TEXT DEFAULT NULL COMMENT '复盘建议',
+                  author VARCHAR(64) NOT NULL DEFAULT '匿名求职者' COMMENT '展示作者名',
+                  likes INT NOT NULL DEFAULT 0 COMMENT '点赞数',
+                  status VARCHAR(16) NOT NULL DEFAULT 'PUBLISHED' COMMENT 'PUBLISHED / HIDDEN',
+                  is_official TINYINT NOT NULL DEFAULT 0 COMMENT '1官方真题/精选 0用户投稿',
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                  deleted TINYINT NOT NULL DEFAULT 0,
+                  PRIMARY KEY (id),
+                  KEY idx_ip_status_time (status, created_at),
+                  KEY idx_ip_company (company_name)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='面经复盘与笔试情报表'
+                """);
+
+        Integer ivCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM interview_post WHERE deleted = 0", Integer.class);
+        if (ivCount == null || ivCount == 0) {
+            jdbcTemplate.update(
+                    "INSERT INTO interview_post (company_name, role, round, result, difficulty, questions, advice, author, likes, status, is_official) VALUES (?,?,?,?,?,?,?,?,?,'PUBLISHED',1)",
+                    "华为技术有限公司", "通用软件开发工程师", "一面", "通过", "适中",
+                    "1. 手撕算法：滑动窗口求最长无重复子串\n2. 项目的并发瓶颈如何定位与优化？\n3. TCP 拥塞控制与粘包处理机制",
+                    "手撕代码建议边写边讲边界用例，面试官很看重工程规范和项目里真实踩过的坑。", "往届参考样例", 42
+            );
+            jdbcTemplate.update(
+                    "INSERT INTO interview_post (company_name, role, round, result, difficulty, questions, advice, author, likes, status, is_official) VALUES (?,?,?,?,?,?,?,?,?,'PUBLISHED',1)",
+                    "中国工商银行总行", "信息科技部研发岗", "笔试", "通过", "偏易",
+                    "行测 + 计算机综合（操作系统/数据库索引/Java 集合）+ 少量英语阅读，时间偏紧建议先做擅长模块。",
+                    "国企科技岗笔试重基础覆盖面，考前刷一遍高频 408 选择题效率很高。", "往届参考样例", 31
+            );
+            jdbcTemplate.update(
+                    "INSERT INTO interview_post (company_name, role, round, result, difficulty, questions, advice, author, likes, status, is_official) VALUES (?,?,?,?,?,?,?,?,?,'PUBLISHED',1)",
+                    "阿里巴巴集团", "AI 应用研发工程师", "二面", "待通知", "偏难",
+                    "1. RAG 召回准确率低怎么从切分、向量、重排三层排查？\n2. Agent 工具调用失败与防幻觉策略设计\n3. System Design：设计一个多源实时招聘采集系统",
+                    "提前把自己的项目画成架构图，讲清楚评估指标（如 Recall@K、幻觉率下降百分比）。", "往届参考样例", 58
+            );
+            log.info("Seeded starter interview posts");
+        }
+
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS campus_talk (
+                  id BIGINT NOT NULL AUTO_INCREMENT,
+                  title VARCHAR(160) NOT NULL COMMENT '宣讲/双选会主题',
+                  organizer VARCHAR(128) NOT NULL COMMENT '主办企业/机构',
+                  event_date VARCHAR(16) NOT NULL COMMENT '日期 YYYY-MM-DD',
+                  start_time VARCHAR(16) NOT NULL DEFAULT '19:00' COMMENT '开始时间',
+                  end_time VARCHAR(16) NOT NULL DEFAULT '20:30' COMMENT '结束时间',
+                  mode VARCHAR(32) NOT NULL DEFAULT '线上宣讲' COMMENT '线上宣讲/线下宣讲/双选会',
+                  location VARCHAR(255) NOT NULL DEFAULT '' COMMENT '地点或直播间',
+                  link VARCHAR(512) DEFAULT NULL COMMENT '报名或直播链接',
+                  status VARCHAR(16) NOT NULL DEFAULT 'PUBLISHED' COMMENT 'PUBLISHED / HIDDEN',
+                  is_official TINYINT NOT NULL DEFAULT 1,
+                  created_by BIGINT DEFAULT NULL,
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                  deleted TINYINT NOT NULL DEFAULT 0,
+                  PRIMARY KEY (id),
+                  KEY idx_ct_date_status (event_date, status)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='宣讲会与双选会日程表'
+                """);
+
+        Integer ctCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM campus_talk WHERE deleted = 0", Integer.class);
+        if (ctCount == null || ctCount == 0) {
+            jdbcTemplate.update(
+                    "INSERT INTO campus_talk (title, organizer, event_date, start_time, end_time, mode, location, status, is_official) VALUES (?,?,?,?,?,?,?,'PUBLISHED',1)",
+                    "2027 届秋招核心研发专场空中宣讲会", "华为技术有限公司", "2026-12-30", "19:00", "20:30", "线上宣讲", "线上直播（腾讯会议 / 官方校招频道）"
+            );
+            jdbcTemplate.update(
+                    "INSERT INTO campus_talk (title, organizer, event_date, start_time, end_time, mode, location, status, is_official) VALUES (?,?,?,?,?,?,?,'PUBLISHED',1)",
+                    "高校毕业生央国企 / 银行科技岗冬季双选会", "校就业指导中心", "2027-01-03", "13:30", "17:00", "双选会", "大学生活动中心一楼招聘大厅"
+            );
+            jdbcTemplate.update(
+                    "INSERT INTO campus_talk (title, organizer, event_date, start_time, end_time, mode, location, status, is_official) VALUES (?,?,?,?,?,?,?,'PUBLISHED',1)",
+                    "AI 与云计算工程专场技术分享 & 答疑", "阿里云智能", "2027-01-06", "19:30", "21:00", "线上宣讲", "线上直播间"
+            );
+            log.info("Seeded starter campus talks");
+        }
+    }
+
+    private void migrateWorkspaceDocTable() {
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS user_workspace_doc (
+                  id BIGINT NOT NULL AUTO_INCREMENT,
+                  user_id BIGINT NOT NULL COMMENT '所属用户ID',
+                  doc_type VARCHAR(32) NOT NULL COMMENT 'RESUME_STUDIO / OFFER_COMPARE / ONBOARDING',
+                  content_json LONGTEXT NOT NULL COMMENT '序列化JSON数据',
+                  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  PRIMARY KEY (id),
+                  UNIQUE KEY uk_uwd_user_type (user_id, doc_type)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='用户个人工作台云端存档表'
+                """);
+    }
+
+    private void migrateJobFeedbackTable() {
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS job_feedback (
+                  id BIGINT NOT NULL AUTO_INCREMENT,
+                  user_id BIGINT DEFAULT NULL COMMENT '反馈用户ID',
+                  username VARCHAR(64) DEFAULT NULL COMMENT '用户名',
+                  job_id BIGINT DEFAULT NULL COMMENT '关联岗位ID（为空表示全站建议）',
+                  job_title VARCHAR(160) DEFAULT NULL COMMENT '岗位名称快照',
+                  company_name VARCHAR(128) DEFAULT NULL COMMENT '企业名称快照',
+                  feedback_type VARCHAR(32) NOT NULL DEFAULT 'LINK_BROKEN' COMMENT 'LINK_BROKEN/CLOSED/SALARY_ERROR/SUGGESTION',
+                  content TEXT NOT NULL COMMENT '详细说明',
+                  status VARCHAR(24) NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING / RESOLVED / IGNORED',
+                  admin_reply VARCHAR(500) DEFAULT NULL COMMENT '运营处理备注',
+                  handled_by BIGINT DEFAULT NULL,
+                  handled_at DATETIME DEFAULT NULL,
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                  deleted TINYINT NOT NULL DEFAULT 0,
+                  PRIMARY KEY (id),
+                  KEY idx_jf_status_time (status, created_at),
+                  KEY idx_jf_job (job_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='岗位纠错与用户反馈表'
+                """);
     }
 }

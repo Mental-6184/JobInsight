@@ -7,6 +7,7 @@ import { addFavoriteApi, removeFavoriteApi, createApplicationApi } from '@/api/t
 import { calculateMatchApi, streamSsePost } from '@/api/ai'
 import { getAiqichaUrl, getQichachaUrl, getTianyanchaUrl } from '@/utils/company'
 import CompanyAiModal, { type CompanyLookupTarget } from '@/components/CompanyAiModal.vue'
+import JobFeedbackModal from '@/components/JobFeedbackModal.vue'
 import { useAuthStore } from '@/stores/auth'
 import { sanitizeHtml } from '@/utils/sanitize'
 import { formatDateTime, formatLocation } from '@/utils/format'
@@ -21,6 +22,7 @@ const authStore = useAuthStore()
 
 const loading = ref(true)
 const job = ref<JobDetailVO | null>(null)
+const feedbackOpen = ref(false)
 const matchResult = ref<AiMatchVO | null>(null)
 const diagText = ref('')
 const diagLoading = ref(false)
@@ -168,6 +170,24 @@ async function loadDetail() {
   } finally {
     loading.value = false
   }
+}
+
+function copyJobSummary() {
+  if (!job.value) return
+  const j = job.value
+  const lines = [
+    `【${j.companyName}】${j.title}`,
+    `地点：${formatLocation(j.province, j.city)} ｜ 薪资：${j.salaryRaw || '面议'} ｜ 学历：${j.educationReq || '本科'}`,
+    j.deadlineRaw ? `截止时间：${j.deadlineRaw}` : '',
+    j.referralCode ? `内推码：${j.referralCode}` : '',
+    j.applyUrl ? `投递链接：${j.applyUrl}` : ''
+  ].filter(Boolean)
+  navigator.clipboard?.writeText(lines.join('\n'))
+  ElMessage.success('已复制岗位投递摘要，可直接粘贴收藏或分享')
+}
+
+function openFeedback() {
+  feedbackOpen.value = true
 }
 
 async function toggleFavorite() {
@@ -332,8 +352,21 @@ onUnmounted(() => {
                 <el-icon><MagicStick /></el-icon>
                 <span>AI 智能匹配诊断</span>
               </button>
+              <button type="button" class="btn-soft-pill" @click="copyJobSummary">
+                复制岗位摘要
+              </button>
+              <button type="button" class="btn-soft-pill" @click="openFeedback">
+                失效 / 纠错
+              </button>
             </div>
           </div>
+
+          <JobFeedbackModal
+            v-model="feedbackOpen"
+            :job-id="job.id"
+            :job-title="job.title"
+            :company-name="job.companyName"
+          />
 
           <div v-if="matchResult" class="surface-card match-card">
             <div class="match-header">

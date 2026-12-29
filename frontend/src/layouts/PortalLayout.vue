@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { Search, User, Setting, MagicStick, SwitchButton, Bell, ArrowDown, RefreshRight, Notebook, OfficeBuilding, ChatLineSquare, ChatDotRound, Message, Calendar, DataLine, Compass, Coin, Monitor, Document } from '@element-plus/icons-vue'
+import { Search, User, Setting, MagicStick, SwitchButton, Bell, ArrowDown, RefreshRight, Notebook, OfficeBuilding, ChatLineSquare, ChatDotRound, Message, Calendar, DataLine, Compass, Coin, Monitor, Document, Menu } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { logoutApi } from '@/api/auth'
 import { getPublicNoticesApi, listCompaniesApi, searchJobsApi } from '@/api/job'
@@ -12,12 +12,24 @@ import BrandLogo from '@/components/BrandLogo.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
 import NoticeModal, { type NoticeItem } from '@/components/NoticeModal.vue'
 import TreeHoleDrawer from '@/components/TreeHoleDrawer.vue'
+import JobFeedbackModal from '@/components/JobFeedbackModal.vue'
 
 const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
 const isScrolled = ref(false)
 const accountPopoverOpen = ref(false)
+const mobileNavOpen = ref(false)
+const siteFeedbackOpen = ref(false)
+const isOffline = ref(typeof navigator !== 'undefined' ? !navigator.onLine : false)
+
+function handleOnline() {
+  isOffline.value = false
+  ElMessage.success('网络已恢复连接')
+}
+function handleOffline() {
+  isOffline.value = true
+}
 
 const noticeDrawerOpen = ref(false)
 const treeHoleOpen = ref(false)
@@ -546,6 +558,7 @@ function jumpTo(path: string) {
   cmdOpen.value = false
   accountPopoverOpen.value = false
   noticeDrawerOpen.value = false
+  mobileNavOpen.value = false
   cmdQuery.value = ''
   router.push(path)
 }
@@ -565,6 +578,8 @@ onMounted(() => {
   window.addEventListener('resize', syncRemoteIndicator, { passive: true })
   window.addEventListener('ji-hero-city-sync', handleHeroCitySync)
   window.addEventListener('ji-community-unread-refresh', fetchCommunityUnread)
+  window.addEventListener('online', handleOnline)
+  window.addEventListener('offline', handleOffline)
   document.addEventListener('visibilitychange', handleVisibilityChange)
 })
 
@@ -578,6 +593,8 @@ onUnmounted(() => {
   window.removeEventListener('resize', syncRemoteIndicator)
   window.removeEventListener('ji-hero-city-sync', handleHeroCitySync)
   window.removeEventListener('ji-community-unread-refresh', fetchCommunityUnread)
+  window.removeEventListener('online', handleOnline)
+  window.removeEventListener('offline', handleOffline)
   document.removeEventListener('visibilitychange', handleVisibilityChange)
 })
 
@@ -597,6 +614,9 @@ async function handleLogout() {
 
 <template>
   <div class="portal-layout" :class="{ immersive: isImmersiveRoute }">
+    <div v-if="isOffline" class="offline-banner" role="alert">
+      当前网络连接已断开，部分云端数据暂无法加载，恢复联网后将自动恢复正常。
+    </div>
     <header class="portal-header" :class="{ scrolled: isScrolled }">
       <div class="header-grid">
         <!-- 左区：干净品牌标识 -->
@@ -742,6 +762,17 @@ async function handleLogout() {
 
         <!-- 右区：平衡的工具栏（搜索 + 公告铃铛 + 控制台 + 无边框账号菜单） -->
         <div class="header-actions">
+          <button
+            v-if="authStore.isAuthenticated"
+            type="button"
+            class="icon-action-btn mobile-menu-btn"
+            title="展开导航菜单"
+            aria-label="展开导航菜单"
+            @click="mobileNavOpen = true"
+          >
+            <el-icon><Menu /></el-icon>
+          </button>
+
           <button v-if="authStore.isAuthenticated" type="button" class="cmd-trigger" @click="openCmdPalette">
             <el-icon class="cmd-ico"><Search /></el-icon>
             <span class="cmd-label">搜索岗位</span>
@@ -841,6 +872,41 @@ async function handleLogout() {
 
     <!-- 每日一句 · 深夜树洞便签墙抽屉 -->
     <TreeHoleDrawer v-model="treeHoleOpen" />
+
+    <!-- 平台意见反馈弹窗 -->
+    <JobFeedbackModal v-model="siteFeedbackOpen" />
+
+    <!-- 移动端侧滑主导航抽屉（<900px 启用） -->
+    <el-drawer
+      v-model="mobileNavOpen"
+      direction="rtl"
+      size="280px"
+      :with-header="true"
+      title="JobInsight · 导航菜单"
+    >
+      <div class="mobile-nav-list">
+        <button type="button" class="mn-item" @click="jumpTo('/explore')">求职首页</button>
+        <button type="button" class="mn-item" @click="jumpTo('/jobs')">岗位聚合</button>
+        <button type="button" class="mn-item" @click="jumpTo('/companies')">企业名录</button>
+        <button type="button" class="mn-item" @click="jumpTo('/interviews')">面经情报</button>
+        <button type="button" class="mn-item" @click="jumpTo('/community')">职析社区 · 广场</button>
+        <button type="button" class="mn-item" @click="jumpTo('/community/chat')">社区私聊与好友</button>
+        <button type="button" class="mn-item" @click="jumpTo('/calendar')">截止日历与宣讲</button>
+        <button type="button" class="mn-item" @click="jumpTo('/analysis')">就业数据分析</button>
+        <button type="button" class="mn-item" @click="jumpTo('/map')">全国热力地图</button>
+        <button type="button" class="mn-item" @click="jumpTo('/offers')">Offer 薪酬对比</button>
+        <button type="button" class="mn-item" @click="jumpTo('/ai')">AI 校招助手</button>
+        <button type="button" class="mn-item" @click="jumpTo('/resume')">简历工坊诊断</button>
+        <div class="mn-divider" />
+        <button type="button" class="mn-item" @click="jumpTo('/user')">个人求职工作台</button>
+        <button v-if="authStore.canAccessConsole" type="button" class="mn-item accent" @click="jumpTo('/admin')">
+          进入{{ consoleLabel }}
+        </button>
+        <button type="button" class="mn-item" @click="mobileNavOpen = false; siteFeedbackOpen = true">
+          意见反馈 / 纠错
+        </button>
+      </div>
+    </el-drawer>
 
     <el-dialog v-model="cmdOpen" width="660px" :show-close="false" class="cmd-dialog" align-center>
       <div class="cmd-shell">
@@ -1003,6 +1069,7 @@ async function handleLogout() {
             <router-link to="/resume">简历工坊</router-link>
             <router-link to="/ai">AI 助手</router-link>
             <button type="button" class="fb-treehole-link" @click="treeHoleOpen = true">深夜树洞</button>
+            <button v-if="authStore.isAuthenticated" type="button" class="fb-treehole-link" @click="siteFeedbackOpen = true">意见反馈</button>
           </nav>
         </div>
 
@@ -1709,6 +1776,50 @@ async function handleLogout() {
   color: var(--ji-text-tertiary);
 }
 
+.offline-banner {
+  background: #c96442;
+  color: #ffffff;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 8px 16px;
+  position: sticky;
+  top: 0;
+  z-index: 300;
+}
+.mobile-menu-btn {
+  display: none;
+}
+.mobile-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.mn-item {
+  width: 100%;
+  text-align: left;
+  padding: 11px 14px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #141413;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.mn-item:hover {
+  background: #faf9f5;
+}
+.mn-item.accent {
+  color: #c96442;
+  font-weight: 600;
+}
+.mn-divider {
+  height: 1px;
+  background: rgba(20, 20, 19, 0.08);
+  margin: 8px 0;
+}
+
 @media (max-width: 1180px) {
   .cmd-label {
     display: none;
@@ -1717,6 +1828,9 @@ async function handleLogout() {
 @media (max-width: 900px) {
   .nav-links {
     display: none;
+  }
+  .mobile-menu-btn {
+    display: inline-flex;
   }
 }
 </style>

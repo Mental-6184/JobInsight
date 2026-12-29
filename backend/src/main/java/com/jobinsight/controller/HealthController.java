@@ -47,7 +47,8 @@ public class HealthController {
         Map<String, Object> status = new LinkedHashMap<>();
         status.put("service", "jobinsight-backend");
         status.put("status", "UP");
-        status.put("bootId", jwtUtil.getBootId());
+        status.put("bootId", jwtUtil.isInvalidateOnRestart() ? jwtUtil.getBootId() : "persistent");
+        status.put("invalidateOnRestart", jwtUtil.isInvalidateOnRestart());
 
         // 检查 MySQL 连通性
         try {

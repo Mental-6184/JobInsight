@@ -11,14 +11,46 @@ import {
   adminSaveSensitiveWordApi
 } from '@/api/admin'
 import { useAuthStore } from '@/stores/auth'
-import { loadCampusTalks, saveCampusTalks, type CampusTalkEvent } from '@/utils/campusTalkStore'
+import {
+  adminListCampusTalksApi,
+  adminCreateCampusTalkApi,
+  adminUpdateCampusTalkApi,
+  adminDeleteCampusTalkApi,
+  type CampusTalkDTO
+} from '@/api/content'
+import { loadCampusTalks, type CampusTalkEvent } from '@/utils/campusTalkStore'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 const route = useRoute()
 const authStore = useAuthStore()
 const adminTab = ref<'notice' | 'talks'>(route.query.tab === 'talks' && authStore.isAdmin ? 'talks' : 'notice')
-const talks = ref<CampusTalkEvent[]>(loadCampusTalks())
+const talks = ref<CampusTalkEvent[]>([])
 const editingTalkId = ref<string | null>(null)
+
+function mapTalkDto(t: CampusTalkDTO): CampusTalkEvent {
+  return {
+    id: String(t.id),
+    title: t.title,
+    organizer: t.organizer,
+    date: t.eventDate,
+    startTime: t.startTime,
+    endTime: t.endTime,
+    mode: t.mode,
+    location: t.location,
+    link: t.link,
+    status: t.status || 'PUBLISHED',
+    isOfficial: t.isOfficial === 1
+  }
+}
+
+async function loadTalks() {
+  try {
+    const list = await adminListCampusTalksApi()
+    talks.value = list.map(mapTalkDto)
+  } catch {
+    talks.value = loadCampusTalks()
+  }
+}
 const talkForm = reactive({
   title: '',
   organizer: '',
@@ -57,7 +89,7 @@ function editTalk(row: CampusTalkEvent) {
   talkForm.status = row.status || 'PUBLISHED'
 }
 
-function saveTalkRow() {
+async function saveTalkRow() {
   if (!authStore.isAdmin) {
     ElMessage.error('仅系统管理员有权新增或修改双选会/宣讲会信息')
     return
@@ -66,50 +98,35 @@ function saveTalkRow() {
     ElMessage.warning('请填写宣讲标题和日期')
     return
   }
+  const payload = {
+    title: talkForm.title.trim(),
+    organizer: talkForm.organizer.trim() || '招聘单位',
+    eventDate: talkForm.date,
+    startTime: talkForm.startTime || '19:00',
+    endTime: talkForm.endTime || '20:30',
+    mode: talkForm.mode,
+    location: talkForm.location.trim() || '待通知',
+    status: talkForm.status
+  }
   if (editingTalkId.value) {
-    const idx = talks.value.findIndex((t) => t.id === editingTalkId.value)
-    if (idx >= 0) {
-      talks.value[idx] = {
-        ...talks.value[idx],
-        title: talkForm.title.trim(),
-        organizer: talkForm.organizer.trim() || '招聘单位',
-        date: talkForm.date,
-        startTime: talkForm.startTime || '19:00',
-        endTime: talkForm.endTime || '20:30',
-        mode: talkForm.mode,
-        location: talkForm.location.trim() || '待通知',
-        isOfficial: talkForm.isOfficial,
-        status: talkForm.status
-      }
-      saveCampusTalks(talks.value)
-      ElMessage.success('宣讲日程已更新')
-    }
+    await adminUpdateCampusTalkApi(Number(editingTalkId.value), payload)
+    ElMessage.success('宣讲日程已更新并同步全站')
   } else {
-    talks.value.unshift({
-      id: `tk-${Date.now()}`,
-      title: talkForm.title.trim(),
-      organizer: talkForm.organizer.trim() || '招聘单位',
-      date: talkForm.date,
-      startTime: talkForm.startTime || '19:00',
-      endTime: talkForm.endTime || '20:30',
-      mode: talkForm.mode,
-      location: talkForm.location.trim() || '待通知',
-      isOfficial: talkForm.isOfficial,
-      status: talkForm.status
-    })
-    saveCampusTalks(talks.value)
-    ElMessage.success('已发布新宣讲/双选日程')
+    await adminCreateCampusTalkApi(payload)
+    ElMessage.success('已发布新宣讲/双选日程并同步全站')
   }
   resetTalkForm()
+  await loadTalks()
 }
 
-function toggleTalkStatus(row: CampusTalkEvent) {
+async function toggleTalkStatus(row: CampusTalkEvent) {
   if (!authStore.isAdmin) {
     ElMessage.error('仅系统管理员有权操作宣讲/双选会状态')
     return
   }
-  row.status = (row.status || 'PUBLISHED') === 'PUBLISHED' ? 'HIDDEN' : 'PUBLISHED'
-  saveCampusTalks(talks.value)
+  const nextStatus = (row.status || 'PUBLISHED') === 'PUBLISHED' ? 'HIDDEN' : 'PUBLISHED'
+  await adminUpdateCampusTalkApi(Number(row.id), { status: nextStatus })
+  row.status = nextStatus
   ElMessage.success(row.status === 'PUBLISHED' ? '已恢复前台展示' : '已隐藏该日程')
 }
 
@@ -119,8 +136,8 @@ async function deleteTalkRow(row: CampusTalkEvent) {
     return
   }
   await ElMessageBox.confirm(`确认删除「${row.title}」？`, '删除确认', { type: 'warning' })
+  await adminDeleteCampusTalkApi(Number(row.id))
   talks.value = talks.value.filter((t) => t.id !== row.id)
-  saveCampusTalks(talks.value)
   ElMessage.success('已删除日程')
 }
 
@@ -140,6 +157,7 @@ async function load() {
   const [w, n] = await Promise.all([adminListSensitiveWordsApi(), adminListNoticesApi()])
   words.value = w
   notices.value = n
+  await loadTalks()
 }
 
 async function addWord() {

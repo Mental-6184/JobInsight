@@ -119,6 +119,12 @@
             <version>1.18.1</version>
         </dependency>
 
+        <!-- SMTP Mail (optional, enabled via MAIL_ENABLED=true) -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-mail</artifactId>
+        </dependency>
+
         <!-- Lombok -->
         <dependency>
             <groupId>org.projectlombok</groupId>

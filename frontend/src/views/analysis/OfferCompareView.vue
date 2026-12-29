@@ -6,6 +6,7 @@ import { warmTooltip, warmAxisLabel, warmSplitLine } from '@/utils/echartsTheme'
 import { Plus, Delete, Trophy, Search, Download } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { searchJobsApi } from '@/api/job'
+import { getWorkspaceDocApi, saveWorkspaceDocApi } from '@/api/content'
 import type { JobVO } from '@/types/api'
 import SectionSubTabs from '@/components/SectionSubTabs.vue'
 
@@ -382,6 +383,9 @@ function renderChart() {
   })
 }
 
+let offerSyncTimer: number | null = null
+let offerCloudHydrated = false
+
 watch(
   offers,
   (val) => {
@@ -391,9 +395,33 @@ watch(
       // ignore
     }
     nextTick(renderChart)
+    if (!offerCloudHydrated) return
+    if (offerSyncTimer) window.clearTimeout(offerSyncTimer)
+    offerSyncTimer = window.setTimeout(() => {
+      saveWorkspaceDocApi('OFFER_COMPARE', JSON.stringify(val)).catch(() => {})
+    }, 1000)
   },
   { deep: true }
 )
+
+async function hydrateCloudOffers() {
+  try {
+    const doc = await getWorkspaceDocApi('OFFER_COMPARE')
+    if (doc?.contentJson) {
+      const parsed = JSON.parse(doc.contentJson)
+      if (Array.isArray(parsed) && parsed.length) {
+        offers.value = parsed
+      }
+    } else if (offers.value.length) {
+      saveWorkspaceDocApi('OFFER_COMPARE', JSON.stringify(offers.value)).catch(() => {})
+    }
+  } catch {
+    // ignore
+  } finally {
+    offerCloudHydrated = true
+    nextTick(renderChart)
+  }
+}
 
 function handleResize() {
   chart?.resize()
@@ -402,6 +430,7 @@ function handleResize() {
 onMounted(() => {
   window.addEventListener('resize', handleResize)
   nextTick(renderChart)
+  hydrateCloudOffers()
 })
 
 onUnmounted(() => {

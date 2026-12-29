@@ -16,6 +16,7 @@ import {
 } from '@/api/stats'
 import { searchJobsApi, listCompaniesApi, getPublicNoticesApi, getJobFiltersApi } from '@/api/job'
 import { listCommunityPostsApi } from '@/api/community'
+import { getWorkspaceDocApi, listCampusTalksApi, listInterviewsApi } from '@/api/content'
 import { detectIpGeo, getManualCityOverride, setManualCityOverride, type IpGeoInfo } from '@/utils/ipGeo'
 import { formatDateTime } from '@/utils/format'
 import { loadInterviewPosts, type InterviewPost } from '@/utils/interviewStore'
@@ -32,8 +33,10 @@ import NoticeModal, { type NoticeItem } from '@/components/NoticeModal.vue'
 import CompanyCard from '@/components/CompanyCard.vue'
 import CompanyAiModal, { type CompanyLookupTarget } from '@/components/CompanyAiModal.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
+import OnboardingModal from '@/components/OnboardingModal.vue'
 
 const router = useRouter()
+const onboardingOpen = ref(false)
 const keyword = ref('')
 const loading = ref(true)
 const mapLoading = ref(true)
@@ -420,7 +423,7 @@ onMounted(async () => {
   refreshIpLocation(false)
 
   try {
-    const [ov, dashRes, salRes, freshRes, compRes, filtersRes, noticeRes, commRes] = await Promise.all([
+    const [ov, dashRes, salRes, freshRes, compRes, filtersRes, noticeRes, commRes, ivRes, talkRes] = await Promise.all([
       getStatsOverviewApi(),
       getStatsDashboardApi().catch(() => null),
       searchJobsApi({ status: 'ACTIVE', salaryMin: 8000, sortBy: 'salary_desc', page: 1, size: 10 }).catch(() => null),
@@ -428,7 +431,9 @@ onMounted(async () => {
       listCompaniesApi({ page: 1, size: 6 }),
       getJobFiltersApi(),
       getPublicNoticesApi(),
-      listCommunityPostsApi({ page: 1, size: 3 }).catch(() => null)
+      listCommunityPostsApi({ page: 1, size: 3 }).catch(() => null),
+      listInterviewsApi().catch(() => null),
+      listCampusTalksApi().catch(() => null)
     ])
 
     overview.value = ov
@@ -443,7 +448,52 @@ onMounted(async () => {
     hotCities.value = (filtersRes.cities || []).slice(0, 8)
     notices.value = noticeRes || []
     livePosts.value = commRes?.records || []
+    if (ivRes && ivRes.length) {
+      latestInterviews.value = ivRes.slice(0, 3).map((d) => ({
+        id: String(d.id),
+        companyName: d.companyName,
+        role: d.role,
+        round: d.round,
+        result: d.result,
+        difficulty: d.difficulty,
+        questions: d.questions,
+        advice: d.advice || '',
+        createdAt: (d.createdAt || '').slice(0, 10),
+        author: d.author || '匿名求职者',
+        likes: d.likes || 0,
+        status: d.status || 'PUBLISHED',
+        isOfficial: d.isOfficial === 1
+      }))
+    }
+    if (talkRes && talkRes.length) {
+      upcomingTalks.value = talkRes.slice(0, 3).map((t) => ({
+        id: String(t.id),
+        title: t.title,
+        organizer: t.organizer,
+        date: t.eventDate,
+        startTime: t.startTime,
+        endTime: t.endTime,
+        mode: t.mode,
+        location: t.location,
+        link: t.link,
+        status: t.status || 'PUBLISHED',
+        isOfficial: t.isOfficial === 1
+      }))
+    }
     enrichCompanyJobs(hotCompanies.value)
+
+    // 检查是否需要展示新用户 30 秒引导向导
+    if (!localStorage.getItem('ji_onboarding_done')) {
+      getWorkspaceDocApi('ONBOARDING')
+        .then((doc) => {
+          if (doc?.contentJson) {
+            localStorage.setItem('ji_onboarding_done', '1')
+          } else {
+            onboardingOpen.value = true
+          }
+        })
+        .catch(() => {})
+    }
   } catch {
     // handled by interceptor
   } finally {
@@ -468,6 +518,7 @@ onUnmounted(() => {
   <div class="home-page">
     <!-- 一体化暖纸编辑风首屏画布（去除沉重纯黑大块，左右视觉质感高度统一） -->
     <section class="hero-canvas-band">
+      <OnboardingModal v-model="onboardingOpen" />
       <div class="ji-container">
         <!-- 顶部公告条 -->
         <div v-if="currentNotice" class="notice-strip" @click="noticeModalOpen = true">

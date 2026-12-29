@@ -12,12 +12,9 @@ export interface UserInfo {
 }
 
 export const useAuthStore = defineStore('auth', () => {
-  // 清理早期版本遗留在 localStorage 的登录态；改为 sessionStorage 后关闭浏览器/标签页自动退出登录
-  localStorage.removeItem('ji_token')
-  localStorage.removeItem('ji_user')
-
-  const token = ref<string>(sessionStorage.getItem('ji_token') || '')
-  const savedUser = sessionStorage.getItem('ji_user')
+  // 优先读取 sessionStorage，其次读取勾选了「记住登录」时写入的 localStorage
+  const token = ref<string>(sessionStorage.getItem('ji_token') || localStorage.getItem('ji_token') || '')
+  const savedUser = sessionStorage.getItem('ji_user') || localStorage.getItem('ji_user')
   const parsedUser: UserInfo | null = savedUser ? JSON.parse(savedUser) : null
   if (parsedUser && !parsedUser.avatar) {
     parsedUser.avatar = getSavedAvatar(parsedUser.userId)
@@ -40,7 +37,7 @@ export const useAuthStore = defineStore('auth', () => {
   )
   const canAccessConsole = computed(() => (isOperator.value || isPromoter.value) ?? false)
 
-  function setAuth(loginVO: LoginVO) {
+  function setAuth(loginVO: LoginVO, rememberMe = false) {
     token.value = loginVO.token
     const avatarId = loginVO.avatar || getSavedAvatar(loginVO.userId)
     user.value = {
@@ -53,6 +50,13 @@ export const useAuthStore = defineStore('auth', () => {
     saveLocalAvatar(loginVO.userId, avatarId)
     sessionStorage.setItem('ji_token', loginVO.token)
     sessionStorage.setItem('ji_user', JSON.stringify(user.value))
+    if (rememberMe) {
+      localStorage.setItem('ji_token', loginVO.token)
+      localStorage.setItem('ji_user', JSON.stringify(user.value))
+    } else {
+      localStorage.removeItem('ji_token')
+      localStorage.removeItem('ji_user')
+    }
   }
 
   function setAvatar(avatarId: string) {
@@ -60,6 +64,9 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = { ...user.value, avatar: avatarId }
     saveLocalAvatar(user.value.userId, avatarId)
     sessionStorage.setItem('ji_user', JSON.stringify(user.value))
+    if (localStorage.getItem('ji_token')) {
+      localStorage.setItem('ji_user', JSON.stringify(user.value))
+    }
   }
 
   function clearAuth() {

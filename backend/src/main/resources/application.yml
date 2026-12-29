@@ -1,5 +1,6 @@
 server:
   port: ${SERVER_PORT:8080}
+  forward-headers-strategy: native
 
 spring:
   application:
@@ -60,6 +61,18 @@ jobinsight:
   jwt:
     secret: ${JWT_SECRET:JobInsight-Dev-Secret-Key-Change-In-Production-2026-Must-Be-Long-Enough}
     expiration-ms: ${JWT_EXPIRATION_MS:86400000}
+    remember-expiration-ms: ${JWT_REMEMBER_EXPIRATION_MS:604800000}
+    invalidate-on-restart: ${JWT_INVALIDATE_ON_RESTART:true}
+  init:
+    super-admin-password: ${INIT_SUPER_ADMIN_PASSWORD:}
+  mail:
+    enabled: ${MAIL_ENABLED:false}
+    host: ${MAIL_HOST:}
+    port: ${MAIL_PORT:465}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    from: ${MAIL_FROM:}
+    ssl: ${MAIL_SSL:true}
   ai:
     enabled: ${AI_ENABLED:false}
     provider: ${AI_PROVIDER:ZHIPU_GLM}

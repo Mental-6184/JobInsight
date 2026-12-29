@@ -1,10 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Plus, Search, Star } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { listCompaniesApi } from '@/api/job'
-import { checkSensitiveContentApi } from '@/api/community'
+import {
+  listInterviewsApi,
+  createInterviewApi,
+  toggleInterviewLikeApi,
+  type InterviewPostDTO
+} from '@/api/content'
 import type { CompanyVO } from '@/types/api'
 import SectionSubTabs from '@/components/SectionSubTabs.vue'
 import { loadInterviewPosts, saveInterviewPosts, type InterviewPost } from '@/utils/interviewStore'
@@ -16,11 +21,42 @@ const companyTabs = [
   { label: '面经情报', to: '/interviews', badge: 'NEW' }
 ]
 
-const posts = ref<InterviewPost[]>(loadInterviewPosts())
+const posts = ref<InterviewPost[]>([])
 const companyOptions = ref<CompanyVO[]>([])
 const keyword = ref('')
 const roundFilter = ref('全部')
 const dialogOpen = ref(false)
+const likedIds = ref<Set<string>>(new Set())
+
+function mapDto(dto: InterviewPostDTO): InterviewPost {
+  const id = String(dto.id)
+  return {
+    id,
+    companyName: dto.companyName,
+    role: dto.role,
+    round: dto.round,
+    result: dto.result,
+    difficulty: dto.difficulty,
+    questions: dto.questions,
+    advice: dto.advice || '',
+    createdAt: (dto.createdAt || '').slice(0, 10),
+    author: dto.author || '匿名求职者',
+    likes: dto.likes || 0,
+    liked: likedIds.value.has(id),
+    status: dto.status || 'PUBLISHED',
+    isOfficial: dto.isOfficial === 1
+  }
+}
+
+async function fetchPosts() {
+  try {
+    const list = await listInterviewsApi()
+    posts.value = list.map(mapDto)
+    saveInterviewPosts(posts.value)
+  } catch {
+    posts.value = loadInterviewPosts()
+  }
+}
 
 const form = reactive({
   companyName: '',
@@ -42,9 +78,21 @@ const filteredPosts = computed(() => {
   })
 })
 
-function toggleLike(p: InterviewPost) {
-  p.liked = !p.liked
-  p.likes += p.liked ? 1 : -1
+async function toggleLike(p: InterviewPost) {
+  const nextLiked = !p.liked
+  p.liked = nextLiked
+  p.likes = Math.max(0, p.likes + (nextLiked ? 1 : -1))
+  if (nextLiked) likedIds.value.add(p.id)
+  else likedIds.value.delete(p.id)
+  const numId = Number(p.id)
+  if (!Number.isNaN(numId)) {
+    try {
+      const updated = await toggleInterviewLikeApi(numId, nextLiked)
+      p.likes = updated.likes
+    } catch {
+      // ignore
+    }
+  }
 }
 
 function openCreate() {
@@ -64,31 +112,21 @@ async function submitPost() {
     return
   }
   try {
-    const check = await checkSensitiveContentApi(`${form.companyName} ${form.role} ${form.questions} ${form.advice}`)
-    if (!check.clean) {
-      ElMessage.error('面经内容包含敏感或违规词汇，请修改后再发布')
-      return
-    }
+    const created = await createInterviewApi({
+      companyName: form.companyName.trim(),
+      role: form.role.trim() || '校招岗位',
+      round: form.round,
+      result: form.result,
+      difficulty: form.difficulty,
+      questions: form.questions.trim(),
+      advice: form.advice.trim()
+    })
+    posts.value.unshift(mapDto(created))
+    dialogOpen.value = false
+    ElMessage.success('已同步保存至云端面经库')
   } catch {
-    // 后端暂未重启时允许继续本地保存
+    // 错误已由全局拦截器提示（含敏感词拦截）
   }
-  posts.value.unshift({
-    id: `iv-${Date.now()}`,
-    companyName: form.companyName.trim(),
-    role: form.role.trim() || '校招岗位',
-    round: form.round,
-    result: form.result,
-    difficulty: form.difficulty,
-    questions: form.questions.trim(),
-    advice: form.advice.trim(),
-    createdAt: new Date().toISOString().slice(0, 10),
-    author: '我的复盘记录',
-    status: 'PUBLISHED',
-    likes: 1,
-    liked: true
-  })
-  dialogOpen.value = false
-  ElMessage.success('已通过安全校验并保存面经复盘')
 }
 
 function forwardToPlaza(p: InterviewPost) {
@@ -100,13 +138,8 @@ function deletePost(id: string) {
   ElMessage.success('已移除记录')
 }
 
-watch(
-  posts,
-  (val) => saveInterviewPosts(val),
-  { deep: true }
-)
-
 onMounted(async () => {
+  await fetchPosts()
   try {
     const res = await listCompaniesApi({ page: 1, size: 60 })
     companyOptions.value = res.records

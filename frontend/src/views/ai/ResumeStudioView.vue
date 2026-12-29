@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { Plus, Delete, CopyDocument, Search, MagicStick } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { searchJobsApi } from '@/api/job'
+import { getWorkspaceDocApi, saveWorkspaceDocApi } from '@/api/content'
 import type { JobVO } from '@/types/api'
 import SectionSubTabs from '@/components/SectionSubTabs.vue'
 
@@ -269,6 +270,9 @@ function sendToAiPolish() {
   router.push({ path: '/ai', query: { prompt, autoSend: '1' } })
 }
 
+let syncTimer: number | null = null
+let cloudHydrated = false
+
 watch(
   resumes,
   (val) => {
@@ -277,11 +281,38 @@ watch(
     } catch {
       // ignore
     }
+    if (!cloudHydrated) return
+    if (syncTimer) window.clearTimeout(syncTimer)
+    syncTimer = window.setTimeout(() => {
+      saveWorkspaceDocApi('RESUME_STUDIO', JSON.stringify(val)).catch(() => {})
+    }, 1000)
   },
   { deep: true }
 )
 
-onMounted(fetchJobs)
+async function hydrateCloudResumes() {
+  try {
+    const doc = await getWorkspaceDocApi('RESUME_STUDIO')
+    if (doc?.contentJson) {
+      const parsed = JSON.parse(doc.contentJson)
+      if (Array.isArray(parsed) && parsed.length) {
+        resumes.value = parsed
+        activeId.value = parsed[0].id
+      }
+    } else if (resumes.value.length) {
+      saveWorkspaceDocApi('RESUME_STUDIO', JSON.stringify(resumes.value)).catch(() => {})
+    }
+  } catch {
+    // ignore offline
+  } finally {
+    cloudHydrated = true
+  }
+}
+
+onMounted(() => {
+  fetchJobs()
+  hydrateCloudResumes()
+})
 </script>
 
 <template>

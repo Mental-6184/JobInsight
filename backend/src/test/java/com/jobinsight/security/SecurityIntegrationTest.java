@@ -251,7 +251,7 @@ class SecurityIntegrationTest {
         AuditLogService auditNoop = new AuditLogService(null) {
             @Override public void record(String m, String a, String tt, String ti, String d, String r) {}
         };
-        AuthService authService = new AuthService(null, null, null, null, null, null, null, jwtUtil, memRedis, auditNoop);
+        AuthService authService = new AuthService(null, null, null, null, null, null, null, jwtUtil, memRedis, auditNoop, null, null);
         LoginRequest req = new LoginRequest();
         req.setUsername("victim");
         req.setPassword("WrongPass123");

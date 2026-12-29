@@ -2,6 +2,8 @@ package com.jobinsight.controller;
 
 import com.jobinsight.common.Result;
 import com.jobinsight.dto.LoginRequest;
+import com.jobinsight.dto.PasswordResetConfirmRequest;
+import com.jobinsight.dto.PasswordResetSendRequest;
 import com.jobinsight.dto.RegisterRequest;
 import com.jobinsight.security.RateLimit;
 import com.jobinsight.service.AuthService;
@@ -52,6 +54,22 @@ public class AuthController {
     @PostMapping("/logout")
     public Result<Void> logout(HttpServletRequest request) {
         authService.logout(request.getHeader("Authorization"));
+        return Result.success();
+    }
+
+    @Operation(summary = "发送找回密码邮箱验证码")
+    @RateLimit(maxRequests = 6, windowSeconds = 60, keyPrefix = "rl:pwd-reset-send")
+    @PostMapping("/password-reset/send")
+    public Result<java.util.Map<String, Object>> sendPasswordReset(@Valid @RequestBody PasswordResetSendRequest request) {
+        captchaService.verifyAndConsume(request.getCaptchaId(), request.getCaptchaCode());
+        return Result.success(authService.sendPasswordResetCode(request.getAccount()));
+    }
+
+    @Operation(summary = "校验验证码并重置密码")
+    @RateLimit(maxRequests = 10, windowSeconds = 60, keyPrefix = "rl:pwd-reset-confirm")
+    @PostMapping("/password-reset/confirm")
+    public Result<Void> confirmPasswordReset(@Valid @RequestBody PasswordResetConfirmRequest request) {
+        authService.confirmPasswordReset(request);
         return Result.success();
     }
 }
