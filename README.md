@@ -154,3 +154,20 @@ npm run dev
 - [x] **Phase 14–16**：全屏极光开场动画、三宠鉴权页、SVG 图形验证码与协议弹窗；企业名录 Redis 缓存与防风暴、`bootId`/`sessionStorage` 会话重置、9 章 AI 配音教学视频；悬浮黑胶伴学音乐舱（纯音 + 后台批量上传多格式音频 + Web Audio 5 路白噪音混音 + 联动番茄钟）；全栈 MySQL「每日一句 · 深夜树洞」匿名便签墙、`/admin/users` 安全删除账号以及 `/explore` 首屏无边框暖杏渐变排版精修
 - [x] **Phase 17**：新增全栈 MySQL「职析社区」三页套件（聊天广场 / 好友私聊 / 好友通讯录），挂载 `企业名录 ▾` 660px Stripe/Linear 宽幅 Mega-Menu 与统一全屏沉浸子导航栏 `CommunitySubNav`（含 `Ctrl+V` 截图粘贴、表情选择器、Offer/面经卡片转发、日期分隔与消息聚合）；统一 `SensitiveWordService` 全局拦截用户发布内容；同步后台用户头像、修复面经管理操作列排版、优化岗位管理表宽与音乐极简行内试听条、扩充未登录首页第 05 节/九大模块与返回顶部
 - [x] **Phase 18**：前端性能与质感全面精修（新增内存 TTL + 并发去重缓存 `cache.ts`、非阻塞 `bootId` 首屏挂载、隐藏标签页自动暂停轮询、`content-visibility: auto` 滚动加速、沉浸式路由 `/ai` `/community*` `/map` 与鉴权页隐藏页脚并锁定 `100dvh` 根滚动条彻底消除多余外层灰条、页脚右侧留白防音乐按钮遮挡、全站去廉价大胶囊并清理残留蓝底统一暖纸/炭黑/陶土红质感）；升级五级权限体系（内置 `admin` 自动晋升为唯一最高「超级管理员 `ROLE_SUPER_ADMIN`」，不可被任何人越级降权/禁用/改密/踢下线/删除，且唯一有权任命或撤销 `ROLE_ADMIN`），并在 `/admin/users` 新增后台新建账号、一键重置密码并吊销旧会话、强制踢下线（Redis JWT 时间戳实时吊销）、一键解除登录锁定、编辑资料与用户全景档案抽屉
+- [x] **Phase 19**：生产部署与人性化体验全面收口——`prod` 模式默认弱口令隔离、滚动日志 `logback-spring.xml`、可信代理真实 IP 限流、7 天「记住登录」与重启保留会话开关、404/405 精准异常映射；补齐前后端多阶段 `Dockerfile`、`deploy/docker-compose.prod.yml`（内网隔离数据库）、生产 Nginx（Gzip + 静态长缓存 + AI SSE 透传 + HTTPS 模板）及一键部署/备份脚本；将面经复盘、宣讲双选、简历工坊、Offer 对比全面迁移至 MySQL 云端持久化；新增邮箱验证码找回密码、新用户 30 秒引导向导（Onboarding）、次日宣讲会提醒、岗位失效/纠错反馈、岗位摘要一键复制、投递看板 CSV 导出、移动端抽屉导航、断网横幅与 404 页面
+
+---
+
+## 生产服务器一键部署（Docker Compose）
+
+在已安装 Docker & Docker Compose 的 Linux 服务器上执行：
+
+```bash
+cp .env.example .env
+# 编辑 .env：填写强随机 MYSQL_PASSWORD、REDIS_PASSWORD、JWT_SECRET、CRYPTO_MASTER_KEY 与 INIT_SUPER_ADMIN_PASSWORD
+bash deploy/scripts/deploy.sh
+```
+
+- 生产编排文件：[deploy/docker-compose.prod.yml](file:///e:/Project/JobInsight/deploy/docker-compose.prod.yml)（MySQL/Redis 仅内网互通，数据与上传文件持久化挂载至 `./data/` 与 `./logs/`）
+- HTTPS 域名配置模板：[deploy/nginx/nginx-https.conf.example](file:///e:/Project/JobInsight/deploy/nginx/nginx-https.conf.example)
+- 定时备份脚本：[deploy/scripts/backup.sh](file:///e:/Project/JobInsight/deploy/scripts/backup.sh)（建议加入 `crontab` 每日凌晨自动备份 MySQL 与上传文件）
