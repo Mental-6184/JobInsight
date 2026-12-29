@@ -23,6 +23,10 @@ const authStore = useAuthStore()
 const loading = ref(true)
 const job = ref<JobDetailVO | null>(null)
 const feedbackOpen = ref(false)
+const copiedSummary = ref(false)
+const favoriteLoading = ref(false)
+const boardLoading = ref(false)
+let copiedTimer: number | undefined
 const matchResult = ref<AiMatchVO | null>(null)
 const diagText = ref('')
 const diagLoading = ref(false)
@@ -183,6 +187,11 @@ function copyJobSummary() {
     j.applyUrl ? `投递链接：${j.applyUrl}` : ''
   ].filter(Boolean)
   navigator.clipboard?.writeText(lines.join('\n'))
+  copiedSummary.value = true
+  window.clearTimeout(copiedTimer)
+  copiedTimer = window.setTimeout(() => {
+    copiedSummary.value = false
+  }, 1800)
   ElMessage.success('已复制岗位投递摘要，可直接粘贴收藏或分享')
 }
 
@@ -195,15 +204,20 @@ async function toggleFavorite() {
     router.push({ path: '/login', query: { redirect: route.fullPath } })
     return
   }
-  if (!job.value) return
-  if (job.value.favorited) {
-    await removeFavoriteApi(job.value.id)
-    job.value.favorited = false
-    ElMessage.success('已取消收藏')
-  } else {
-    await addFavoriteApi(job.value.id)
-    job.value.favorited = true
-    ElMessage.success('已加入收藏')
+  if (!job.value || favoriteLoading.value) return
+  favoriteLoading.value = true
+  try {
+    if (job.value.favorited) {
+      await removeFavoriteApi(job.value.id)
+      job.value.favorited = false
+      ElMessage.success('已取消收藏')
+    } else {
+      await addFavoriteApi(job.value.id)
+      job.value.favorited = true
+      ElMessage.success('已加入收藏')
+    }
+  } finally {
+    favoriteLoading.value = false
   }
 }
 
@@ -212,10 +226,15 @@ async function addToBoard() {
     router.push({ path: '/login', query: { redirect: route.fullPath } })
     return
   }
-  if (!job.value) return
-  await createApplicationApi({ jobId: job.value.id, status: 'TO_APPLY' })
-  job.value.applicationStatus = 'TO_APPLY'
-  ElMessage.success('已加入「待投递」看板')
+  if (!job.value || boardLoading.value) return
+  boardLoading.value = true
+  try {
+    await createApplicationApi({ jobId: job.value.id, status: 'TO_APPLY' })
+    job.value.applicationStatus = 'TO_APPLY'
+    ElMessage.success('已加入「待投递」看板')
+  } finally {
+    boardLoading.value = false
+  }
 }
 
 async function openExternalApply() {
@@ -275,6 +294,7 @@ onMounted(() => {
   loadDetail()
 })
 onUnmounted(() => {
+  window.clearTimeout(copiedTimer)
   window.removeEventListener('resize', handleResize)
   miniChart?.dispose()
   miniAmap?.destroy?.()
@@ -287,7 +307,38 @@ onUnmounted(() => {
       <button type="button" class="back-pill" @click="router.push('/jobs')">← 返回岗位聚合列表</button>
     </div>
 
-    <el-skeleton v-if="loading" :rows="8" animated />
+    <div v-if="loading" class="detail-grid" aria-busy="true" aria-label="正在加载岗位详情">
+      <div class="main-col">
+        <div class="surface-card detail-skel-card">
+          <div class="dsk-row">
+            <span class="dsk-chip ji-shimmer" />
+            <span class="dsk-chip ji-shimmer" />
+            <span class="dsk-sal ji-shimmer" />
+          </div>
+          <div class="dsk-h1 ji-shimmer" />
+          <div class="dsk-meta ji-shimmer" />
+          <div class="dsk-grid ji-shimmer" />
+          <div class="dsk-btns">
+            <span class="ji-shimmer" />
+            <span class="ji-shimmer" />
+            <span class="ji-shimmer" />
+          </div>
+        </div>
+        <div class="surface-card detail-skel-card">
+          <div class="dsk-h2 ji-shimmer" />
+          <div class="dsk-line ji-shimmer" />
+          <div class="dsk-line short ji-shimmer" />
+          <div class="dsk-line ji-shimmer" />
+        </div>
+      </div>
+      <aside class="side-col">
+        <div class="surface-card side-card detail-skel-card">
+          <div class="dsk-h2 ji-shimmer" />
+          <div class="dsk-line ji-shimmer" />
+          <div class="dsk-map ji-shimmer" />
+        </div>
+      </aside>
+    </div>
     <template v-else-if="job">
       <div class="detail-grid">
         <!-- 左侧主内容区 -->
@@ -341,19 +392,31 @@ onUnmounted(() => {
               >
                 查看招聘公告原文 ↗
               </button>
-              <button type="button" class="btn-soft-pill" :class="{ active: job.favorited }" @click="toggleFavorite">
+              <button
+                type="button"
+                class="btn-soft-pill"
+                :class="{ active: job.favorited }"
+                :disabled="favoriteLoading"
+                @click="toggleFavorite"
+              >
                 <el-icon><StarFilled v-if="job.favorited" /><Star v-else /></el-icon>
                 <span>{{ job.favorited ? '已收藏' : '收藏岗位' }}</span>
               </button>
-              <button type="button" class="btn-soft-pill" @click="addToBoard">
+              <button
+                type="button"
+                class="btn-soft-pill"
+                :class="{ active: Boolean(job.applicationStatus) }"
+                :disabled="boardLoading"
+                @click="addToBoard"
+              >
                 {{ job.applicationStatus ? `看板：${job.applicationStatus}` : '+ 加入投递看板' }}
               </button>
-              <button type="button" class="btn-ai-pill" @click="runAiMatch">
+              <button type="button" class="btn-ai-pill" :disabled="diagLoading" @click="runAiMatch">
                 <el-icon><MagicStick /></el-icon>
-                <span>AI 智能匹配诊断</span>
+                <span>{{ diagLoading ? 'AI 诊断中…' : 'AI 智能匹配诊断' }}</span>
               </button>
-              <button type="button" class="btn-soft-pill" @click="copyJobSummary">
-                复制岗位摘要
+              <button type="button" class="btn-soft-pill" :class="{ copied: copiedSummary }" @click="copyJobSummary">
+                {{ copiedSummary ? '✓ 已复制摘要' : '复制岗位摘要' }}
               </button>
               <button type="button" class="btn-soft-pill" @click="openFeedback">
                 失效 / 纠错
@@ -532,8 +595,26 @@ onUnmounted(() => {
   background: var(--ji-surface);
   border-radius: 10px;
   border: 1px solid var(--ji-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75);
   padding: 32px 36px;
 }
+.detail-skel-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.dsk-row { display: flex; align-items: center; gap: 10px; }
+.dsk-chip { width: 88px; height: 24px; border-radius: 4px; }
+.dsk-sal { margin-left: auto; width: 112px; height: 28px; border-radius: 4px; }
+.dsk-h1 { width: 68%; height: 34px; border-radius: 6px; }
+.dsk-h2 { width: 34%; height: 22px; border-radius: 5px; }
+.dsk-meta { width: 48%; height: 16px; border-radius: 4px; }
+.dsk-grid { width: 100%; height: 84px; border-radius: 8px; margin-top: 6px; }
+.dsk-btns { display: flex; gap: 10px; margin-top: 6px; }
+.dsk-btns span { width: 124px; height: 40px; border-radius: 6px; }
+.dsk-line { width: 100%; height: 15px; border-radius: 4px; }
+.dsk-line.short { width: 72%; }
+.dsk-map { width: 100%; height: 180px; border-radius: 8px; }
 .side-card {
   padding: 24px 26px;
 }
@@ -639,10 +720,18 @@ onUnmounted(() => {
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background-color 0.15s ease, transform 0.12s var(--ji-ease-out);
 }
 .btn-primary-pill:hover {
   background: var(--ji-accent);
+}
+.btn-primary-pill:active,
+.btn-soft-pill:active:not(:disabled),
+.btn-ai-pill:active:not(:disabled) {
+  transform: scale(0.97);
 }
 .btn-soft-pill {
   height: 42px;
@@ -654,12 +743,25 @@ onUnmounted(() => {
   font-size: 13.5px;
   font-weight: 500;
   cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease, transform 0.12s var(--ji-ease-out);
 }
 .btn-soft-pill.active,
-.btn-soft-pill:hover {
+.btn-soft-pill:hover:not(:disabled) {
   border-color: var(--ji-ink);
   background: var(--ji-surface-soft);
+}
+.btn-soft-pill.copied {
+  border-color: rgba(43, 107, 86, 0.45);
+  background: rgba(43, 107, 86, 0.08);
+  color: var(--ji-emerald);
+}
+.btn-soft-pill:disabled,
+.btn-ai-pill:disabled {
+  opacity: 0.6;
+  cursor: wait;
 }
 .btn-ai-pill {
   height: 42px;
@@ -671,9 +773,12 @@ onUnmounted(() => {
   font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.12s var(--ji-ease-out);
 }
-.btn-ai-pill:hover {
+.btn-ai-pill:hover:not(:disabled) {
   background: var(--ji-accent);
   border-color: var(--ji-accent);
   color: #ffffff;
@@ -707,6 +812,7 @@ onUnmounted(() => {
   line-height: 1.9;
   font-size: 15.5px;
   color: var(--ji-ink);
+  max-width: 72ch;
   word-break: break-word;
 }
 .source-box {

@@ -38,7 +38,12 @@ const qccHref = computed(() => getQichachaUrl(props.company.name))
 </script>
 
 <template>
-  <article class="ji-company-card" @click="emit('open-card', company)">
+  <article
+    class="ji-company-card"
+    tabindex="0"
+    @click="emit('open-card', company)"
+    @keydown.enter.self="emit('open-card', company)"
+  >
     <div class="cc-head">
       <span class="cc-initial" :style="getMonogramStyle(company.name)">
         {{ company.name.slice(0, 1) }}
@@ -116,11 +121,20 @@ const qccHref = computed(() => getQichachaUrl(props.company.name))
   border: 1px solid var(--ji-border);
   cursor: pointer;
   min-width: 0;
-  transition: border-color 0.18s ease, background-color 0.18s ease;
+  transition:
+    border-color var(--ji-dur-base) ease,
+    background-color var(--ji-dur-base) ease,
+    transform var(--ji-dur-base) var(--ji-ease-out),
+    box-shadow var(--ji-dur-base) ease;
 }
 .ji-company-card:hover {
-  border-color: rgba(20, 20, 19, 0.32);
+  border-color: rgba(20, 20, 19, 0.28);
   background: #fcfbf8;
+  transform: translateY(-2px);
+  box-shadow: var(--ji-shadow-hover);
+}
+.ji-company-card:active {
+  transform: translateY(0);
 }
 .cc-head { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
 .cc-initial {
@@ -148,7 +162,13 @@ const qccHref = computed(() => getQichachaUrl(props.company.name))
   background: var(--ji-bg); border: 1px solid var(--ji-border); color: var(--ji-ink);
   white-space: nowrap; font-variant-numeric: tabular-nums;
 }
-.cc-live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ji-emerald); }
+.cc-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ji-emerald);
+  box-shadow: 0 0 0 2px rgba(43, 107, 86, 0.16);
+}
 
 .cc-facts { display: flex; flex-wrap: wrap; gap: 6px; }
 .cc-fact {
@@ -192,18 +212,25 @@ const qccHref = computed(() => getQichachaUrl(props.company.name))
 .cc-qcc {
   font-size: 12px; font-weight: 600; color: var(--ji-text-secondary);
   padding: 4px 9px; border-radius: 5px; background: var(--ji-bg); border: 1px solid var(--ji-border-strong);
-  transition: color 0.14s ease, border-color 0.14s ease;
+  transition: color 0.14s ease, border-color 0.14s ease, background-color 0.14s ease, transform 0.12s var(--ji-ease-out);
 }
-.cc-qcc:hover { color: var(--ji-ink); border-color: var(--ji-ink); }
+.cc-qcc:hover { color: var(--ji-ink); border-color: var(--ji-ink); background: #ffffff; }
+.cc-qcc:active { transform: scale(0.96); }
 .cc-ai-btn {
   display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600;
   color: var(--ji-accent-dark); padding: 4px 9px; border-radius: 5px;
   background: var(--ji-accent-soft); border: 1px solid rgba(201, 100, 66, 0.25); cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.12s var(--ji-ease-out);
 }
 .cc-ai-btn:hover { background: var(--ji-accent); color: #ffffff; border-color: var(--ji-accent); }
+.cc-ai-btn:active { transform: scale(0.96); }
 .cc-foot-cta {
   border: 0; background: transparent; padding: 0; font-size: 13px; font-weight: 600;
-  color: var(--ji-ink); cursor: pointer; transition: color 0.14s ease;
+  color: var(--ji-ink); cursor: pointer;
+  transition: color 0.14s ease, transform 0.18s var(--ji-ease-out);
 }
-.ji-company-card:hover .cc-foot-cta { color: var(--ji-accent); }
+.ji-company-card:hover .cc-foot-cta {
+  color: var(--ji-accent);
+  transform: translateX(3px);
+}
 </style>

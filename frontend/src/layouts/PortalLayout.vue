@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { Search, User, Setting, MagicStick, SwitchButton, Bell, ArrowDown, RefreshRight, Notebook, OfficeBuilding, ChatLineSquare, ChatDotRound, Message, Calendar, DataLine, Compass, Coin, Monitor, Document, Menu } from '@element-plus/icons-vue'
+import { Search, User, Setting, MagicStick, SwitchButton, Bell, ArrowDown, ArrowUp, RefreshRight, Notebook, OfficeBuilding, ChatLineSquare, ChatDotRound, Message, Calendar, DataLine, Compass, Coin, Monitor, Document, Menu } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { logoutApi } from '@/api/auth'
 import { getPublicNoticesApi, listCompaniesApi, searchJobsApi } from '@/api/job'
@@ -18,6 +18,7 @@ const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
 const isScrolled = ref(false)
+const showBackTop = ref(false)
 const accountPopoverOpen = ref(false)
 const mobileNavOpen = ref(false)
 const siteFeedbackOpen = ref(false)
@@ -41,6 +42,8 @@ const cmdLoading = ref(false)
 const cmdResults = ref<JobVO[]>([])
 const cmdCompanyResults = ref<CompanyVO[]>([])
 const cmdActiveIdx = ref(0)
+const cmdInputRef = ref<HTMLInputElement | null>(null)
+const cmdBodyRef = ref<HTMLElement | null>(null)
 const RECENT_SEARCH_KEY = 'ji_cmd_recent_v1'
 const recentSearches = ref<string[]>((() => {
   try {
@@ -356,16 +359,29 @@ function isCmdKeyActive(key: string): boolean {
   return cmdFlatItems.value[cmdActiveIdx.value]?.key === key
 }
 
+function scrollActiveCmdIntoView() {
+  nextTick(() => {
+    const activeRow = cmdBodyRef.value?.querySelector<HTMLElement>('.cmd-row.active')
+    activeRow?.scrollIntoView({ block: 'nearest' })
+  })
+}
+
 function onCmdInputKeydown(e: KeyboardEvent) {
   const len = cmdFlatItems.value.length
   if (e.key === 'ArrowDown') {
     e.preventDefault()
-    if (len > 0) cmdActiveIdx.value = (cmdActiveIdx.value + 1) % len
+    if (len > 0) {
+      cmdActiveIdx.value = (cmdActiveIdx.value + 1) % len
+      scrollActiveCmdIntoView()
+    }
     return
   }
   if (e.key === 'ArrowUp') {
     e.preventDefault()
-    if (len > 0) cmdActiveIdx.value = (cmdActiveIdx.value - 1 + len) % len
+    if (len > 0) {
+      cmdActiveIdx.value = (cmdActiveIdx.value - 1 + len) % len
+      scrollActiveCmdIntoView()
+    }
     return
   }
   if (e.key === 'Enter') {
@@ -379,6 +395,15 @@ function onCmdInputKeydown(e: KeyboardEvent) {
     }
   }
 }
+
+watch(cmdOpen, (open) => {
+  if (open) {
+    cmdActiveIdx.value = 0
+    nextTick(() => {
+      cmdInputRef.value?.focus()
+    })
+  }
+})
 
 // 未登录首屏顶栏：纯文字城市遥控导航（无胶囊外框）+ 滑动底线 + 重播开场动画入口
 const remoteCities = ['全国', '北京', '上海', '深圳', '杭州', '成都']
@@ -499,10 +524,19 @@ function openCmdPalette() {
 }
 
 function handleScroll() {
-  const scrolled = window.scrollY > 8
+  const y = window.scrollY
+  const scrolled = y > 8
   if (isScrolled.value !== scrolled) {
     isScrolled.value = scrolled
   }
+  const backTop = y > 420
+  if (showBackTop.value !== backTop) {
+    showBackTop.value = backTop
+  }
+}
+
+function scrollToTop() {
+  window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
 function handleVisibilityChange() {
@@ -913,6 +947,7 @@ async function handleLogout() {
         <div class="cmd-input-row">
           <el-icon class="cmd-icon"><Search /></el-icon>
           <input
+            ref="cmdInputRef"
             v-model="cmdQuery"
             type="text"
             class="cmd-input"
@@ -923,7 +958,7 @@ async function handleLogout() {
           <kbd class="cmd-esc" @click="cmdOpen = false">ESC</kbd>
         </div>
 
-        <div class="cmd-body">
+        <div ref="cmdBodyRef" class="cmd-body">
           <template v-if="cmdQuery.trim()">
             <template v-if="cmdResults.length">
               <div class="cmd-section-title">匹配在招岗位 {{ cmdLoading ? '· 检索中...' : '' }}</div>
@@ -1051,6 +1086,20 @@ async function handleLogout() {
       </router-view>
     </main>
 
+    <!-- 极简建筑风返回顶部按钮（避开沉浸式工作台与右下角音乐条） -->
+    <Transition name="ji-fab">
+      <button
+        v-if="showBackTop && !isImmersiveRoute"
+        type="button"
+        class="back-top-btn"
+        title="返回顶部"
+        aria-label="返回顶部"
+        @click="scrollToTop"
+      >
+        <el-icon><ArrowUp /></el-icon>
+      </button>
+    </Transition>
+
     <!-- 极简轻量单行页脚（沉浸式工作台与鉴权页隐藏页脚，消除多余外层滚动条） -->
     <footer v-if="!hideFooter" class="portal-footer">
       <div class="footer-bar">
@@ -1113,15 +1162,16 @@ async function handleLogout() {
   position: sticky;
   top: 0;
   z-index: 200;
-  background: rgba(250, 249, 245, 0.92);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: rgba(250, 249, 245, 0.9);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
   border-bottom: 1px solid rgba(20, 20, 19, 0.08);
-  transition: background-color 0.2s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.24s ease;
 }
 .portal-header.scrolled {
-  background: rgba(250, 249, 245, 0.98);
+  background: rgba(250, 249, 245, 0.96);
   border-bottom-color: rgba(20, 20, 19, 0.11);
+  box-shadow: 0 6px 20px -14px rgba(20, 20, 19, 0.14);
 }
 .header-grid {
   width: 100%;
@@ -1447,11 +1497,19 @@ async function handleLogout() {
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease, transform 0.12s var(--ji-ease-out), box-shadow 0.15s ease;
 }
 .cmd-trigger:hover {
   border-color: rgba(20, 20, 19, 0.28);
   color: var(--ji-ink);
+  box-shadow: 0 2px 8px -4px rgba(20, 20, 19, 0.1);
+}
+.cmd-trigger:active,
+.icon-action-btn:active,
+.ghost-btn:active,
+.solid-btn:active,
+.account-trigger:active {
+  transform: scale(0.97);
 }
 .cmd-ico {
   font-size: 14px;
@@ -1675,9 +1733,15 @@ async function handleLogout() {
 }
 .cmd-recent-chip:hover { border-color: var(--ji-ink); background: var(--ji-surface-soft); }
 .cmd-empty { padding: 18px 12px; font-size: 13px; color: var(--ji-text-secondary); text-align: center; }
-.cmd-row { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid transparent; background: transparent; border-radius: 6px; text-align: left; cursor: pointer; }
+.cmd-row {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 12px; border: 1px solid transparent; background: transparent; border-radius: 6px;
+  text-align: left; cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, transform 0.12s var(--ji-ease-out);
+}
 .cmd-row:hover,
-.cmd-row.active { background: #FAF8F3; border-color: rgba(20, 20, 19, 0.1); }
+.cmd-row.active { background: #FAF8F3; border-color: rgba(20, 20, 19, 0.11); }
+.cmd-row:active { transform: scale(0.99); }
 .cmd-row.ai-row { background: #FBF6F1; border-color: rgba(201, 100, 66, 0.18); margin-top: 2px; }
 .cmd-row.ai-row:hover,
 .cmd-row.ai-row.active { border-color: var(--ji-accent); }
@@ -1700,6 +1764,46 @@ async function handleLogout() {
 }
 
 .portal-main { flex: 1; }
+
+.back-top-btn {
+  position: fixed;
+  right: 24px;
+  bottom: 84px;
+  z-index: 160;
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  border: 1px solid rgba(20, 20, 19, 0.14);
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--ji-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  cursor: pointer;
+  box-shadow: 0 8px 22px -10px rgba(20, 20, 19, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s var(--ji-ease-out), box-shadow 0.18s ease;
+}
+.back-top-btn:hover {
+  background: var(--ji-ink);
+  border-color: var(--ji-ink);
+  color: #faf9f5;
+  transform: translateY(-2px);
+}
+.back-top-btn:active {
+  transform: translateY(0) scale(0.95);
+}
+.ji-fab-enter-active,
+.ji-fab-leave-active {
+  transition: opacity 0.2s var(--ji-ease-out), transform 0.2s var(--ji-ease-out);
+}
+.ji-fab-enter-from,
+.ji-fab-leave-to {
+  opacity: 0;
+  transform: translateY(8px) scale(0.94);
+}
 
 .portal-footer {
   background: #f5f4ef;

@@ -85,6 +85,7 @@ const currentSectionLabel = computed(() => {
             type="button"
             class="aside-link"
             :class="{ active: route.path === item.path }"
+            :aria-current="route.path === item.path ? 'page' : undefined"
             @click="router.push(item.path)"
           >
             <el-icon class="al-icon"><component :is="item.icon" /></el-icon>
@@ -204,11 +205,14 @@ const currentSectionLabel = computed(() => {
   cursor: pointer;
   text-align: left;
   white-space: nowrap;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.12s var(--ji-ease-out);
 }
 .aside-link:hover {
   background: var(--ji-surface-soft);
   color: var(--ji-ink);
+}
+.aside-link:active {
+  transform: scale(0.985);
 }
 .aside-link.active {
   background: var(--ji-surface-soft);
@@ -247,12 +251,15 @@ const currentSectionLabel = computed(() => {
   justify-content: center;
   gap: 7px;
   cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.12s var(--ji-ease-out);
 }
 .back-portal-btn:hover {
   background: var(--ji-ink);
   border-color: var(--ji-ink);
   color: #faf9f5;
+}
+.back-portal-btn:active {
+  transform: scale(0.98);
 }
 
 .admin-body {
@@ -267,9 +274,11 @@ const currentSectionLabel = computed(() => {
   z-index: 20;
   height: 64px;
   padding: 0 40px;
-  background: rgba(250, 249, 245, 0.94);
-  backdrop-filter: blur(12px);
+  background: rgba(250, 249, 245, 0.92);
+  backdrop-filter: blur(14px) saturate(135%);
+  -webkit-backdrop-filter: blur(14px) saturate(135%);
   border-bottom: 1px solid var(--ji-border);
+  box-shadow: 0 4px 16px -14px rgba(20, 20, 19, 0.12);
   display: flex;
   align-items: center;
   justify-content: space-between;

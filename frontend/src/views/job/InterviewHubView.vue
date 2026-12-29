@@ -22,6 +22,7 @@ const companyTabs = [
 ]
 
 const posts = ref<InterviewPost[]>([])
+const loading = ref(true)
 const companyOptions = ref<CompanyVO[]>([])
 const keyword = ref('')
 const roundFilter = ref('全部')
@@ -49,12 +50,15 @@ function mapDto(dto: InterviewPostDTO): InterviewPost {
 }
 
 async function fetchPosts() {
+  loading.value = true
   try {
     const list = await listInterviewsApi()
     posts.value = list.map(mapDto)
     saveInterviewPosts(posts.value)
   } catch {
     posts.value = loadInterviewPosts()
+  } finally {
+    loading.value = false
   }
 }
 
@@ -184,7 +188,20 @@ onMounted(async () => {
       </div>
     </div>
 
-    <div v-if="!filteredPosts.length" class="iv-empty">暂无符合条件的面经记录，点击右上角添加第一条复盘吧！</div>
+    <div v-if="loading" class="iv-list" aria-busy="true" aria-label="正在加载面经真题">
+      <div v-for="n in 3" :key="n" class="iv-card iv-skel-card">
+        <div class="ivsk-head">
+          <span class="ivsk-pill ji-shimmer" />
+          <span class="ivsk-title ji-shimmer" />
+          <span class="ivsk-badge ji-shimmer" />
+        </div>
+        <div class="ic-body">
+          <div class="ivsk-block ji-shimmer" />
+          <div class="ivsk-block ji-shimmer" />
+        </div>
+      </div>
+    </div>
+    <div v-else-if="!filteredPosts.length" class="iv-empty">暂无符合条件的面经记录，点击右上角添加第一条复盘吧！</div>
     <div v-else class="iv-list">
       <article v-for="p in filteredPosts" :key="p.id" class="iv-card">
         <div class="ic-head">
@@ -268,24 +285,56 @@ onMounted(async () => {
 .eyebrow { display: block; font-family: var(--ji-font-mono); font-size: 12px; font-weight: 600; letter-spacing: 0.12em; color: var(--ji-accent); margin-bottom: 6px; }
 .iv-header h1 { margin: 0 0 8px; font-family: var(--ji-font-serif); font-size: 34px; font-weight: 500; letter-spacing: -0.025em; color: var(--ji-ink); line-height: 1.15; }
 .iv-header p { margin: 0; font-size: 14.5px; color: var(--ji-text-secondary); }
-.iv-add-btn { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 18px; border-radius: 6px; border: 0; background: var(--ji-ink); color: #faf9f5; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.iv-add-btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 18px; border-radius: 6px; border: 0;
+  background: var(--ji-ink); color: #faf9f5; font-size: 13.5px; font-weight: 600; cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.12s var(--ji-ease-out);
+}
 .iv-add-btn:hover { background: var(--ji-accent); }
+.iv-add-btn:active { transform: scale(0.97); }
 
 .iv-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 22px; }
-.iv-search { display: flex; align-items: center; gap: 9px; height: 42px; padding: 0 14px; border-radius: 8px; background: #fff; border: 1px solid rgba(20,20,19,0.16); min-width: 340px; }
+.iv-search {
+  display: flex; align-items: center; gap: 9px; height: 42px; padding: 0 14px; border-radius: 8px;
+  background: #fff; border: 1px solid rgba(20,20,19,0.16); min-width: 340px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.iv-search:focus-within {
+  border-color: var(--ji-ink);
+  box-shadow: 0 0 0 3px rgba(20, 20, 19, 0.06);
+}
 .iv-search input { border: 0; outline: none; background: transparent; flex: 1; font-size: 14px; color: var(--ji-ink); }
 .iv-rounds { display: flex; gap: 7px; flex-wrap: wrap; }
-.round-pill { padding: 6px 14px; border-radius: 6px; border: 1px solid var(--ji-border); background: #fff; color: var(--ji-text-secondary); font-size: 13px; font-weight: 500; cursor: pointer; }
+.round-pill {
+  padding: 6px 14px; border-radius: 6px; border: 1px solid var(--ji-border); background: #fff;
+  color: var(--ji-text-secondary); font-size: 13px; font-weight: 500; cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.12s var(--ji-ease-out);
+}
 .round-pill:hover { border-color: var(--ji-border-strong); color: var(--ji-ink); }
+.round-pill:active { transform: scale(0.96); }
 .round-pill.active { background: var(--ji-ink); color: #faf9f5; border-color: var(--ji-ink); }
 
 .iv-empty { padding: 56px 0; text-align: center; color: var(--ji-text-secondary); font-size: 14.5px; background: #fff; border-radius: 10px; border: 1px solid var(--ji-border); }
 .iv-list { display: flex; flex-direction: column; gap: 18px; }
-.iv-card { padding: 26px 28px; border-radius: 10px; background: #fff; border: 1px solid var(--ji-border); }
+.iv-card {
+  padding: 26px 28px; border-radius: 10px; background: #fff; border: 1px solid var(--ji-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  transition: border-color var(--ji-dur-base) ease, box-shadow var(--ji-dur-base) ease;
+}
+.iv-card:hover {
+  border-color: rgba(20, 20, 19, 0.18);
+  box-shadow: var(--ji-shadow-hover);
+}
+.iv-skel-card { pointer-events: none; }
+.ivsk-head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+.ivsk-pill { width: 52px; height: 24px; border-radius: 4px; }
+.ivsk-title { width: 180px; height: 24px; border-radius: 4px; }
+.ivsk-badge { margin-left: auto; width: 92px; height: 24px; border-radius: 4px; }
+.ivsk-block { height: 96px; border-radius: 8px; }
 .ic-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
 .ic-left { display: flex; align-items: center; gap: 11px; flex-wrap: wrap; }
 .ic-round { padding: 3px 9px; border-radius: 4px; background: var(--ji-ink); color: #faf9f5; font-size: 12px; font-weight: 600; }
-.ic-left h3 { margin: 0; font-size: 18px; font-weight: 600; color: var(--ji-ink); cursor: pointer; }
+.ic-left h3 { margin: 0; font-size: 18px; font-weight: 600; color: var(--ji-ink); cursor: pointer; transition: color 0.14s ease; }
 .ic-left h3:hover { color: var(--ji-accent); }
 .ic-role { font-size: 13.5px; color: var(--ji-text-secondary); }
 .ic-badges { display: flex; gap: 7px; }
@@ -305,10 +354,17 @@ onMounted(async () => {
 .ic-foot { display: flex; justify-content: space-between; align-items: center; padding-top: 12px; border-top: 1px solid var(--ji-border); }
 .ic-meta { font-size: 13px; color: var(--ji-text-tertiary); }
 .ic-actions { display: flex; align-items: center; gap: 10px; }
-.like-btn { display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--ji-border-strong); background: #fff; color: var(--ji-text-secondary); font-size: 13px; cursor: pointer; }
+.like-btn {
+  display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 12px; border-radius: 6px;
+  border: 1px solid var(--ji-border-strong); background: #fff; color: var(--ji-text-secondary);
+  font-size: 13px; cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease, transform 0.12s var(--ji-ease-out);
+}
 .like-btn:hover { border-color: var(--ji-ink); color: var(--ji-ink); }
+.like-btn:active { transform: scale(0.95); }
 .like-btn.active { border-color: var(--ji-accent); color: var(--ji-accent-dark); background: var(--ji-accent-soft); }
-.del-btn { border: 0; background: transparent; color: #b91c1c; font-size: 13px; cursor: pointer; }
+.del-btn { border: 0; background: transparent; color: #b91c1c; font-size: 13px; cursor: pointer; transition: opacity 0.14s ease; }
+.del-btn:hover { opacity: 0.78; }
 
 @media (max-width: 900px) {
   .ic-body { grid-template-columns: 1fr; }

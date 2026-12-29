@@ -277,15 +277,34 @@ onMounted(async () => {
           <span>第 {{ query.page }} 页 · 每页 {{ query.size }} 条</span>
         </div>
 
-        <div class="job-directory">
-          <el-skeleton v-if="loading" :rows="10" animated style="padding: 20px" />
+        <div class="job-directory" :aria-busy="loading">
+          <div v-if="loading" class="job-skeleton-list" aria-label="正在加载岗位列表">
+            <div v-for="n in 6" :key="n" class="job-row-skeleton">
+              <div class="jrs-avatar ji-shimmer" />
+              <div class="jrs-main">
+                <div class="jrs-title ji-shimmer" />
+                <div class="jrs-meta ji-shimmer" />
+                <div class="jrs-tags">
+                  <span class="ji-shimmer" />
+                  <span class="ji-shimmer" />
+                  <span class="ji-shimmer" />
+                </div>
+              </div>
+              <div class="jrs-side">
+                <div class="jrs-sal ji-shimmer" />
+                <div class="jrs-date ji-shimmer" />
+              </div>
+            </div>
+          </div>
           <el-empty v-else-if="jobs.length === 0" description="未找到符合条件的岗位，请调整筛选条件" style="padding: 48px 0" />
           <template v-else>
             <article
               v-for="job in jobs"
               :key="job.id"
               class="job-row"
+              tabindex="0"
               @click="router.push(`/jobs/${job.id}`)"
+              @keydown.enter.self="router.push(`/jobs/${job.id}`)"
             >
               <div class="jr-avatar">{{ (job.companyName || 'J').slice(0, 1) }}</div>
 
@@ -352,20 +371,22 @@ onMounted(async () => {
         </div>
 
         <!-- 浮动岗位横向对比坞 -->
-        <div v-if="compareList.length" class="compare-dock">
-          <div class="cd-items">
-            <strong>对比 ({{ compareList.length }}/4)：</strong>
-            <span v-for="cj in compareList" :key="cj.id" class="cd-chip" @click="toggleCompare(cj)">
-              {{ cj.companyName }} ×
-            </span>
+        <Transition name="ji-dock">
+          <div v-if="compareList.length" class="compare-dock">
+            <div class="cd-items">
+              <strong>对比 ({{ compareList.length }}/4)：</strong>
+              <span v-for="cj in compareList" :key="cj.id" class="cd-chip" @click="toggleCompare(cj)">
+                {{ cj.companyName }} ×
+              </span>
+            </div>
+            <div class="cd-actions">
+              <button type="button" class="cd-clear" @click="compareList = []">清空</button>
+              <button type="button" class="cd-go" :disabled="compareList.length < 2" @click="compareModalOpen = true">
+                打开对比矩阵 →
+              </button>
+            </div>
           </div>
-          <div class="cd-actions">
-            <button type="button" class="cd-clear" @click="compareList = []">清空</button>
-            <button type="button" class="cd-go" :disabled="compareList.length < 2" @click="compareModalOpen = true">
-              打开对比矩阵 →
-            </button>
-          </div>
-        </div>
+        </Transition>
 
         <el-dialog v-model="compareModalOpen" title="岗位横向对比矩阵" width="880px" align-center append-to-body>
           <div class="cmp-table-wrap">
@@ -476,6 +497,7 @@ onMounted(async () => {
 }
 .search-input-wrap:focus-within {
   border-color: var(--ji-ink);
+  box-shadow: 0 0 0 3px rgba(20, 20, 19, 0.06);
 }
 .search-ico {
   color: var(--ji-text-tertiary);
@@ -514,9 +536,13 @@ onMounted(async () => {
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
+  transition: background-color 0.15s ease, transform 0.12s var(--ji-ease-out);
 }
 .search-submit:hover {
   background: var(--ji-accent);
+}
+.search-submit:active {
+  transform: scale(0.97);
 }
 
 .quick-strip {
@@ -535,11 +561,14 @@ onMounted(async () => {
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.12s var(--ji-ease-out);
 }
 .quick-chip:hover {
   background: var(--ji-surface-soft);
   color: var(--ji-ink);
+}
+.quick-chip:active {
+  transform: scale(0.96);
 }
 .quick-chip.active {
   background: var(--ji-ink);
@@ -653,7 +682,63 @@ onMounted(async () => {
   border-radius: 8px;
   overflow: hidden;
 }
+.job-row-skeleton {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) 160px;
+  gap: 16px;
+  padding: 20px 24px;
+  border-bottom: 1px solid rgba(20, 20, 19, 0.065);
+}
+.job-row-skeleton:last-child {
+  border-bottom: 0;
+}
+.jrs-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 6px;
+}
+.jrs-main {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.jrs-title {
+  width: 58%;
+  height: 20px;
+  border-radius: 4px;
+}
+.jrs-meta {
+  width: 74%;
+  height: 14px;
+  border-radius: 4px;
+}
+.jrs-tags {
+  display: flex;
+  gap: 6px;
+}
+.jrs-tags span {
+  width: 56px;
+  height: 20px;
+  border-radius: 4px;
+}
+.jrs-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+.jrs-sal {
+  width: 92px;
+  height: 22px;
+  border-radius: 4px;
+}
+.jrs-date {
+  width: 72px;
+  height: 14px;
+  border-radius: 4px;
+}
 .job-row {
+  position: relative;
   display: grid;
   grid-template-columns: 42px minmax(0, 1fr) 184px;
   align-items: start;
@@ -663,13 +748,32 @@ onMounted(async () => {
   cursor: pointer;
   content-visibility: auto;
   contain-intrinsic-size: auto 108px;
-  transition: background-color 0.14s ease;
+  transition: background-color 0.16s ease;
+}
+.job-row::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 14px;
+  bottom: 14px;
+  width: 2.5px;
+  border-radius: 0 2px 2px 0;
+  background: var(--ji-accent);
+  opacity: 0;
+  transform: scaleY(0.5);
+  transition: opacity 0.16s ease, transform 0.2s var(--ji-ease-out);
 }
 .job-row:last-child {
   border-bottom: 0;
 }
-.job-row:hover {
+.job-row:hover,
+.job-row:focus-visible {
   background: #faf9f5;
+}
+.job-row:hover::before,
+.job-row:focus-visible::before {
+  opacity: 1;
+  transform: scaleY(1);
 }
 .jr-avatar {
   width: 40px;
@@ -684,6 +788,11 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   justify-content: center;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+.job-row:hover .jr-avatar {
+  background: #ffffff;
+  border-color: var(--ji-border-strong);
 }
 .jr-main {
   min-width: 0;
@@ -698,6 +807,7 @@ onMounted(async () => {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  transition: color 0.15s ease;
 }
 .job-row:hover .jr-title-line h3 {
   color: var(--ji-accent);
@@ -803,6 +913,14 @@ onMounted(async () => {
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.12s var(--ji-ease-out);
+}
+.jr-cmp-btn:hover {
+  border-color: var(--ji-ink);
+  color: var(--ji-ink);
+}
+.jr-cmp-btn:active {
+  transform: scale(0.95);
 }
 .jr-cmp-btn.active {
   background: var(--ji-ink);
@@ -815,7 +933,9 @@ onMounted(async () => {
   margin-top: 16px;
   padding: 14px 20px;
   border-radius: 8px;
-  background: #141413;
+  background: rgba(20, 20, 19, 0.94);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   color: #faf9f5;
   border: 1px solid rgba(255, 255, 255, 0.12);
   display: flex;
@@ -824,13 +944,34 @@ onMounted(async () => {
   gap: 14px;
   flex-wrap: wrap;
   z-index: 40;
-  box-shadow: 0 12px 28px -12px rgba(20, 20, 19, 0.32);
+  box-shadow: 0 16px 36px -14px rgba(20, 20, 19, 0.42);
+}
+.ji-dock-enter-active,
+.ji-dock-leave-active {
+  transition: opacity 0.22s var(--ji-ease-out), transform 0.22s var(--ji-ease-out);
+}
+.ji-dock-enter-from,
+.ji-dock-leave-to {
+  opacity: 0;
+  transform: translateY(12px);
 }
 .cd-items { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
-.cd-chip { padding: 3px 9px; border-radius: 4px; background: rgba(255,255,255,0.12); cursor: pointer; font-size: 12px; }
+.cd-chip {
+  padding: 3px 9px; border-radius: 4px; background: rgba(255,255,255,0.12); cursor: pointer; font-size: 12px;
+  transition: background-color 0.14s ease, transform 0.12s var(--ji-ease-out);
+}
+.cd-chip:hover { background: rgba(255,255,255,0.22); }
+.cd-chip:active { transform: scale(0.96); }
 .cd-actions { display: flex; align-items: center; gap: 10px; }
-.cd-clear { border: 0; background: transparent; color: #b7b5ad; font-size: 12.5px; cursor: pointer; }
-.cd-go { height: 34px; padding: 0 16px; border-radius: 6px; border: 0; background: var(--ji-accent); color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; }
+.cd-clear { border: 0; background: transparent; color: #b7b5ad; font-size: 12.5px; cursor: pointer; transition: color 0.14s ease; }
+.cd-clear:hover { color: #faf9f5; }
+.cd-go {
+  height: 34px; padding: 0 16px; border-radius: 6px; border: 0; background: var(--ji-accent); color: #fff;
+  font-size: 13px; font-weight: 600; cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.12s var(--ji-ease-out);
+}
+.cd-go:hover:not(:disabled) { background: var(--ji-accent-dark); }
+.cd-go:active:not(:disabled) { transform: scale(0.97); }
 .cd-go:disabled { opacity: 0.45; cursor: not-allowed; }
 .cmp-table-wrap { overflow-x: auto; }
 .cmp-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }

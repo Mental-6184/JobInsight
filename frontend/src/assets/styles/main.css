@@ -42,8 +42,17 @@
 
   /* 克制层次：普通卡片零阴影，靠 1px 细线与表面色区分 */
   --ji-shadow-sm: none;
+  --ji-shadow-hover: 0 8px 22px -14px rgba(20, 20, 19, 0.14), 0 1px 3px rgba(20, 20, 19, 0.04);
   --ji-shadow-md: 0 4px 16px -8px rgba(20, 20, 19, 0.08);
-  --ji-shadow-pop: 0 14px 36px -12px rgba(20, 20, 19, 0.16);
+  --ji-shadow-pop: 0 18px 44px -14px rgba(20, 20, 19, 0.18), 0 2px 8px rgba(20, 20, 19, 0.05);
+
+  /* 统一动效与触感曲线 Token */
+  --ji-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ji-ease-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+  --ji-dur-fast: 120ms;
+  --ji-dur-base: 180ms;
+  --ji-dur-slow: 320ms;
+  --ji-ring-color: rgba(201, 100, 66, 0.28);
 
   /* Element Plus 全局暖纸炭黑覆盖 */
   --el-color-primary: #141413;
@@ -68,6 +77,8 @@
   --el-border-radius-base: 6px;
   --el-border-radius-small: 4px;
   --el-font-size-base: 14px;
+  --el-skeleton-color: #f1efe8;
+  --el-skeleton-to-color: #e6e2d8;
 }
 
 * {
@@ -76,8 +87,20 @@
 
 html {
   scroll-behavior: smooth;
+  scroll-padding-top: 84px;
   scrollbar-width: thin;
   scrollbar-color: rgba(20, 20, 19, 0.16) transparent;
+}
+
+::selection {
+  background: rgba(201, 100, 66, 0.18);
+  color: var(--ji-ink);
+}
+
+/* 键盘焦点可见性（WCAG 2.2 AA）：仅键盘触发，鼠标点击不干扰视觉 */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--ji-accent);
+  outline-offset: 2px;
 }
 
 /* 沉浸式全屏工作台锁定根滚动条，杜绝右侧多余外层灰条 */
@@ -188,6 +211,15 @@ a {
   border-radius: var(--ji-radius-sm);
   font-weight: 500;
   font-size: 13.5px;
+  transition:
+    background-color var(--ji-dur-fast) ease,
+    border-color var(--ji-dur-fast) ease,
+    color var(--ji-dur-fast) ease,
+    transform var(--ji-dur-fast) var(--ji-ease-out),
+    box-shadow var(--ji-dur-fast) ease;
+}
+.el-button:not(.is-disabled):not(.is-loading):active {
+  transform: scale(0.98);
 }
 .el-button.is-round {
   border-radius: var(--ji-radius-sm) !important;
@@ -198,6 +230,17 @@ a {
 .el-textarea__inner {
   border-radius: var(--ji-radius-input) !important;
   background-color: var(--ji-surface) !important;
+  transition:
+    box-shadow var(--ji-dur-base) ease,
+    border-color var(--ji-dur-base) ease,
+    background-color var(--ji-dur-base) ease !important;
+}
+.el-input__wrapper.is-focus,
+.el-select__wrapper.is-focused {
+  box-shadow: 0 0 0 1px var(--ji-ink) inset, 0 0 0 3px rgba(20, 20, 19, 0.06) !important;
+}
+.el-textarea__inner:focus {
+  box-shadow: 0 0 0 1px var(--ji-ink) inset, 0 0 0 3px rgba(20, 20, 19, 0.06) !important;
 }
 
 /* 修复 el-input-number 加减按钮边缘裁切 */
@@ -230,18 +273,40 @@ a {
 }
 .el-table td.el-table__cell {
   padding: 13px 0;
+  transition: background-color var(--ji-dur-fast) ease;
+}
+
+.el-overlay {
+  background-color: rgba(20, 20, 19, 0.32) !important;
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
 }
 
 .el-dialog,
 .el-drawer {
   background: var(--ji-surface) !important;
   border-radius: var(--ji-radius-lg) !important;
-  border: 1px solid var(--ji-border);
-  box-shadow: var(--ji-shadow-pop) !important;
+  border: 1px solid rgba(20, 20, 19, 0.12);
+  box-shadow: var(--ji-shadow-pop), inset 0 1px 0 rgba(255, 255, 255, 0.8) !important;
 }
 .el-drawer {
   border-top-right-radius: 0 !important;
   border-bottom-right-radius: 0 !important;
+}
+
+.el-pagination.is-background .el-pager li,
+.el-pagination.is-background .btn-prev,
+.el-pagination.is-background .btn-next {
+  border-radius: var(--ji-radius-sm) !important;
+  transition:
+    background-color var(--ji-dur-fast) ease,
+    color var(--ji-dur-fast) ease,
+    transform var(--ji-dur-fast) var(--ji-ease-out);
+}
+.el-pagination.is-background .el-pager li:not(.is-disabled):active,
+.el-pagination.is-background .btn-prev:not(:disabled):active,
+.el-pagination.is-background .btn-next:not(:disabled):active {
+  transform: scale(0.95);
 }
 
 .el-tag {
@@ -313,4 +378,29 @@ a {
 @keyframes jiFadeUp {
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes jiShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.ji-shimmer {
+  background: linear-gradient(90deg, #f2efe8 25%, #e8e4da 50%, #f2efe8 75%);
+  background-size: 200% 100%;
+  animation: jiShimmer 1.45s ease-in-out infinite;
+}
+
+/* 遵循系统「减弱动态效果」偏好（WCAG 2.2 / ui-ux-pro-max） */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

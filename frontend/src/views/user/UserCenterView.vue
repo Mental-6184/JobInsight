@@ -444,8 +444,10 @@ onMounted(() => {
               v-for="app in appsInColumn(col.key)"
               :key="app.id"
               class="kb-card"
+              :class="{ dragging: draggingAppId === app.id }"
               draggable="true"
               @dragstart="onDragStart(app.id)"
+              @dragend="draggingAppId = null; dragOverCol = ''"
             >
               <strong class="kb-title" @click="router.push(`/jobs/${app.jobId}`)">{{ app.jobTitle || '校招岗位' }}</strong>
               <div class="kb-comp">{{ app.companyName }} · {{ app.city || '全国' }}</div>
@@ -734,6 +736,7 @@ onMounted(() => {
   background: var(--ji-surface);
   border-radius: 10px;
   border: 1px solid var(--ji-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75);
   padding: 32px 36px;
   display: flex;
   justify-content: space-between;
@@ -790,14 +793,32 @@ onMounted(() => {
   content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--ji-ink);
 }
 
-.hub-panel { background: var(--ji-surface); border-radius: 10px; border: 1px solid var(--ji-border); padding: 26px 28px; }
+.hub-panel {
+  background: var(--ji-surface);
+  border-radius: 10px;
+  border: 1px solid var(--ji-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  padding: 26px 28px;
+}
 .app-cards-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
 .app-card {
   padding: 18px 20px; border-radius: 8px; background: var(--ji-bg);
   border: 1px solid var(--ji-border); display: flex; flex-direction: column; gap: 10px; min-width: 0;
+  transition: border-color var(--ji-dur-base) ease, background-color var(--ji-dur-base) ease, transform var(--ji-dur-base) var(--ji-ease-out), box-shadow var(--ji-dur-base) ease;
+}
+.app-card:hover {
+  background: #ffffff;
+  border-color: rgba(20, 20, 19, 0.22);
+  transform: translateY(-1.5px);
+  box-shadow: var(--ji-shadow-hover);
 }
 .ac-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-.ac-top strong { font-size: 15.5px; color: var(--ji-ink); cursor: pointer; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ac-top strong {
+  font-size: 15.5px; color: var(--ji-ink); cursor: pointer;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  transition: color 0.14s ease;
+}
+.ac-top strong:hover { color: var(--ji-accent); }
 .ac-sal { font-family: var(--ji-font-mono); font-size: 14px; font-weight: 700; color: var(--ji-accent); white-space: nowrap; }
 .ac-comp { font-size: 13px; color: var(--ji-text-secondary); }
 .ac-controls { margin-top: auto; padding-top: 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
@@ -921,21 +942,47 @@ onMounted(() => {
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.12s var(--ji-ease-out);
 }
 .kb-export-btn:hover {
   background: #141413;
   color: #ffffff;
   border-color: #141413;
 }
+.kb-export-btn:active {
+  transform: scale(0.96);
+}
 .kb-hint { font-size: 13px; color: var(--ji-text-tertiary); margin-bottom: 16px; }
 .kanban-board { display: grid; grid-template-columns: repeat(5, minmax(236px, 1fr)); gap: 14px; overflow-x: auto; padding-bottom: 6px; }
-.kb-col { background: var(--ji-bg); border: 1px solid var(--ji-border); border-radius: 8px; min-height: 280px; display: flex; flex-direction: column; transition: border-color 0.14s ease, background-color 0.14s ease; }
-.kb-col.over { border-color: var(--ji-accent); background: var(--ji-accent-soft); }
+.kb-col {
+  background: var(--ji-bg); border: 1px solid var(--ji-border); border-radius: 8px; min-height: 280px;
+  display: flex; flex-direction: column;
+  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+}
+.kb-col.over {
+  border-color: var(--ji-accent);
+  background: var(--ji-accent-soft);
+  box-shadow: 0 0 0 2px rgba(201, 100, 66, 0.16);
+}
 .kb-col-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--ji-border); font-size: 13.5px; color: var(--ji-ink); }
 .kb-col-head span { font-family: var(--ji-font-mono); font-size: 12px; color: var(--ji-text-tertiary); font-weight: 600; }
 .kb-col-body { padding: 10px; display: flex; flex-direction: column; gap: 10px; flex: 1; }
-.kb-card { padding: 14px 16px; border-radius: 8px; background: #ffffff; border: 1px solid var(--ji-border); cursor: grab; display: flex; flex-direction: column; gap: 7px; }
+.kb-card {
+  padding: 14px 16px; border-radius: 8px; background: #ffffff; border: 1px solid var(--ji-border);
+  cursor: grab; display: flex; flex-direction: column; gap: 7px;
+  transition: border-color 0.16s ease, transform 0.16s var(--ji-ease-out), box-shadow 0.16s ease, opacity 0.16s ease;
+}
+.kb-card:hover {
+  border-color: rgba(20, 20, 19, 0.24);
+  transform: translateY(-1.5px);
+  box-shadow: var(--ji-shadow-hover);
+}
+.kb-card.dragging {
+  opacity: 0.48;
+  border-style: dashed;
+  border-color: var(--ji-accent);
+  transform: scale(0.98);
+}
 .kb-card:active { cursor: grabbing; }
 .kb-title { font-size: 14px; font-weight: 600; color: var(--ji-ink); cursor: pointer; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .kb-title:hover { color: var(--ji-accent); }
