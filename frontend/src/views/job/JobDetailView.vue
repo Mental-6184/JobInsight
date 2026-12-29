@@ -8,6 +8,9 @@ import { calculateMatchApi, streamSsePost } from '@/api/ai'
 import { getAiqichaUrl, getQichachaUrl, getTianyanchaUrl } from '@/utils/company'
 import CompanyAiModal, { type CompanyLookupTarget } from '@/components/CompanyAiModal.vue'
 import JobFeedbackModal from '@/components/JobFeedbackModal.vue'
+import MorphButton from '@/components/ui/MorphButton.vue'
+import CopyPill from '@/components/ui/CopyPill.vue'
+import RollingNumber from '@/components/ui/RollingNumber.vue'
 import { useAuthStore } from '@/stores/auth'
 import { sanitizeHtml } from '@/utils/sanitize'
 import { formatDateTime, formatLocation } from '@/utils/format'
@@ -272,12 +275,6 @@ async function runAiMatch() {
   }
 }
 
-function copyReferralCode(code?: string) {
-  if (!code) return
-  navigator.clipboard?.writeText(code)
-  ElMessage.success(`已复制内推码：${code}`)
-}
-
 function openAnnouncement() {
   if (job.value?.announcementUrl) {
     window.open(job.value.announcementUrl, '_blank', 'noopener,noreferrer')
@@ -375,8 +372,11 @@ onUnmounted(() => {
               <div v-if="job.referralCode">
                 <span>内推码</span>
                 <strong>
-                  {{ job.referralCode }}
-                  <el-button link type="primary" size="small" @click="copyReferralCode(job.referralCode)">复制</el-button>
+                  <CopyPill
+                    :text="job.referralCode"
+                    size="sm"
+                    :toast-text="`已复制内推码：${job.referralCode}`"
+                  />
                 </strong>
               </div>
               <div v-if="job.applyMethod"><span>投递方式</span><strong>{{ job.applyMethod }}</strong></div>
@@ -402,22 +402,23 @@ onUnmounted(() => {
                 <el-icon><StarFilled v-if="job.favorited" /><Star v-else /></el-icon>
                 <span>{{ job.favorited ? '已收藏' : '收藏岗位' }}</span>
               </button>
-              <button
-                type="button"
-                class="btn-soft-pill"
-                :class="{ active: Boolean(job.applicationStatus) }"
-                :disabled="boardLoading"
+              <MorphButton
+                :state="boardLoading ? 'loading' : job.applicationStatus ? 'success' : 'idle'"
+                label="+ 加入投递看板"
+                loading-label="加入中..."
+                :success-label="job.applicationStatus ? `看板：${job.applicationStatus}` : '已加入看板'"
                 @click="addToBoard"
-              >
-                {{ job.applicationStatus ? `看板：${job.applicationStatus}` : '+ 加入投递看板' }}
-              </button>
+              />
               <button type="button" class="btn-ai-pill" :disabled="diagLoading" @click="runAiMatch">
                 <el-icon><MagicStick /></el-icon>
                 <span>{{ diagLoading ? 'AI 诊断中…' : 'AI 智能匹配诊断' }}</span>
               </button>
-              <button type="button" class="btn-soft-pill" :class="{ copied: copiedSummary }" @click="copyJobSummary">
-                {{ copiedSummary ? '✓ 已复制摘要' : '复制岗位摘要' }}
-              </button>
+              <MorphButton
+                :state="copiedSummary ? 'success' : 'idle'"
+                label="复制岗位摘要"
+                success-label="已复制摘要"
+                @click="copyJobSummary"
+              />
               <button type="button" class="btn-soft-pill" @click="openFeedback">
                 失效 / 纠错
               </button>
@@ -433,7 +434,7 @@ onUnmounted(() => {
 
           <div v-if="matchResult" class="surface-card match-card">
             <div class="match-header">
-              <span>AI 智能匹配诊断（综合得分：{{ matchResult.totalScore }} / 100）</span>
+              <span>AI 智能匹配诊断（综合得分：<RollingNumber :value="matchResult.totalScore" /> / 100）</span>
               <span class="match-mode-pill">{{ matchResult.aiAvailable ? 'LLM 增强' : '规则引擎' }}</span>
             </div>
             <div class="score-bars">

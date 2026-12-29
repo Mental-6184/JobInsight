@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Calendar, ArrowLeft, ArrowRight, CopyDocument, Download } from '@element-plus/icons-vue'
+import { Calendar, ArrowLeft, ArrowRight, Download } from '@element-plus/icons-vue'
 import { searchJobsApi, listCompaniesApi } from '@/api/job'
 import { listCampusTalksApi } from '@/api/content'
 import { useAuthStore } from '@/stores/auth'
@@ -9,6 +9,14 @@ import { downloadIcsFile, type CalendarExportEvent } from '@/utils/exportIcs'
 import { loadCampusTalks, type CampusTalkEvent } from '@/utils/campusTalkStore'
 import type { CompanyVO, JobVO } from '@/types/api'
 import { ElMessage } from 'element-plus'
+import SegmentedControl from '@/components/ui/SegmentedControl.vue'
+import CopyPill from '@/components/ui/CopyPill.vue'
+
+const calendarTabOptions = [
+  { label: '网申截止', value: 'calendar' },
+  { label: '宣讲双选', value: 'talks' },
+  { label: '热度榜与内推', value: 'referrals' }
+]
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -180,12 +188,6 @@ function nextMonth() {
   }
 }
 
-function copyCode(code?: string) {
-  if (!code) return
-  navigator.clipboard?.writeText(code)
-  ElMessage.success(`已复制内推码：${code}`)
-}
-
 onMounted(async () => {
   loading.value = true
   try {
@@ -230,17 +232,15 @@ onMounted(async () => {
           <el-icon><Download /></el-icon>
           <span>导出本月 .ics 日历</span>
         </button>
-        <div class="tab-switch">
-          <button type="button" :class="{ active: activeTab === 'calendar' }" @click="activeTab = 'calendar'">
-            <el-icon><Calendar /></el-icon> 网申截止
-          </button>
-          <button type="button" :class="{ active: activeTab === 'talks' }" @click="activeTab = 'talks'">
-            宣讲双选
-          </button>
-          <button type="button" :class="{ active: activeTab === 'referrals' }" @click="activeTab = 'referrals'">
-            热度榜与内推
-          </button>
-        </div>
+        <SegmentedControl
+          v-model="activeTab"
+          :options="calendarTabOptions"
+          aria-label="日历与内推频道切换"
+        >
+          <template #icon="{ option }">
+            <el-icon v-if="option.value === 'calendar'"><Calendar /></el-icon>
+          </template>
+        </SegmentedControl>
       </div>
     </header>
 
@@ -262,30 +262,32 @@ onMounted(async () => {
           <span v-for="w in ['日', '一', '二', '三', '四', '五', '六']" :key="w">{{ w }}</span>
         </div>
 
-        <div class="days-grid">
-          <button
-            v-for="c in calendarCells"
-            :key="c.dateStr"
-            type="button"
-            class="day-cell"
-            :class="{
-              empty: !c.inMonth,
-              selected: selectedDateStr === c.dateStr,
-              isToday: c.dateStr === todayStr,
-              hasJobs: c.count > 0
-            }"
-            :disabled="!c.inMonth"
-            @click="selectedDateStr = selectedDateStr === c.dateStr ? '' : c.dateStr"
-          >
-            <template v-if="c.inMonth">
-              <div class="d-top-row">
-                <span class="d-num">{{ c.day }}</span>
-                <span v-if="c.dateStr === todayStr" class="d-today-tag">今天</span>
-              </div>
-              <span v-if="c.count > 0" class="d-badge">{{ c.count }} 截止</span>
-            </template>
-          </button>
-        </div>
+        <Transition name="cal-month-fade" mode="out-in">
+          <div :key="`${viewYear}-${viewMonth}`" class="days-grid">
+            <button
+              v-for="c in calendarCells"
+              :key="c.dateStr"
+              type="button"
+              class="day-cell"
+              :class="{
+                empty: !c.inMonth,
+                selected: selectedDateStr === c.dateStr,
+                isToday: c.dateStr === todayStr,
+                hasJobs: c.count > 0
+              }"
+              :disabled="!c.inMonth"
+              @click="selectedDateStr = selectedDateStr === c.dateStr ? '' : c.dateStr"
+            >
+              <template v-if="c.inMonth">
+                <div class="d-top-row">
+                  <span class="d-num">{{ c.day }}</span>
+                  <span v-if="c.dateStr === todayStr" class="d-today-tag">今天</span>
+                </div>
+                <span v-if="c.count > 0" class="d-badge">{{ c.count }} 截止</span>
+              </template>
+            </button>
+          </div>
+        </Transition>
       </div>
 
       <aside class="ddl-panel">
@@ -366,9 +368,12 @@ onMounted(async () => {
               <strong>{{ rj.companyName }}</strong>
               <span>{{ rj.title }}</span>
             </div>
-            <button type="button" class="copy-btn" @click="copyCode(rj.referralCode)">
-              <el-icon><CopyDocument /></el-icon> {{ rj.referralCode }}
-            </button>
+            <CopyPill
+              v-if="rj.referralCode"
+              :text="rj.referralCode"
+              prefix="内推码"
+              :toast-text="`已复制内推码：${rj.referralCode}`"
+            />
           </div>
         </div>
       </div>
@@ -429,9 +434,16 @@ onMounted(async () => {
 .day-cell {
   height: 100px; padding: 10px; border-radius: 6px; border: 1px solid var(--ji-border);
   background: var(--ji-bg); display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; cursor: pointer;
-  transition: border-color 0.14s ease, background-color 0.14s ease;
+  transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.2s var(--ji-ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1)), box-shadow 0.18s ease;
 }
-.day-cell:hover:not(.empty) { border-color: var(--ji-border-strong); background: #ffffff; }
+.day-cell:hover:not(.empty) { border-color: var(--ji-border-strong); background: #ffffff; transform: translateY(-1px); }
+.day-cell:active:not(.empty) { transform: scale(0.97); }
+.cal-month-fade-enter-active,
+.cal-month-fade-leave-active {
+  transition: opacity 0.18s ease, transform 0.22s var(--ji-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.cal-month-fade-enter-from { opacity: 0; transform: translateY(6px); }
+.cal-month-fade-leave-to { opacity: 0; transform: translateY(-6px); }
 .day-cell.empty { background: transparent; border-color: transparent; cursor: default; }
 .day-cell.hasJobs { background: var(--ji-accent-soft); border-color: rgba(201,100,66,0.3); }
 .cal-nav-center { display: flex; align-items: center; gap: 12px; }

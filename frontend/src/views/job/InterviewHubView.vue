@@ -1,8 +1,20 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Plus, Search, Star } from '@element-plus/icons-vue'
+import { Plus, Search } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
+import SegmentedControl from '@/components/ui/SegmentedControl.vue'
+import SpringLikeButton from '@/components/ui/SpringLikeButton.vue'
+import SpringAccordion from '@/components/ui/SpringAccordion.vue'
+
+const roundSegmentOptions = [
+  { label: '全部', value: '全部' },
+  { label: '笔试', value: '笔试' },
+  { label: '一面', value: '一面' },
+  { label: '二面', value: '二面' },
+  { label: 'HR面', value: 'HR面' },
+  { label: 'OC/经验', value: 'OC/经验' }
+]
 import { listCompaniesApi } from '@/api/job'
 import {
   listInterviewsApi,
@@ -174,18 +186,12 @@ onMounted(async () => {
         <el-icon><Search /></el-icon>
         <input v-model="keyword" type="text" placeholder="搜索公司、岗位、考察知识点..." />
       </div>
-      <div class="iv-rounds">
-        <button
-          v-for="r in ['全部', '笔试', '一面', '二面', 'HR面', 'OC/经验']"
-          :key="r"
-          type="button"
-          class="round-pill"
-          :class="{ active: roundFilter === r }"
-          @click="roundFilter = r"
-        >
-          {{ r }}
-        </button>
-      </div>
+      <SegmentedControl
+        v-model="roundFilter"
+        :options="roundSegmentOptions"
+        size="sm"
+        aria-label="面试轮次筛选"
+      />
     </div>
 
     <div v-if="loading" class="iv-list" aria-busy="true" aria-label="正在加载面经真题">
@@ -225,19 +231,23 @@ onMounted(async () => {
             <label>笔试 / 面试真题</label>
             <p>{{ p.questions }}</p>
           </div>
-          <div v-if="p.advice" class="ic-block advice">
-            <label>复盘与避坑建议</label>
-            <p>{{ p.advice }}</p>
+          <div v-if="p.advice" class="ic-advice-wrap">
+            <SpringAccordion title="复盘与避坑建议" subtitle="展开查看" :default-open="true">
+              <p class="ic-advice-text">{{ p.advice }}</p>
+            </SpringAccordion>
           </div>
         </div>
 
         <div class="ic-foot">
           <span class="ic-meta">{{ p.author }} · {{ p.createdAt }}</span>
           <div class="ic-actions">
-            <button type="button" class="like-btn" :class="{ active: p.liked }" @click="toggleLike(p)">
-              <el-icon><Star /></el-icon>
-              <span>有用 ({{ p.likes }})</span>
-            </button>
+            <SpringLikeButton
+              :active="Boolean(p.liked)"
+              :count="p.likes"
+              label="有用"
+              active-label="已赞"
+              @click="toggleLike(p)"
+            />
             <button type="button" class="like-btn" @click="forwardToPlaza(p)">
               转发到广场
             </button>
@@ -281,6 +291,8 @@ onMounted(async () => {
 
 <style scoped>
 .iv-page { padding-top: 28px; padding-bottom: 84px; }
+.ic-advice-wrap { margin-top: 0; }
+.ic-advice-text { margin: 0; font-size: 13.5px; line-height: 1.7; color: var(--ji-ink-secondary, #5e5d59); white-space: pre-wrap; }
 .iv-header { display: flex; justify-content: space-between; align-items: flex-end; gap: 18px; flex-wrap: wrap; padding-bottom: 22px; border-bottom: 1px solid var(--ji-border); margin-bottom: 22px; }
 .eyebrow { display: block; font-family: var(--ji-font-mono); font-size: 12px; font-weight: 600; letter-spacing: 0.12em; color: var(--ji-accent); margin-bottom: 6px; }
 .iv-header h1 { margin: 0 0 8px; font-family: var(--ji-font-serif); font-size: 34px; font-weight: 500; letter-spacing: -0.025em; color: var(--ji-ink); line-height: 1.15; }

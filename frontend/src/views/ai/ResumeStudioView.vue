@@ -7,6 +7,8 @@ import { searchJobsApi } from '@/api/job'
 import { getWorkspaceDocApi, saveWorkspaceDocApi } from '@/api/content'
 import type { JobVO } from '@/types/api'
 import SectionSubTabs from '@/components/SectionSubTabs.vue'
+import SpringTagInput from '@/components/ui/SpringTagInput.vue'
+import RollingNumber from '@/components/ui/RollingNumber.vue'
 
 interface ResumeVersion {
   id: string
@@ -79,7 +81,54 @@ function loadResumes(): ResumeVersion[] {
 
 const resumes = ref<ResumeVersion[]>(loadResumes())
 const activeId = ref(resumes.value[0]?.id || '')
-const newSkillInput = ref('')
+const isDraggingFile = ref(false)
+const uploadedFileState = ref<{ name: string; status: 'idle' | 'parsing' | 'done' }>({
+  name: '',
+  status: 'idle'
+})
+const fileInputRef = ref<HTMLInputElement | null>(null)
+
+async function parseResumeFile(file: File) {
+  if (!activeResume.value) return
+  uploadedFileState.value = { name: file.name, status: 'parsing' }
+  try {
+    const text = await file.text()
+    const lower = text.toLowerCase()
+    const foundSkills = SKILL_BANK.filter((sk) => lower.includes(sk.toLowerCase().split(' / ')[0]))
+    if (foundSkills.length) {
+      const merged = Array.from(new Set([...activeResume.value.skills, ...foundSkills]))
+      activeResume.value.skills = merged
+    }
+    const cleanExcerpt = text.replace(/\r/g, '').trim().slice(0, 600)
+    if (cleanExcerpt && !activeResume.value.highlights.includes(cleanExcerpt.slice(0, 30))) {
+      activeResume.value.highlights = activeResume.value.highlights
+        ? `${activeResume.value.highlights}\n\n${cleanExcerpt}`
+        : cleanExcerpt
+    }
+    uploadedFileState.value = { name: file.name, status: 'done' }
+    ElMessage.success(
+      foundSkills.length
+        ? `已解析「${file.name}」，自动提取 ${foundSkills.length} 项技能关键词`
+        : `已导入「${file.name}」内容至项目亮点`
+    )
+  } catch {
+    uploadedFileState.value = { name: '', status: 'idle' }
+    ElMessage.error('读取文件失败，请上传 UTF-8 编码的 .txt 或 .md 简历文件')
+  }
+}
+
+function onFileDrop(e: DragEvent) {
+  isDraggingFile.value = false
+  const file = e.dataTransfer?.files?.[0]
+  if (file) parseResumeFile(file)
+}
+
+function onFilePicked(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (file) parseResumeFile(file)
+  input.value = ''
+}
 
 // 右侧岗位检索与一键诊断
 const jobQuery = ref('')
@@ -135,15 +184,6 @@ function toggleSkill(skill: string) {
   const idx = activeResume.value.skills.indexOf(skill)
   if (idx >= 0) activeResume.value.skills.splice(idx, 1)
   else activeResume.value.skills.push(skill)
-}
-
-function addCustomSkill() {
-  const val = newSkillInput.value.trim()
-  if (!val || !activeResume.value) return
-  if (!activeResume.value.skills.includes(val)) {
-    activeResume.value.skills.push(val)
-  }
-  newSkillInput.value = ''
 }
 
 function toggleCity(city: string) {
@@ -422,13 +462,41 @@ onMounted(() => {
             </button>
           </div>
           <div class="custom-skill-row">
-            <el-input v-model="newSkillInput" placeholder="输入自定义技能按回车添加..." @keyup.enter="addCustomSkill" />
-            <button type="button" class="add-mini-btn" @click="addCustomSkill">添加</button>
+            <SpringTagInput
+              v-model="activeResume.skills"
+              placeholder="输入自定义技能按回车"
+              add-label="自定义技能"
+              :max="24"
+            />
           </div>
         </div>
 
         <div class="form-section">
           <div class="sec-label">经历与优势</div>
+          <div
+            class="drop-upload-zone"
+            :class="{ dragging: isDraggingFile }"
+            @dragover.prevent="isDraggingFile = true"
+            @dragleave="isDraggingFile = false"
+            @drop.prevent="onFileDrop"
+            @click="fileInputRef?.click()"
+          >
+            <input
+              ref="fileInputRef"
+              type="file"
+              accept=".txt,.md,.markdown"
+              style="display: none"
+              @change="onFilePicked"
+            />
+            <div class="duz-title">拖拽简历文件到此处，或点击上传</div>
+            <div class="duz-sub">支持 .md / .txt 纯文本简历，自动识别技能栈并填充到亮点</div>
+          </div>
+          <div v-if="uploadedFileState.name" class="upload-state-bar" :class="uploadedFileState.status">
+            <span class="usb-name">{{ uploadedFileState.name }}</span>
+            <span class="usb-badge">
+              {{ uploadedFileState.status === 'parsing' ? '解析中...' : '✓ 已导入' }}
+            </span>
+          </div>
           <div class="f-item">
             <label>核心项目 / 实习亮点（建议用 STAR + 量化数据）</label>
             <el-input v-model="activeResume.highlights" type="textarea" :rows="4" placeholder="描述关键产出、技术栈与量化结果..." />
@@ -502,7 +570,7 @@ onMounted(() => {
                 />
               </svg>
               <div class="dc-ring-val">
-                <strong>{{ diagnostic.totalScore }}</strong>
+                <strong><RollingNumber :value="diagnostic.totalScore" /></strong>
                 <small>匹配分</small>
               </div>
             </div>
@@ -556,6 +624,43 @@ onMounted(() => {
 
 <style scoped>
 .resume-page { padding-top: 28px; padding-bottom: 84px; }
+
+.drop-upload-zone {
+  padding: 16px;
+  border-radius: 8px;
+  border: 1.5px dashed var(--ji-border-strong, #d5d2c5);
+  background: var(--ji-bg-subtle, #faf9f5);
+  text-align: center;
+  cursor: pointer;
+  margin-bottom: 12px;
+  transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.2s var(--ji-ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1));
+}
+.drop-upload-zone:hover,
+.drop-upload-zone.dragging {
+  border-color: var(--ji-accent, #c96442);
+  background: rgba(201, 100, 66, 0.04);
+  transform: scale(1.01);
+}
+.duz-title { font-size: 13px; font-weight: 600; color: var(--ji-ink, #141413); }
+.duz-sub { font-size: 12px; color: var(--ji-ink-muted, #87867f); margin-top: 3px; }
+.upload-state-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--ji-border, #e8e6dc);
+  background: #ffffff;
+  font-size: 12.5px;
+  margin-bottom: 12px;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+.upload-state-bar.done {
+  border-color: rgba(43, 107, 86, 0.35);
+  background: rgba(43, 107, 86, 0.06);
+}
+.usb-name { font-family: var(--ji-font-mono, 'JetBrains Mono', monospace); color: var(--ji-ink, #141413); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.usb-badge { font-weight: 600; color: var(--ji-emerald, #2b6b56); flex-shrink: 0; margin-left: 8px; }
 
 .rs-header {
   display: flex;

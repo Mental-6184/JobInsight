@@ -3,6 +3,10 @@ import { reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { confirmPasswordResetApi, sendPasswordResetCodeApi } from '@/api/auth'
 import CaptchaField from '@/components/CaptchaField.vue'
+import OtpCodeInput from '@/components/ui/OtpCodeInput.vue'
+import StepIndicator from '@/components/ui/StepIndicator.vue'
+
+const resetSteps = [{ label: '验证账号' }, { label: '重置密码' }]
 
 const props = defineProps<{ modelValue: boolean }>()
 const emit = defineEmits<{ (e: 'update:modelValue', v: boolean): void }>()
@@ -105,6 +109,7 @@ async function handleConfirm() {
     destroy-on-close
     @update:model-value="emit('update:modelValue', $event)"
   >
+    <StepIndicator :steps="resetSteps" :current="step" class="fp-steps" />
     <div v-if="step === 1" class="fp-body">
       <p class="fp-tip">输入您的用户名或已绑定邮箱，系统将向绑定邮箱发送 6 位一次性重置验证码。</p>
       <div class="fp-field">
@@ -138,7 +143,7 @@ async function handleConfirm() {
       />
       <div class="fp-field">
         <label>6 位邮箱验证码</label>
-        <el-input v-model="form.code" maxlength="6" placeholder="请输入 6 位数字验证码" size="large" />
+        <OtpCodeInput v-model="form.code" />
       </div>
       <div class="fp-field">
         <label>新密码（至少 6 位）</label>
@@ -157,6 +162,9 @@ async function handleConfirm() {
 </template>
 
 <style scoped>
+.fp-steps {
+  margin-bottom: 16px;
+}
 .fp-body {
   display: flex;
   flex-direction: column;

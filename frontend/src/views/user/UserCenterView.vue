@@ -20,12 +20,28 @@ import { useAuthStore } from '@/stores/auth'
 import { AVATAR_GROUPS, AVATAR_PRESETS, getSavedAvatar, saveLocalAvatar, type AvatarPreset } from '@/utils/avatars'
 import { detectIpGeo, type IpGeoInfo } from '@/utils/ipGeo'
 import UserAvatar from '@/components/UserAvatar.vue'
+import SegmentedControl from '@/components/ui/SegmentedControl.vue'
+import RollingNumber from '@/components/ui/RollingNumber.vue'
+import MorphButton from '@/components/ui/MorphButton.vue'
 import type { ApplicationVO, JobVO, NotificationItem, SubscriptionRule, UserProfileVO } from '@/types/api'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 const router = useRouter()
 const authStore = useAuthStore()
 const activeTab = ref('applications')
+const csvExportState = ref<'idle' | 'success'>('idle')
+const hubTabOptions = computed(() => [
+  { label: '投递进度看板', value: 'applications', badge: applications.value.length || undefined },
+  { label: '我的收藏夹', value: 'favorites', badge: favorites.value.length || undefined },
+  { label: '订阅与消息', value: 'subscriptions', badge: unreadCount.value ? `${unreadCount.value} 未读` : undefined },
+  { label: '简历画像、头像与偏好', value: 'profile' }
+])
+
+function copyAppBrief(app: ApplicationVO) {
+  const text = `【${app.companyName || '校招企业'}】${app.jobTitle || '校招岗位'}（${app.city || '全国'}）`
+  navigator.clipboard?.writeText(text)
+  ElMessage.success('已复制岗位摘要')
+}
 const profile = ref<UserProfileVO | null>(null)
 const favorites = ref<JobVO[]>([])
 const applications = ref<ApplicationVO[]>([])
@@ -289,6 +305,7 @@ function exportApplicationsCsv() {
   link.download = `jobinsight-applications-${new Date().toISOString().slice(0, 10)}.csv`
   link.click()
   URL.revokeObjectURL(url)
+  csvExportState.value = 'success'
   ElMessage.success(`已导出 ${applications.value.length} 条投递与复盘记录`)
 }
 
@@ -389,36 +406,36 @@ onMounted(() => {
       </div>
 
       <div class="hub-kpis">
-        <div class="hk-item"><strong>{{ applications.length }}</strong><span>看板追踪</span></div>
-        <div class="hk-item"><strong>{{ interviewingCount }}</strong><span>笔试/面试</span></div>
-        <div class="hk-item"><strong>{{ offerCount }}</strong><span>斩获 Offer</span></div>
-        <div class="hk-item"><strong>{{ favorites.length }}</strong><span>收藏岗位</span></div>
+        <div class="hk-item"><strong><RollingNumber :value="applications.length" /></strong><span>看板追踪</span></div>
+        <div class="hk-item"><strong><RollingNumber :value="interviewingCount" /></strong><span>笔试/面试</span></div>
+        <div class="hk-item"><strong><RollingNumber :value="offerCount" /></strong><span>斩获 Offer</span></div>
+        <div class="hk-item"><strong><RollingNumber :value="favorites.length" /></strong><span>收藏岗位</span></div>
       </div>
     </div>
 
-    <!-- 胶囊式切换导航 -->
+    <!-- 弹性滑动分段导航 -->
     <div class="hub-nav">
-      <button type="button" class="hn-btn" :class="{ active: activeTab === 'applications' }" @click="activeTab = 'applications'">
-        投递进度看板 ({{ applications.length }})
-      </button>
-      <button type="button" class="hn-btn" :class="{ active: activeTab === 'favorites' }" @click="activeTab = 'favorites'">
-        我的收藏夹 ({{ favorites.length }})
-      </button>
-      <button type="button" class="hn-btn" :class="{ active: activeTab === 'subscriptions' }" @click="activeTab = 'subscriptions'">
-        订阅与消息 ({{ unreadCount }} 未读)
-      </button>
-      <button type="button" class="hn-btn" :class="{ active: activeTab === 'profile' }" @click="activeTab = 'profile'">
-        简历画像、头像与偏好
-      </button>
+      <SegmentedControl
+        v-model="activeTab"
+        :options="hubTabOptions"
+        aria-label="个人工作台频道切换"
+      />
     </div>
 
     <!-- 1. Trello 风格拖拽投递进度看板 + 面试复盘笔记 -->
     <div v-if="activeTab === 'applications'" class="hub-panel">
       <div class="kb-hint-row">
         <div class="kb-hint">支持跨列拖拽卡片更新投递状态，点击「复盘笔记」记录笔试时间与面试问题</div>
-        <button v-if="applications.length" type="button" class="kb-export-btn" @click="exportApplicationsCsv">
-          导出 CSV 备份
-        </button>
+        <MorphButton
+          v-if="applications.length"
+          :state="csvExportState"
+          label="导出 CSV 备份"
+          success-label="已导出 CSV"
+          size="sm"
+          :auto-reset-ms="1800"
+          @click="exportApplicationsCsv"
+          @reset="csvExportState = 'idle'"
+        />
       </div>
       <div v-if="applications.length === 0" class="kb-empty-wrap">
         <el-empty description="暂无投递记录，前往岗位详情页点击「加入投递看板」即可开始拖拽管理">
@@ -454,7 +471,28 @@ onMounted(() => {
               <div v-if="app.notes" class="kb-note-preview">{{ app.notes }}</div>
               <div class="kb-foot">
                 <button type="button" class="ac-link" @click="openNoteModal(app)">复盘笔记</button>
-                <button type="button" class="ac-del" @click="removeApp(app.id)">移除</button>
+                <el-dropdown trigger="click" placement="bottom-end">
+                  <button type="button" class="kb-more-btn" title="更多操作">⋯</button>
+                  <template #dropdown>
+                    <el-dropdown-menu class="kb-ctx-menu">
+                      <el-dropdown-item @click="openNoteModal(app)">
+                        <span class="ctx-row"><span>编辑复盘</span><kbd>N</kbd></span>
+                      </el-dropdown-item>
+                      <el-dropdown-item @click="copyAppBrief(app)">
+                        <span class="ctx-row"><span>复制摘要</span><kbd>C</kbd></span>
+                      </el-dropdown-item>
+                      <el-dropdown-item v-if="app.status !== 'INTERVIEW'" @click="changeAppStatus(app, 'INTERVIEW')">
+                        <span class="ctx-row"><span>推进至面试</span><kbd>→</kbd></span>
+                      </el-dropdown-item>
+                      <el-dropdown-item v-if="app.status !== 'OFFER'" @click="changeAppStatus(app, 'OFFER')">
+                        <span class="ctx-row"><span>标记 Offer</span><kbd>✓</kbd></span>
+                      </el-dropdown-item>
+                      <el-dropdown-item divided @click="removeApp(app.id)">
+                        <span class="ctx-row danger"><span>移除记录</span><kbd>⌫</kbd></span>
+                      </el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
               </div>
             </div>
           </div>
@@ -988,7 +1026,20 @@ onMounted(() => {
 .kb-title:hover { color: var(--ji-accent); }
 .kb-comp { font-size: 12.5px; color: var(--ji-text-secondary); }
 .kb-note-preview { font-size: 12px; color: var(--ji-text-secondary); background: var(--ji-surface-soft); padding: 6px 9px; border-radius: 5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.kb-foot { display: flex; justify-content: space-between; padding-top: 6px; border-top: 1px solid var(--ji-border); }
+.kb-foot { display: flex; justify-content: space-between; align-items: center; padding-top: 6px; border-top: 1px solid var(--ji-border); }
+.kb-more-btn {
+  width: 26px; height: 24px; border-radius: 5px; border: 1px solid transparent; background: transparent;
+  color: var(--ji-text-tertiary); font-size: 15px; line-height: 1; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.kb-more-btn:hover { background: var(--ji-bg); border-color: var(--ji-border); color: var(--ji-ink); }
+.ctx-row { display: flex; align-items: center; justify-content: space-between; gap: 18px; min-width: 126px; font-size: 12.5px; }
+.ctx-row kbd {
+  font-family: var(--ji-font-mono); font-size: 11px; padding: 1px 5px; border-radius: 4px;
+  background: var(--ji-bg); border: 1px solid var(--ji-border); color: var(--ji-text-tertiary);
+}
+.ctx-row.danger { color: #b8442a; }
 .note-modal-sub { margin: 0 0 10px; font-size: 13px; color: var(--ji-text-secondary); }
 @media (max-width: 980px) { .forms-grid { grid-template-columns: 1fr; } .hub-kpis { border-left: 0; padding-left: 0; } }
 </style>

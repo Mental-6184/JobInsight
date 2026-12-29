@@ -8,7 +8,6 @@ import {
   Plus,
   Search,
   Share,
-  Star,
   User as UserIcon
 } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -36,6 +35,7 @@ import type {
 } from '@/types/api'
 import CommunitySubNav from '@/components/CommunitySubNav.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
+import SpringLikeButton from '@/components/ui/SpringLikeButton.vue'
 import EmojiPickerPopover from '@/components/EmojiPickerPopover.vue'
 
 const route = useRoute()
@@ -786,10 +786,13 @@ onMounted(() => {
           </div>
 
           <div class="post-foot">
-            <button type="button" class="pf-btn" :class="{ liked: p.liked }" @click="onToggleLike(p)">
-              <el-icon><Star /></el-icon>
-              <span>{{ p.liked ? '已赞' : '赞' }} {{ p.likeCount || 0 }}</span>
-            </button>
+            <SpringLikeButton
+              :active="Boolean(p.liked)"
+              :count="p.likeCount || 0"
+              label="赞"
+              active-label="已赞"
+              @click="onToggleLike(p)"
+            />
             <button type="button" class="pf-btn" @click="toggleComments(p)">
               <el-icon><ChatDotRound /></el-icon>
               <span>评论 {{ p.commentCount || 0 }}</span>

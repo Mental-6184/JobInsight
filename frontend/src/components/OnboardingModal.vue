@@ -4,6 +4,10 @@ import { ElMessage } from 'element-plus'
 import { updatePreferenceApi, updateProfileApi } from '@/api/auth'
 import { saveWorkspaceDocApi } from '@/api/content'
 import { createSubscriptionApi } from '@/api/track'
+import StepIndicator from '@/components/ui/StepIndicator.vue'
+import SpringTagInput from '@/components/ui/SpringTagInput.vue'
+
+const onboardingSteps = [{ label: '意向城市与方向' }, { label: '学历与技能' }, { label: '完成定制' }]
 
 defineProps<{ modelValue: boolean }>()
 const emit = defineEmits<{
@@ -92,6 +96,8 @@ async function finishOnboarding() {
       </div>
     </template>
 
+    <StepIndicator :steps="onboardingSteps" :current="step" class="ob-steps" />
+
     <div v-if="step === 1" class="ob-step">
       <p class="ob-desc">选择你最关注的意向城市（最多 4 个）与求职方向，我们将优先为你推送相关岗位。</p>
       <div class="ob-label">意向城市</div>
@@ -143,7 +149,7 @@ async function finishOnboarding() {
           </el-select>
         </div>
       </div>
-      <div class="ob-label">核心技能标签（最多 6 个）</div>
+      <div class="ob-label">核心技能标签（可点选或自定义添加，最多 8 个）</div>
       <div class="ob-chips">
         <button
           v-for="s in skillOptions"
@@ -151,11 +157,17 @@ async function finishOnboarding() {
           type="button"
           class="ob-chip"
           :class="{ active: form.skills.includes(s) }"
-          @click="toggleItem(form.skills, s, 6)"
+          @click="toggleItem(form.skills, s, 8)"
         >
           {{ s }}
         </button>
       </div>
+      <SpringTagInput
+        v-model="form.skills"
+        placeholder="输入自定义技能后回车"
+        add-label="自定义技能"
+        :max="8"
+      />
     </div>
 
     <div v-else class="ob-step">
@@ -185,6 +197,9 @@ async function finishOnboarding() {
 </template>
 
 <style scoped>
+.ob-steps {
+  margin-bottom: 16px;
+}
 .ob-head h3 {
   margin: 4px 0 0;
   font-size: 18px;

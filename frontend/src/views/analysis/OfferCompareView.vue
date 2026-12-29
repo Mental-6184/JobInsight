@@ -9,6 +9,7 @@ import { searchJobsApi } from '@/api/job'
 import { getWorkspaceDocApi, saveWorkspaceDocApi } from '@/api/content'
 import type { JobVO } from '@/types/api'
 import SectionSubTabs from '@/components/SectionSubTabs.vue'
+import RollingNumber from '@/components/ui/RollingNumber.vue'
 
 interface OfferItem {
   id: string
@@ -471,12 +472,13 @@ onUnmounted(() => {
         </div>
         <h2>{{ bestOffer.offer.company }} · {{ bestOffer.offer.city }}</h2>
         <p>
-          {{ bestOffer.offer.role }} · 税后现金约 <strong>{{ fmtWan(bestOffer.m.netCashAnnual) }}</strong> / 年 · 扣完房租生活费预计结余
-          <strong>{{ fmtWan(bestOffer.m.annualSavings) }}</strong> / 年
+          {{ bestOffer.offer.role }} · 税后现金约
+          <strong><RollingNumber :value="bestOffer.m.netCashAnnual / 10000" :decimals="2" suffix="万" /></strong> / 年 · 扣完房租生活费预计结余
+          <strong><RollingNumber :value="bestOffer.m.annualSavings / 10000" :decimals="2" suffix="万" /></strong> / 年
         </p>
       </div>
       <div class="wb-score">
-        <strong>{{ bestOffer.totalScore }}</strong>
+        <strong><RollingNumber :value="bestOffer.totalScore" /></strong>
         <span>综合评分</span>
       </div>
     </section>
@@ -514,11 +516,11 @@ onUnmounted(() => {
         <div class="result-hero">
           <div class="rh-main">
             <span>年度预计净结余</span>
-            <strong>{{ fmtWan(row.m.annualSavings) }}</strong>
+            <strong><RollingNumber :value="row.m.annualSavings / 10000" :decimals="2" suffix="万" /></strong>
           </div>
           <div class="rh-sub">
-            <div><span>税后现金</span><b>{{ fmtWan(row.m.netCashAnnual) }}</b></div>
-            <div><span>双边公积金</span><b class="teal">+{{ fmtWan(row.m.companyFundAnnual * 2) }}</b></div>
+            <div><span>税后现金</span><b><RollingNumber :value="row.m.netCashAnnual / 10000" :decimals="2" suffix="万" /></b></div>
+            <div><span>双边公积金</span><b class="teal"><RollingNumber :value="(row.m.companyFundAnnual * 2) / 10000" :decimals="2" prefix="+" suffix="万" /></b></div>
           </div>
         </div>
 
