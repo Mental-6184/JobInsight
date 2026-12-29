@@ -32,45 +32,52 @@ const route = useRoute()
 
 <style scoped>
 .ji-subtabs-bar {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 10px;
-  background: rgba(20, 20, 19, 0.045);
-  border: 1px solid rgba(20, 20, 19, 0.06);
-  margin-bottom: 16px;
+  width: 100%;
+  gap: 28px;
+  padding: 0;
+  border-bottom: 1px solid var(--ji-border);
+  margin-bottom: 26px;
   flex-wrap: wrap;
 }
 .ji-subtab {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 14px;
-  border-radius: 7px;
-  font-size: 13px;
+  gap: 7px;
+  padding: 10px 2px 13px;
+  font-size: 14.5px;
   font-weight: 500;
   color: var(--ji-text-secondary);
   white-space: nowrap;
-  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+  transition: color 0.15s ease;
 }
 .ji-subtab:hover {
   color: var(--ji-ink);
 }
 .ji-subtab.active {
-  background: #ffffff;
   color: var(--ji-ink);
   font-weight: 600;
-  box-shadow: 0 1px 2px rgba(20, 20, 19, 0.08), 0 0 0 1px rgba(20, 20, 19, 0.04);
+}
+.ji-subtab.active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--ji-ink);
 }
 .ji-subtab-badge {
   font-style: normal;
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: rgba(201, 100, 66, 0.12);
-  color: #c96442;
+  font-family: var(--ji-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: var(--ji-accent-soft);
+  color: var(--ji-accent-dark);
 }
 </style>

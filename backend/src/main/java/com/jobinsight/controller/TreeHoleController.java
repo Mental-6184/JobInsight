@@ -64,7 +64,7 @@ public class TreeHoleController {
     }
 
     @Operation(summary = "运营/管理员移除不当树洞便签")
-    @PreAuthorize("hasAnyRole('OPERATOR', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('OPERATOR', 'ADMIN', 'SUPER_ADMIN')")
     @DeleteMapping("/api/v1/admin/tree-hole/notes/{id}")
     public Result<Void> deleteNote(@PathVariable Long id) {
         treeHoleService.deleteNote(id);

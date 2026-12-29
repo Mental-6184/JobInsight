@@ -219,26 +219,25 @@ onMounted(async () => {
 <style scoped>
 .tut-section {
   margin-top: 0;
-  margin-bottom: 62px;
-  scroll-margin-top: 76px;
+  margin-bottom: 84px;
+  scroll-margin-top: 84px;
 }
 
-/* 与 LandingIntroView.vue 中 .split-showcase 完全一致的比例与间距 */
 .tut-split {
   display: grid;
-  grid-template-columns: 1.05fr 0.95fr;
-  gap: 44px;
+  grid-template-columns: 1.06fr 0.94fr;
+  gap: 52px;
   align-items: center;
 }
 
 .tut-media-frame {
   position: relative;
-  border-radius: 20px;
+  border-radius: 10px;
   overflow: hidden;
-  background: #0d1526;
-  border: 1px solid rgba(20, 20, 19, 0.1);
+  background: #141413;
+  border: 1px solid rgba(20, 20, 19, 0.16);
   aspect-ratio: 16 / 9;
-  box-shadow: 0 18px 42px -22px rgba(20, 20, 19, 0.25);
+  box-shadow: 0 10px 28px -18px rgba(20, 20, 19, 0.22);
   min-width: 0;
 }
 
@@ -247,34 +246,36 @@ onMounted(async () => {
   height: 100%;
   object-fit: cover;
   display: block;
-  background: #070d19;
+  background: #141413;
 }
 
-/* 右侧开放式文案：与 .ss-copy 保持像素级一致 */
 .tut-copy {
   min-width: 0;
 }
 
 .tut-tag {
   display: inline-block;
-  font-size: 11px;
-  font-weight: 700;
+  font-family: var(--ji-font-mono);
+  font-size: 12px;
+  font-weight: 600;
   letter-spacing: 0.12em;
-  color: #c96442;
-  margin-bottom: 10px;
+  color: var(--ji-accent);
+  margin-bottom: 12px;
 }
 
 .tut-copy h3 {
-  margin: 0 0 12px;
-  font-size: 26px;
-  line-height: 1.3;
-  letter-spacing: -0.02em;
+  margin: 0 0 14px;
+  font-family: var(--ji-font-serif);
+  font-size: 32px;
+  font-weight: 500;
+  line-height: 1.24;
+  letter-spacing: -0.025em;
   color: var(--ji-ink);
 }
 
 .tut-copy p {
-  margin: 0 0 16px;
-  font-size: 14.5px;
+  margin: 0 0 18px;
+  font-size: 15px;
   line-height: 1.75;
   color: var(--ji-text-secondary);
 }
@@ -289,15 +290,16 @@ onMounted(async () => {
   padding: 0 0 0 18px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  font-size: 13.5px;
+  gap: 9px;
+  font-size: 14.5px;
+  line-height: 1.6;
   color: var(--ji-ink);
 }
 
 .tut-nav-row {
-  margin-top: 18px;
-  padding-top: 14px;
-  border-top: 1px solid rgba(20, 20, 19, 0.08);
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--ji-border);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -308,65 +310,68 @@ onMounted(async () => {
 .tut-chapter-nums {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
 .tut-num-btn {
-  width: 28px;
-  height: 26px;
-  padding: 0;
-  border: 1px solid rgba(20, 20, 19, 0.1);
+  min-width: 36px;
+  height: 32px;
+  padding: 0 6px;
+  border: 1px solid var(--ji-border-strong);
   border-radius: 6px;
-  background: #faf9f5;
-  color: #5e5d59;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11px;
+  background: #ffffff;
+  color: var(--ji-text-secondary);
+  font-family: var(--ji-font-mono);
+  font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
   transition: all 0.14s ease;
 }
 .tut-num-btn:hover {
-  border-color: rgba(20, 20, 19, 0.35);
+  border-color: var(--ji-ink);
   color: var(--ji-ink);
 }
 .tut-num-btn.active {
-  background: #141413;
-  border-color: #141413;
+  background: var(--ji-ink);
+  border-color: var(--ji-ink);
   color: #faf9f5;
 }
 
 .tut-speeds {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
 }
 
 .tut-speed-btn {
-  height: 24px;
-  padding: 0 7px;
-  border: 0;
-  border-radius: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
   background: transparent;
-  color: #87867f;
-  font-size: 11.5px;
+  color: var(--ji-text-tertiary);
+  font-family: var(--ji-font-mono);
+  font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
   transition: all 0.14s ease;
 }
 .tut-speed-btn:hover {
   color: var(--ji-ink);
+  background: var(--ji-surface-soft);
 }
 .tut-speed-btn.active {
-  background: #fdf3ed;
-  color: #c96442;
+  background: var(--ji-accent-soft);
+  border-color: rgba(201, 100, 66, 0.25);
+  color: var(--ji-accent-dark);
   font-weight: 600;
 }
 
 @media (max-width: 900px) {
   .tut-split {
     grid-template-columns: 1fr;
-    gap: 24px;
+    gap: 28px;
   }
 }
 </style>

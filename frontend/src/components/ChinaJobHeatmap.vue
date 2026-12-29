@@ -618,17 +618,17 @@ defineExpose({ drillDownProvince, backToNational, highlightProvince, flyToUserIp
 <style scoped>
 .heatmap-shell {
   position: relative;
-  border-radius: 14px;
+  border-radius: 10px;
   overflow: hidden;
   background: #f2f0ea;
-  border: 1px solid rgba(20, 20, 19, 0.09);
+  border: 1px solid var(--ji-border);
   isolation: isolate;
 }
 .heatmap-shell.dark :deep(.leaflet-tile-pane) {
   filter: invert(92%) hue-rotate(186deg) brightness(0.76) contrast(1.08) saturate(0.72);
 }
 .heatmap-shell.dark {
-  background: #14161a;
+  background: #141413;
   border-color: rgba(255, 255, 255, 0.12);
 }
 .leaflet-canvas {
@@ -638,8 +638,8 @@ defineExpose({ drillDownProvince, backToNational, highlightProvince, flyToUserIp
 
 .heatmap-hud-left {
   position: absolute;
-  top: 12px;
-  left: 12px;
+  top: 14px;
+  left: 14px;
   z-index: 500;
   display: flex;
   align-items: center;
@@ -649,42 +649,41 @@ defineExpose({ drillDownProvince, backToNational, highlightProvince, flyToUserIp
 .breadcrumb-bar {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  height: 30px;
-  padding: 0 11px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.94);
+  gap: 8px;
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 6px;
+  background: rgba(250, 249, 245, 0.96);
   backdrop-filter: blur(10px);
-  border: 1px solid rgba(20, 20, 19, 0.1);
-  font-size: 12px;
-  box-shadow: 0 2px 8px rgba(20, 20, 19, 0.06);
+  border: 1px solid rgba(20, 20, 19, 0.12);
+  font-size: 13px;
 }
 .heatmap-shell.dark .breadcrumb-bar {
-  background: rgba(20, 21, 25, 0.9);
-  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(20, 20, 19, 0.92);
+  border-color: rgba(255, 255, 255, 0.16);
   color: #e2e0d9;
 }
-.crumb-btn { border: 0; background: transparent; color: #5e5d59; font-weight: 500; cursor: pointer; padding: 0; }
+.crumb-btn { border: 0; background: transparent; color: #575651; font-size: 13px; font-weight: 500; cursor: pointer; padding: 0; }
 .crumb-btn.active { color: #141413; font-weight: 600; }
 .heatmap-shell.dark .crumb-btn.active { color: #faf9f5; }
 .crumb-sep { color: #a8a7a1; }
 .crumb-current { font-weight: 600; color: #c96442; }
-.crumb-count { font-size: 11px; color: #5e5d59; font-variant-numeric: tabular-nums; }
+.crumb-count { font-family: var(--ji-font-mono); font-size: 12px; color: #575651; font-variant-numeric: tabular-nums; }
 .back-btn {
-  height: 30px; padding: 0 11px; border-radius: 8px; border: 0;
-  background: #141413; color: #faf9f5; font-size: 12px; font-weight: 500; cursor: pointer;
+  height: 34px; padding: 0 13px; border-radius: 6px; border: 0;
+  background: #141413; color: #faf9f5; font-size: 13px; font-weight: 500; cursor: pointer;
 }
 .back-btn:hover { background: #c96442; }
 :deep(.prov-jump-select .el-select__wrapper) {
-  height: 30px; min-height: 30px; border-radius: 8px !important;
-  background: rgba(255, 255, 255, 0.94);
-  box-shadow: 0 0 0 1px rgba(20, 20, 19, 0.1) inset;
+  height: 34px; min-height: 34px; border-radius: 6px !important;
+  background: rgba(250, 249, 245, 0.96);
+  box-shadow: 0 0 0 1px rgba(20, 20, 19, 0.12) inset;
 }
 
 .heatmap-hud-right {
   position: absolute;
-  top: 12px;
-  right: 12px;
+  top: 14px;
+  right: 14px;
   z-index: 500;
   display: flex;
   align-items: center;
@@ -694,148 +693,134 @@ defineExpose({ drillDownProvince, backToNational, highlightProvince, flyToUserIp
 .hud-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 30px;
-  padding: 0 9px;
-  border-radius: 8px;
-  border: 1px solid rgba(20, 20, 19, 0.1);
-  background: rgba(255, 255, 255, 0.94);
+  gap: 5px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 6px;
+  border: 1px solid rgba(20, 20, 19, 0.12);
+  background: rgba(250, 249, 245, 0.96);
   backdrop-filter: blur(10px);
-  color: #5e5d59;
-  font-size: 11.5px;
+  color: #575651;
+  font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
   text-decoration: none;
-  box-shadow: 0 2px 8px rgba(20, 20, 19, 0.06);
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 }
-.hud-btn:hover { color: #141413; border-color: rgba(20, 20, 19, 0.25); }
+.hud-btn:hover { color: #141413; border-color: rgba(20, 20, 19, 0.28); background: #ffffff; }
 .hud-btn.active { background: #141413; color: #faf9f5; border-color: #141413; }
-.heatmap-shell.dark .hud-btn { background: rgba(20, 21, 25, 0.9); color: #d6d4cd; border-color: rgba(255, 255, 255, 0.14); }
+.heatmap-shell.dark .hud-btn { background: rgba(20, 20, 19, 0.92); color: #d6d4cd; border-color: rgba(255, 255, 255, 0.16); }
 
 .hud-btn.ip-fly-btn {
-  color: #1d4ed8;
-  border-color: rgba(37, 99, 235, 0.28);
-  background: rgba(239, 246, 255, 0.94);
+  color: #faf9f5;
+  border-color: #141413;
+  background: #141413;
   font-weight: 600;
 }
 .hud-btn.ip-fly-btn:hover {
-  background: #2563eb;
+  background: #c96442;
   color: #ffffff;
-  border-color: #2563eb;
+  border-color: #c96442;
 }
 .heatmap-shell.dark .hud-btn.ip-fly-btn {
-  background: rgba(37, 99, 235, 0.2);
-  color: #93c5fd;
-  border-color: rgba(147, 197, 253, 0.35);
+  background: #c96442;
+  color: #faf9f5;
+  border-color: #c96442;
 }
 .theme-group {
   display: inline-flex;
   padding: 2px;
-  height: 30px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.94);
-  border: 1px solid rgba(20, 20, 19, 0.1);
-  box-shadow: 0 2px 8px rgba(20, 20, 19, 0.06);
+  height: 34px;
+  border-radius: 6px;
+  background: rgba(250, 249, 245, 0.96);
+  border: 1px solid rgba(20, 20, 19, 0.12);
 }
-.heatmap-shell.dark .hud-btn.ip-fly-btn {
-  color: #1d4ed8;
-  border-color: rgba(37, 99, 235, 0.28);
-  background: rgba(239, 246, 255, 0.94);
-  font-weight: 600;
+.heatmap-shell.dark .theme-group {
+  background: rgba(20, 20, 19, 0.92);
+  border-color: rgba(255, 255, 255, 0.16);
 }
-.hud-btn.ip-fly-btn:hover {
-  background: #2563eb;
-  color: #ffffff;
-  border-color: #2563eb;
-}
-.heatmap-shell.dark .hud-btn.ip-fly-btn {
-  background: rgba(37, 99, 235, 0.2);
-  color: #93c5fd;
-  border-color: rgba(147, 197, 253, 0.35);
-}
-.theme-group { background: rgba(20, 21, 25, 0.9); border-color: rgba(255, 255, 255, 0.14); }
 .theme-btn {
-  padding: 0 9px; border: 0; border-radius: 6px; background: transparent;
-  color: #5e5d59; font-size: 11.5px; font-weight: 500; cursor: pointer;
+  padding: 0 10px; border: 0; border-radius: 4px; background: transparent;
+  color: #575651; font-size: 12.5px; font-weight: 500; cursor: pointer;
 }
+.heatmap-shell.dark .theme-btn { color: #b7b5ad; }
 .theme-btn.active { background: #141413; color: #faf9f5; font-weight: 600; }
 .heatmap-shell.dark .theme-btn.active { background: #c96442; color: #faf9f5; }
 
 .wheel-toast {
   position: absolute;
   left: 50%;
-  top: 52px;
+  top: 56px;
   transform: translateX(-50%);
   z-index: 600;
-  padding: 6px 14px;
-  border-radius: 8px;
-  background: rgba(20, 20, 19, 0.88);
+  padding: 7px 15px;
+  border-radius: 6px;
+  background: rgba(20, 20, 19, 0.92);
   color: #faf9f5;
-  font-size: 11.5px;
+  font-size: 12.5px;
   pointer-events: none;
 }
 
 .heat-legend {
   position: absolute;
-  left: 12px;
-  bottom: 12px;
+  left: 14px;
+  bottom: 14px;
   z-index: 500;
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 6px 11px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.94);
+  gap: 12px;
+  padding: 8px 14px;
+  border-radius: 6px;
+  background: rgba(250, 249, 245, 0.96);
   backdrop-filter: blur(10px);
-  border: 1px solid rgba(20, 20, 19, 0.09);
-  font-size: 11px;
-  color: #5e5d59;
-  box-shadow: 0 2px 8px rgba(20, 20, 19, 0.06);
+  border: 1px solid rgba(20, 20, 19, 0.11);
+  font-family: var(--ji-font-mono);
+  font-size: 12px;
+  color: #575651;
 }
-.heatmap-shell.dark .heat-legend { background: rgba(20, 21, 25, 0.9); color: #d6d4cd; border-color: rgba(255, 255, 255, 0.14); }
-.hl-item { display: inline-flex; align-items: center; gap: 4px; }
-.hl-item i { display: inline-block; width: 12px; height: 9px; border-radius: 2px; border: 1px solid rgba(20,20,19,0.08); }
+.heatmap-shell.dark .heat-legend { background: rgba(20, 20, 19, 0.92); color: #d6d4cd; border-color: rgba(255, 255, 255, 0.16); }
+.hl-item { display: inline-flex; align-items: center; gap: 5px; }
+.hl-item i { display: inline-block; width: 14px; height: 10px; border-radius: 2px; border: 1px solid rgba(20,20,19,0.1); }
 
 .zoom-controls {
   position: absolute;
-  right: 12px;
-  bottom: 28px;
+  right: 14px;
+  bottom: 30px;
   z-index: 500;
   display: flex;
   flex-direction: column;
-  border-radius: 8px;
+  border-radius: 6px;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.94);
-  border: 1px solid rgba(20, 20, 19, 0.1);
-  box-shadow: 0 2px 8px rgba(20, 20, 19, 0.08);
+  background: rgba(250, 249, 245, 0.96);
+  border: 1px solid rgba(20, 20, 19, 0.12);
 }
-.heatmap-shell.dark .zoom-controls { background: rgba(20, 21, 25, 0.9); border-color: rgba(255, 255, 255, 0.14); }
+.heatmap-shell.dark .zoom-controls { background: rgba(20, 20, 19, 0.92); border-color: rgba(255, 255, 255, 0.16); }
 .zm-btn {
-  width: 32px; height: 30px; border: 0; background: transparent;
-  color: #141413; font-size: 15px; font-weight: 500; cursor: pointer; display: grid; place-items: center;
+  width: 34px; height: 32px; border: 0; background: transparent;
+  color: #141413; font-size: 16px; font-weight: 500; cursor: pointer; display: grid; place-items: center;
 }
 .heatmap-shell.dark .zm-btn { color: #faf9f5; }
-.zm-btn + .zm-btn { border-top: 1px solid rgba(20, 20, 19, 0.08); }
+.zm-btn + .zm-btn { border-top: 1px solid rgba(20, 20, 19, 0.09); }
 .zm-btn:hover { background: rgba(20, 20, 19, 0.06); }
 
 .geo-loading {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
-  padding: 8px 16px; border-radius: 8px; background: rgba(20, 20, 19, 0.9);
-  color: #faf9f5; font-size: 12.5px; z-index: 600;
+  padding: 9px 18px; border-radius: 6px; background: rgba(20, 20, 19, 0.92);
+  color: #faf9f5; font-size: 13px; z-index: 600;
 }
 </style>
 
 <style>
 .ji-leaflet-tip {
-  background: rgba(255, 255, 255, 0.97) !important;
-  border: 1px solid rgba(20, 20, 19, 0.1) !important;
-  border-radius: 10px !important;
-  padding: 10px 12px !important;
+  background: rgba(255, 255, 255, 0.98) !important;
+  border: 1px solid rgba(20, 20, 19, 0.14) !important;
+  border-radius: 8px !important;
+  padding: 11px 14px !important;
   box-shadow: 0 10px 26px rgba(20, 20, 19, 0.14) !important;
 }
 .ji-leaflet-tip.is-dark {
-  background: rgba(20, 21, 25, 0.96) !important;
-  border-color: rgba(255, 255, 255, 0.14) !important;
+  background: rgba(20, 20, 19, 0.96) !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
 }
 .ji-leaflet-tip::before {
   display: none !important;
@@ -845,7 +830,7 @@ defineExpose({ drillDownProvince, backToNational, highlightProvince, flyToUserIp
   background: transparent !important;
   border: 0 !important;
 }
-/* 全国视图：纤细暖陶土色微光枢纽点（告别大黑点） */
+/* 全国视图：纤细暖陶土色微光枢纽点 */
 .ji-city-dot {
   width: 9px;
   height: 9px;
@@ -861,29 +846,31 @@ defineExpose({ drillDownProvince, backToNational, highlightProvince, flyToUserIp
   box-shadow: 0 0 0 5px rgba(201, 100, 66, 0.32), 0 3px 10px rgba(20, 20, 19, 0.28);
 }
 
-/* 省份下钻视图：精致白边暖陶土数值胶囊 */
+/* 省份下钻视图：锐利矩形数据铭牌（去胶囊） */
 .ji-city-pill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0 7px;
-  border-radius: 999px;
-  background: #c96442;
-  color: #ffffff;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 4px;
+  background: #141413;
+  color: #faf9f5;
   border: 1.5px solid #ffffff;
-  box-shadow: 0 3px 10px rgba(140, 53, 27, 0.34);
-  font-size: 10.5px;
+  box-shadow: 0 3px 10px rgba(20, 20, 19, 0.28);
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 12px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   transition: transform 0.15s ease, background-color 0.15s ease;
 }
 .ji-city-pill:hover {
-  transform: scale(1.12);
-  background: #8c351b;
+  transform: scale(1.08);
+  background: #c96442;
 }
 
-/* 全球 IP 定位脉冲信标（支持国内与海外/代理节点） */
+/* 全球 IP 定位脉冲信标（暖纸炭黑 + 陶土红脉冲） */
 .ji-ip-beacon {
   position: relative;
   width: 18px;
@@ -896,9 +883,9 @@ defineExpose({ drillDownProvince, backToNational, highlightProvince, flyToUserIp
   width: 11px;
   height: 11px;
   border-radius: 50%;
-  background: #2563eb;
+  background: #c96442;
   border: 2px solid #ffffff;
-  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.55);
+  box-shadow: 0 2px 8px rgba(201, 100, 66, 0.55);
   z-index: 2;
 }
 .jib-ring {
@@ -906,22 +893,22 @@ defineExpose({ drillDownProvince, backToNational, highlightProvince, flyToUserIp
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  border: 2px solid rgba(37, 99, 235, 0.72);
+  border: 2px solid rgba(201, 100, 66, 0.72);
   animation: jiIpPulse 2s ease-out infinite;
 }
 .jib-label {
   position: absolute;
   left: 50%;
-  bottom: 20px;
+  bottom: 22px;
   transform: translateX(-50%);
   white-space: nowrap;
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: rgba(29, 78, 216, 0.94);
-  color: #ffffff;
-  font-size: 10.5px;
+  padding: 3px 9px;
+  border-radius: 4px;
+  background: #141413;
+  color: #faf9f5;
+  font-size: 12px;
   font-weight: 600;
-  box-shadow: 0 4px 12px rgba(29, 78, 216, 0.3);
+  box-shadow: 0 4px 12px rgba(20, 20, 19, 0.25);
   pointer-events: none;
 }
 @keyframes jiIpPulse {

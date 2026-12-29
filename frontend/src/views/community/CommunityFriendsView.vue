@@ -93,6 +93,11 @@ onMounted(loadAll)
         <h1>好友通讯录</h1>
         <p>搜索平台用户发起好友申请，通过后即可在「好友私聊」里一对一互发文字、图片、表情与 Offer 卡片。</p>
       </div>
+      <div class="fr-kpis">
+        <div class="fk-item"><strong>{{ friends.length }}</strong><span>我的好友</span></div>
+        <div class="fk-item" :class="{ accent: incoming.length > 0 }"><strong>{{ incoming.length }}</strong><span>待处理申请</span></div>
+        <div class="fk-item"><strong>{{ outgoing.length }}</strong><span>我发出的</span></div>
+      </div>
     </header>
 
     <div class="fr-grid">
@@ -214,49 +219,61 @@ onMounted(loadAll)
 <style scoped>
 .fr-shell { height: 100%; display: flex; flex-direction: column; overflow: hidden; }
 .fr-scroll { flex: 1; min-height: 0; overflow-y: auto; }
-.fr-scroll::-webkit-scrollbar { width: 6px; }
-.fr-scroll::-webkit-scrollbar-thumb { background: rgba(20, 20, 19, 0.14); border-radius: 999px; }
-.fr-scroll::-webkit-scrollbar-track { background: transparent; }
-.fr-page { padding: 22px 0 36px; }
-.eyebrow { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; color: #c96442; margin-bottom: 6px; }
-.fr-head { margin-bottom: 20px; }
-.fr-head h1 { margin: 0 0 6px; font-size: 28px; color: #141413; letter-spacing: -0.025em; }
-.fr-head p { margin: 0; font-size: 13.5px; color: #5e5d59; }
+.fr-page { padding: 32px 0 72px; }
+.eyebrow { display: inline-block; font-family: var(--ji-font-mono); font-size: 12px; font-weight: 600; letter-spacing: 0.12em; color: var(--ji-accent); margin-bottom: 6px; }
+.fr-head {
+  display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; flex-wrap: wrap;
+  padding-bottom: 22px; border-bottom: 1px solid var(--ji-border);
+  margin-bottom: 24px;
+}
+.fr-head h1 { margin: 0 0 8px; font-family: var(--ji-font-serif); font-size: 34px; font-weight: 500; color: var(--ji-ink); letter-spacing: -0.025em; line-height: 1.15; }
+.fr-head p { margin: 0; font-size: 14.5px; color: var(--ji-text-secondary); }
+.fr-kpis { display: flex; align-items: center; background: #ffffff; border: 1px solid var(--ji-border); border-radius: 8px; overflow: hidden; }
+.fk-item { padding: 12px 22px; border-right: 1px solid var(--ji-border); min-width: 102px; }
+.fk-item:last-child { border-right: 0; }
+.fk-item strong { display: block; font-size: 28px; font-weight: 600; letter-spacing: -0.025em; line-height: 1.05; color: var(--ji-ink); font-variant-numeric: tabular-nums; margin-bottom: 3px; }
+.fk-item.accent strong { color: var(--ji-accent); }
+.fk-item span { font-size: 12.5px; color: var(--ji-text-secondary); }
 
-.fr-grid { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 18px; align-items: start; }
-.fr-col { display: flex; flex-direction: column; gap: 14px; }
-.fr-panel { background: #fff; border: 1px solid rgba(20,20,19,0.085); border-radius: 16px; padding: 18px; }
-.fr-panel.highlight { border-color: rgba(201, 100, 66, 0.35); background: #fffcfa; }
-.fr-panel h3 { margin: 0 0 12px; font-size: 15px; color: #141413; }
+.fr-grid { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 22px; align-items: start; }
+.fr-col { display: flex; flex-direction: column; gap: 18px; }
+.fr-panel { background: #fff; border: 1px solid var(--ji-border); border-radius: 10px; padding: 24px; }
+.fr-panel.highlight { border-color: rgba(201, 100, 66, 0.35); border-left: 3px solid var(--ji-accent); }
+.fr-panel h3 { margin: 0 0 14px; font-size: 16.5px; font-weight: 600; color: var(--ji-ink); }
 
-.fr-search-head { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
-.fr-search-bar { display: flex; gap: 8px; }
+.fr-search-head { display: flex; flex-direction: column; gap: 12px; margin-bottom: 14px; }
+.fr-search-bar { display: flex; gap: 8px; align-items: center; }
 
-.fr-empty { padding: 26px 12px; text-align: center; font-size: 13px; color: #87867f; background: #faf9f5; border-radius: 10px; }
-.fr-list { display: flex; flex-direction: column; gap: 8px; }
+.fr-empty { padding: 32px 14px; text-align: center; font-size: 13.5px; color: var(--ji-text-tertiary); background: var(--ji-bg); border-radius: 8px; }
+/* 去除套娃灰盒，改用 Linear 精致细线清单行 */
+.fr-list { display: flex; flex-direction: column; }
 .fr-row {
-  display: flex; align-items: center; gap: 10px; padding: 10px 12px;
-  border-radius: 12px; background: #faf9f5; border: 1px solid rgba(20,20,19,0.05);
+  display: flex; align-items: center; gap: 12px; padding: 14px 10px;
+  border-bottom: 1px solid var(--ji-border); background: transparent;
+  transition: background-color 0.14s ease;
 }
+.fr-row:last-child { border-bottom: 0; }
+.fr-row:hover { background: var(--ji-bg); }
 .fr-meta { flex: 1; min-width: 0; }
-.fr-meta strong { display: block; font-size: 13.5px; color: #141413; }
-.fr-meta small { font-size: 11.5px; color: #87867f; }
-.fr-btns { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.fr-meta strong { display: block; font-size: 14.5px; color: var(--ji-ink); }
+.fr-meta small { font-size: 12.5px; color: var(--ji-text-tertiary); }
+.fr-btns { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .fb-ok {
-  height: 28px; padding: 0 11px; border: 0; border-radius: 7px; background: #141413; color: #faf9f5;
-  font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; white-space: nowrap;
+  height: 34px; padding: 0 14px; border: 0; border-radius: 6px; background: var(--ji-ink); color: #faf9f5;
+  font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap;
 }
-.fb-ok:hover { background: #c96442; }
+.fb-ok:hover { background: var(--ji-accent); }
 .fb-no {
-  height: 28px; padding: 0 11px; border: 1px solid rgba(20,20,19,0.14); border-radius: 7px; background: #fff;
-  color: #3d3d3a; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap;
+  height: 34px; padding: 0 14px; border: 1px solid var(--ji-border-strong); border-radius: 6px; background: #fff;
+  color: var(--ji-ink); font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap;
 }
+.fb-no:hover { background: var(--ji-surface-soft); }
 .fb-del {
-  width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: transparent;
-  color: #9b9991; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; padding: 0; border: 0; border-radius: 6px; background: transparent;
+  color: var(--ji-text-tertiary); cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
 }
 .fb-del:hover { background: #fef2f2; color: #b91c1c; }
-.fr-pending-txt { font-size: 11.5px; color: #87867f; }
+.fr-pending-txt { font-size: 12.5px; color: var(--ji-text-tertiary); }
 
 @media (max-width: 900px) { .fr-grid { grid-template-columns: 1fr; } }
 </style>

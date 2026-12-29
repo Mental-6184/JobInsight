@@ -107,14 +107,18 @@ defineExpose({
   display: block;
   font-size: 13px;
   font-weight: 500;
-  color: #444746;
-  margin-bottom: 7px;
+  color: var(--ji-text-secondary, #575651);
+  margin-bottom: 5px;
 }
 .captcha-row {
   display: grid;
-  grid-template-columns: 1fr 128px;
+  grid-template-columns: 1fr 122px;
   gap: 10px;
   align-items: center;
+}
+:deep(.captcha-input .el-input__wrapper) {
+  height: 40px;
+  border-radius: 8px !important;
 }
 :deep(.captcha-input .el-input__inner) {
   letter-spacing: 0.14em;
@@ -124,11 +128,11 @@ defineExpose({
 }
 .captcha-img-btn {
   position: relative;
-  width: 128px;
-  height: 48px;
+  width: 122px;
+  height: 40px;
   padding: 0;
-  border-radius: 12px;
-  border: 1px solid #d4d0c5;
+  border-radius: 8px;
+  border: 1px solid rgba(20, 20, 19, 0.16);
   background: #f4f1ea;
   overflow: hidden;
   cursor: pointer;

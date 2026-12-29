@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import * as echarts from '@/utils/echarts'
+import { JI_CHART_PALETTE, JI_CHART_COLORS, warmTooltip, warmAxisLabel, warmSplitLine } from '@/utils/echartsTheme'
 import { getStatsDashboardApi } from '@/api/stats'
 import { formatDateTime } from '@/utils/format'
 import type { StatsDashboardVO } from '@/types/api'
@@ -92,26 +93,29 @@ onMounted(async () => {
     const maxJobCount = Math.max(100, ...cityRows.map((i) => Number(i.jobCount || 0)))
     const maxAvgSalK = Math.max(15, ...cityRows.map((i) => (i.avgSalary ? Number(i.avgSalary) / 1000 : 0)))
 
-    // 1. 城市机会密度 vs 参考平均月薪双轴图（动态上限防止柱条/折线裁切）
+    // 1. 城市机会密度 vs 参考平均月薪双轴图
     initChart(
       citySalaryRef.value,
       {
-        tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-        legend: { top: 0, right: 10, textStyle: { color: '#5e5d59', fontSize: 12 } },
-        grid: { left: 56, right: 56, top: 44, bottom: 38 },
-        xAxis: { type: 'category', data: cityRows.map((i) => i.name), axisLabel: { color: '#5e5d59', rotate: 20 } },
+        tooltip: { ...warmTooltip('axis'), axisPointer: { type: 'shadow' } },
+        legend: { top: 0, right: 10, textStyle: { color: '#575651', fontSize: 12.5 } },
+        grid: { left: 56, right: 56, top: 48, bottom: 42 },
+        xAxis: { type: 'category', data: cityRows.map((i) => i.name), axisLabel: warmAxisLabel({ rotate: 18 }) },
         yAxis: [
           {
             type: 'value',
             name: '岗位数',
+            nameTextStyle: { color: '#7a7870', fontSize: 12 },
             max: Math.ceil((maxJobCount * 1.15) / 500) * 500,
-            splitLine: { lineStyle: { color: 'rgba(20,20,19,0.06)' } }
+            axisLabel: warmAxisLabel(),
+            splitLine: warmSplitLine()
           },
           {
             type: 'value',
             name: '均薪(K)',
+            nameTextStyle: { color: '#7a7870', fontSize: 12 },
             max: Math.ceil((maxAvgSalK * 1.25) / 5) * 5,
-            axisLabel: { formatter: (v: number) => `${v}K` },
+            axisLabel: warmAxisLabel({ formatter: (v: number) => `${v}K` }),
             splitLine: { show: false }
           }
         ],
@@ -119,10 +123,10 @@ onMounted(async () => {
           {
             name: '在招岗位数',
             type: 'bar',
-            barMaxWidth: 26,
+            barMaxWidth: 28,
             data: cityRows.map((i) => i.jobCount),
             itemStyle: {
-              borderRadius: [6, 6, 0, 0],
+              borderRadius: [3, 3, 0, 0],
               color: '#141413'
             }
           },
@@ -144,24 +148,24 @@ onMounted(async () => {
       }
     )
 
-    // 2. 企业性质分布与均薪对比（高区分度编辑色板，无重复蓝色）
+    // 2. 企业性质分布与均薪对比（暖纸出版色盘）
     const typeRows = (d.companyTypeDistribution?.length ? d.companyTypeDistribution : d.topIndustries).slice(0, 6)
     initChart(compTypeRef.value, {
       tooltip: {
-        trigger: 'item',
+        ...warmTooltip('item'),
         formatter: (p: any) => {
           const sal = p.data?.avgSalary ? `<br/>参考均薪：¥${(p.data.avgSalary / 1000).toFixed(1)}K` : ''
           return `<strong>${p.name}</strong><br/>岗位数：${p.value} (${p.percent}%)${sal}`
         }
       },
-      legend: { bottom: 0, textStyle: { fontSize: 11.5, color: '#5e5d59' } },
-      color: ['#141413', '#2563eb', '#0f766e', '#c96442', '#7c3aed', '#b45309'],
+      legend: { bottom: 0, textStyle: { fontSize: 12, color: '#575651' } },
+      color: JI_CHART_PALETTE,
       series: [
         {
           type: 'pie',
-          radius: ['46%', '72%'],
+          radius: ['48%', '74%'],
           center: ['50%', '43%'],
-          itemStyle: { borderRadius: 4, borderColor: '#fff', borderWidth: 2 },
+          itemStyle: { borderRadius: 3, borderColor: '#fff', borderWidth: 2 },
           label: { show: false },
           data: typeRows.map((i: any) => ({ name: i.name, value: i.value, avgSalary: i.avgSalary }))
         }
@@ -172,20 +176,20 @@ onMounted(async () => {
     initChart(
       salaryRef.value,
       {
-        tooltip: { trigger: 'axis' },
-        grid: { left: 48, right: 20, top: 24, bottom: 32 },
-        xAxis: { type: 'category', data: d.salaryDistribution.map((i) => i.name), axisLabel: { color: '#4b5563' } },
-        yAxis: { type: 'value', splitLine: { lineStyle: { color: '#f1f5f9' } } },
+        tooltip: warmTooltip('axis'),
+        grid: { left: 52, right: 20, top: 28, bottom: 36 },
+        xAxis: { type: 'category', data: d.salaryDistribution.map((i) => i.name), axisLabel: warmAxisLabel() },
+        yAxis: { type: 'value', axisLabel: warmAxisLabel(), splitLine: warmSplitLine() },
         series: [
           {
             type: 'bar',
             barMaxWidth: 36,
             data: d.salaryDistribution.map((i) => i.value),
             itemStyle: {
-              borderRadius: [10, 10, 0, 0],
+              borderRadius: [3, 3, 0, 0],
               color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                { offset: 0, color: '#4f46e5' },
-                { offset: 1, color: '#818cf8' }
+                { offset: 0, color: '#c96442' },
+                { offset: 1, color: '#e2a382' }
               ])
             }
           }
@@ -202,16 +206,16 @@ onMounted(async () => {
     initChart(
       skillRef.value,
       {
-        tooltip: { trigger: 'axis' },
-        grid: { left: 94, right: 24, top: 10, bottom: 25 },
-        xAxis: { type: 'value', splitLine: { lineStyle: { color: '#f1f5f9' } } },
-        yAxis: { type: 'category', data: skills.map((i) => i.name), axisLabel: { color: '#374151' } },
+        tooltip: warmTooltip('axis'),
+        grid: { left: 96, right: 24, top: 12, bottom: 28 },
+        xAxis: { type: 'value', axisLabel: warmAxisLabel(), splitLine: warmSplitLine() },
+        yAxis: { type: 'category', data: skills.map((i) => i.name), axisLabel: warmAxisLabel({ color: '#141413' }) },
         series: [
           {
             type: 'bar',
             barMaxWidth: 16,
             data: skills.map((i) => i.value),
-            itemStyle: { borderRadius: [0, 8, 8, 0], color: '#0284c7' }
+            itemStyle: { borderRadius: [0, 3, 3, 0], color: JI_CHART_COLORS.ink }
           }
         ]
       },
@@ -224,15 +228,15 @@ onMounted(async () => {
     initChart(
       catRef.value,
       {
-        tooltip: { trigger: 'item' },
-        legend: { bottom: 0, textStyle: { fontSize: 11.5, color: '#5e5d59' } },
-        color: ['#141413', '#2563eb', '#0f766e', '#c96442', '#7c3aed', '#b45309', '#64748b', '#059669'],
+        tooltip: warmTooltip('item'),
+        legend: { bottom: 0, textStyle: { fontSize: 12, color: '#575651' } },
+        color: JI_CHART_PALETTE,
         series: [
           {
             type: 'pie',
-            radius: ['42%', '70%'],
-            center: ['50%', '44%'],
-            itemStyle: { borderRadius: 6, borderColor: '#fff', borderWidth: 2 },
+            radius: ['46%', '72%'],
+            center: ['50%', '43%'],
+            itemStyle: { borderRadius: 3, borderColor: '#fff', borderWidth: 2 },
             label: { show: false },
             data: d.categoryDistribution.slice(0, 8)
           }
@@ -245,22 +249,22 @@ onMounted(async () => {
 
     // 6. 近 14 天岗位新增趋势
     initChart(trendRef.value, {
-      tooltip: { trigger: 'axis' },
-      grid: { left: 48, right: 20, top: 24, bottom: 32 },
-      xAxis: { type: 'category', data: d.dailyTrend.map((i) => i.date), axisLabel: { color: '#5f6368' } },
-      yAxis: { type: 'value', splitLine: { lineStyle: { color: '#f1f5f9' } } },
+      tooltip: warmTooltip('axis'),
+      grid: { left: 52, right: 24, top: 28, bottom: 36 },
+      xAxis: { type: 'category', data: d.dailyTrend.map((i) => i.date), axisLabel: warmAxisLabel() },
+      yAxis: { type: 'value', axisLabel: warmAxisLabel(), splitLine: warmSplitLine() },
       series: [
         {
           type: 'line',
           smooth: true,
           symbolSize: 7,
           data: d.dailyTrend.map((i) => i.count),
-          lineStyle: { width: 3, color: '#0f9d58' },
-          itemStyle: { color: '#0f9d58' },
+          lineStyle: { width: 2.5, color: '#c96442' },
+          itemStyle: { color: '#c96442' },
           areaStyle: {
             color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-              { offset: 0, color: 'rgba(15, 157, 88, 0.25)' },
-              { offset: 1, color: 'rgba(15, 157, 88, 0.01)' }
+              { offset: 0, color: 'rgba(201, 100, 66, 0.22)' },
+              { offset: 1, color: 'rgba(201, 100, 66, 0.01)' }
             ])
           }
         }
@@ -280,7 +284,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="ji-container dash-wrap">
+  <div class="ji-container--wide dash-wrap">
     <SectionSubTabs :items="analysisTabs" />
     <div class="dash-hero">
       <div>
@@ -433,189 +437,209 @@ onUnmounted(() => {
 
 <style scoped>
 .dash-wrap {
-  padding-top: 24px;
-  padding-bottom: 64px;
+  padding-top: 28px;
+  padding-bottom: 84px;
 }
 .dash-hero {
   background: #141413;
   color: #faf9f5;
-  border-radius: 18px;
-  padding: 28px 32px;
-  margin-bottom: 18px;
+  border-radius: 12px;
+  padding: 36px 40px;
+  margin-bottom: 22px;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 20px;
+  gap: 24px;
   flex-wrap: wrap;
 }
 .dash-eyebrow {
   display: inline-block;
-  font-size: 10.5px;
-  font-weight: 700;
+  font-family: var(--ji-font-mono);
+  font-size: 12px;
+  font-weight: 600;
   letter-spacing: 0.14em;
-  color: #93c5fd;
-  margin-bottom: 6px;
+  color: #e08b6a;
+  margin-bottom: 8px;
 }
 .dash-hero h1 {
-  margin: 0 0 6px;
-  font-size: 26px;
+  margin: 0 0 8px;
+  font-family: var(--ji-font-serif);
+  font-size: 36px;
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
 }
 .sub-note {
   margin: 0;
-  font-size: 13px;
-  color: #cbd5e1;
+  font-size: 14px;
+  color: #c2bfb6;
 }
 .dash-actions {
   display: flex;
   gap: 10px;
+  flex-wrap: wrap;
 }
 .da-btn {
-  height: 36px;
-  padding: 0 15px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  background: rgba(255, 255, 255, 0.08);
-  color: #ffffff;
-  font-size: 13px;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.06);
+  color: #faf9f5;
+  font-size: 13.5px;
   font-weight: 500;
   cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 .da-btn:hover {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.14);
 }
 .da-btn.primary {
-  background: #ffffff;
-  color: #141413;
-  border-color: #ffffff;
+  background: #c96442;
+  color: #ffffff;
+  border-color: #c96442;
   font-weight: 600;
 }
 .da-btn.primary:hover {
-  background: #f2f0ea;
+  background: #b85334;
 }
 
 .kpi-row {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 16px;
+  background: var(--ji-surface);
+  border-radius: 10px;
+  border: 1px solid var(--ji-border);
+  overflow: hidden;
+  margin-bottom: 20px;
 }
 .kpi-card {
-  background: var(--ji-surface);
-  border-radius: 22px;
-  border: 1px solid var(--ji-border);
-  box-shadow: var(--ji-shadow-sm);
-  padding: 18px 20px;
+  padding: 24px 28px;
+  border-right: 1px solid var(--ji-border);
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 8px;
+}
+.kpi-card:last-child {
+  border-right: 0;
 }
 .kpi-v {
-  font-size: 28px;
-  font-weight: 700;
+  font-size: 38px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
   color: var(--ji-ink);
   font-variant-numeric: tabular-nums;
 }
 .kpi-k {
-  font-size: 12.5px;
-  color: #5f6368;
-  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ji-text-secondary);
 }
 
 .insight-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 16px;
+  gap: 16px;
+  margin-bottom: 20px;
 }
 .insight-card {
-  background: var(--ji-surface-soft);
+  background: var(--ji-surface);
   border: 1px solid var(--ji-border);
-  border-radius: 14px;
-  padding: 18px 20px;
+  border-radius: 10px;
+  padding: 22px 24px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  transition: border-color 0.16s ease;
+  gap: 8px;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
 }
 .insight-card.clickable {
   cursor: pointer;
 }
 .insight-card.clickable:hover {
   border-color: var(--ji-border-strong);
+  background: #fcfbf8;
 }
 .ins-tag {
-  font-size: 11px;
-  font-weight: 700;
+  font-family: var(--ji-font-mono);
+  font-size: 12px;
+  font-weight: 600;
   letter-spacing: 0.04em;
-  color: #c96442;
+  color: var(--ji-accent);
 }
 .ins-val {
-  font-size: 17px;
-  color: #111827;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--ji-ink);
+  font-variant-numeric: tabular-nums;
 }
 .ins-desc {
   margin: 0;
-  font-size: 12px;
-  color: #4b5563;
-  line-height: 1.5;
+  font-size: 13px;
+  color: var(--ji-text-secondary);
+  line-height: 1.55;
 }
 
 .pulse-strips {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  margin-bottom: 18px;
+  gap: 12px;
+  margin-bottom: 24px;
 }
 .pulse-box {
   background: #ffffff;
-  border-radius: 18px;
+  border-radius: 10px;
   border: 1px solid var(--ji-border);
-  padding: 12px 18px;
+  padding: 15px 22px;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   flex-wrap: wrap;
 }
 .pb-label {
-  font-size: 12.5px;
-  font-weight: 700;
-  color: #111827;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ji-ink);
 }
 .pb-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 .pb-chip {
-  border: 1px solid rgba(20, 20, 19, 0.09);
-  padding: 4px 10px;
-  border-radius: 6px;
-  background: #faf9f5;
-  color: #141413;
-  font-size: 12px;
+  border: 1px solid var(--ji-border);
+  padding: 5px 12px;
+  border-radius: 4px;
+  background: var(--ji-bg);
+  color: var(--ji-ink);
+  font-size: 13px;
   font-weight: 500;
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
   transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 }
 .pb-chip:hover {
-  background: #141413;
-  border-color: #141413;
+  background: var(--ji-ink);
+  border-color: var(--ji-ink);
   color: #faf9f5;
 }
 .pb-note {
-  font-size: 12.5px;
-  color: #5f6368;
+  font-family: var(--ji-font-mono);
+  font-size: 13px;
+  color: var(--ji-text-secondary);
 }
 
 .chart-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 16px;
+  gap: 20px;
 }
 .chart-card {
   background: var(--ji-surface);
-  border-radius: 24px;
+  border-radius: 10px;
   border: 1px solid var(--ji-border);
-  box-shadow: var(--ji-shadow-sm);
-  padding: 22px 24px;
+  padding: 26px 28px;
   min-width: 0;
 }
 .chart-card.span-2 {
@@ -625,40 +649,57 @@ onUnmounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 10px;
-  margin-bottom: 14px;
+  gap: 12px;
+  margin-bottom: 18px;
 }
 .cc-head h3 {
-  margin: 0 0 3px;
-  font-size: 16.5px;
-  color: #111827;
+  margin: 0 0 4px;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--ji-ink);
 }
 .cc-head small {
-  font-size: 12px;
-  color: #5f6368;
+  font-size: 13px;
+  color: var(--ji-text-secondary);
 }
 .cc-badge {
-  font-size: 11px;
+  font-family: var(--ji-font-mono);
+  font-size: 12px;
   font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 5px;
+  padding: 3px 9px;
+  border-radius: 4px;
   background: var(--ji-surface-soft);
   color: var(--ji-text-secondary);
   white-space: nowrap;
 }
 .chart-box {
-  height: 300px;
+  height: 360px;
   width: 100%;
 }
 .chart-box.tall {
-  height: 330px;
+  height: 400px;
 }
 
+@media (max-width: 1080px) {
+  .kpi-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .kpi-card {
+    border-bottom: 1px solid var(--ji-border);
+  }
+  .insight-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 @media (max-width: 980px) {
   .kpi-row,
   .insight-grid,
   .chart-grid {
     grid-template-columns: 1fr;
+  }
+  .kpi-card {
+    border-right: 0;
   }
   .chart-card.span-2 {
     grid-column: span 1;

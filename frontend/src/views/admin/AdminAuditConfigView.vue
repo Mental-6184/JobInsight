@@ -96,7 +96,7 @@ onMounted(load)
           <el-switch
             v-if="isBooleanVal(c.configValue)"
             :model-value="c.configValue === 'true'"
-            active-color="#0f766e"
+            style="--el-switch-on-color: #2B6B56"
             @change="(val: any) => toggleBoolConfig(c, Boolean(val))"
           />
           <button v-else type="button" class="cfg-edit-btn" @click="editConfig(c)">
@@ -161,37 +161,58 @@ onMounted(load)
 </template>
 
 <style scoped>
-.adm-audit-page { display: flex; flex-direction: column; gap: 16px; }
-.aa-head h2 { margin: 0 0 3px; font-size: 20px; font-weight: 700; color: #141413; }
-.aa-head p { margin: 0; font-size: 13px; color: #5e5d59; }
+.adm-audit-page { display: flex; flex-direction: column; gap: 20px; }
+.aa-head {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--ji-border);
+}
+.aa-head h2 {
+  margin: 0 0 6px;
+  font-family: var(--ji-font-serif);
+  font-size: 28px;
+  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--ji-ink);
+}
+.aa-head p { margin: 0; font-size: 13.5px; color: var(--ji-text-secondary); }
 
-.cfg-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.cfg-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .cfg-card {
-  background: #ffffff; border: 1px solid rgba(20,20,19,0.085); border-radius: 13px; padding: 15px 18px;
-  display: flex; flex-direction: column; gap: 6px;
+  background: var(--ji-surface); border: 1px solid var(--ji-border); border-radius: 10px; padding: 20px 24px;
+  display: flex; flex-direction: column; gap: 10px;
 }
-.cfg-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-.cfg-key { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 13px; font-weight: 700; color: #141413; background: #f2f0ea; padding: 2px 8px; border-radius: 6px; }
+.cfg-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.cfg-key {
+  font-family: var(--ji-font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: #F4B084;
+  background: var(--ji-terminal-bg);
+  padding: 4px 10px;
+  border-radius: 4px;
+}
 .cfg-edit-btn {
-  padding: 4px 11px; border-radius: 7px; border: 1px solid rgba(20,20,19,0.14);
-  background: #faf9f5; color: #141413; font-size: 12px; font-weight: 600; cursor: pointer;
+  height: 32px;
+  padding: 0 12px; border-radius: 5px; border: 1px solid var(--ji-border-strong);
+  background: var(--ji-bg); color: var(--ji-ink); font-size: 12.5px; font-weight: 600; cursor: pointer;
 }
-.cfg-edit-btn:hover { background: #141413; color: #faf9f5; }
-.cfg-desc { margin: 0; font-size: 12.5px; color: #5e5d59; }
+.cfg-edit-btn:hover { background: var(--ji-ink); color: var(--ji-bg); border-color: var(--ji-ink); }
+.cfg-desc { margin: 0; font-size: 13px; line-height: 1.55; color: var(--ji-text-secondary); }
 
-.log-panel { background: #ffffff; border: 1px solid rgba(20,20,19,0.085); border-radius: 14px; padding: 16px 18px; }
-.lp-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
-.lp-head h3 { margin: 0; font-size: 15px; font-weight: 700; color: #141413; }
-.lp-tools { display: flex; gap: 8px; flex-wrap: wrap; }
+.log-panel { background: var(--ji-surface); border: 1px solid var(--ji-border); border-radius: 10px; padding: 22px 24px; }
+.lp-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.lp-head h3 { margin: 0; font-size: 16.5px; font-weight: 600; color: var(--ji-ink); }
+.lp-tools { display: flex; gap: 10px; flex-wrap: wrap; }
 
-.mono-time { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 12px; color: #5e5d59; font-variant-numeric: tabular-nums; }
-.mod-pill { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 5px; background: #f2f0ea; color: #141413; }
-.act-code { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11.5px; color: #2563eb; background: #eff6ff; padding: 2px 6px; border-radius: 4px; }
-.detail-txt { font-size: 12.5px; color: #3f3e3b; }
-.ip-txt { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11.5px; color: #87867f; }
-.res-pill { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
-.res-pill.ok { background: #ecfdf5; color: #0f766e; }
-.res-pill.err { background: #fef2f2; color: #b91c1c; }
+.mono-time { font-family: var(--ji-font-mono); font-size: 12.5px; color: var(--ji-text-secondary); font-variant-numeric: tabular-nums; }
+.mod-pill { font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 4px; background: var(--ji-surface-soft); color: var(--ji-ink); }
+.act-code { font-family: var(--ji-font-mono); font-size: 12px; font-weight: 600; color: #B85334; background: #FBF2EC; padding: 3px 8px; border-radius: 4px; }
+.detail-txt { font-size: 13px; color: var(--ji-ink); }
+.ip-txt { font-family: var(--ji-font-mono); font-size: 12px; color: var(--ji-text-tertiary); }
+.res-pill { font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 4px; }
+.res-pill.ok { background: #EDF5F1; color: #2B6B56; }
+.res-pill.err { background: #FEF2F2; color: #B91C1C; }
 
 @media (max-width: 900px) { .cfg-grid { grid-template-columns: 1fr; } }
 </style>

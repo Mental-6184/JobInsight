@@ -68,7 +68,7 @@ const meta = computed(() => {
 <template>
   <el-dialog
     v-model="visible"
-    width="680px"
+    width="760px"
     align-center
     class="ji-legal-dialog"
     :show-close="true"
@@ -235,113 +235,118 @@ const meta = computed(() => {
   gap: 8px;
 }
 .legal-eyebrow {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.14em;
-  color: #87867f;
+  color: var(--ji-text-tertiary);
 }
 .legal-title {
-  margin: 2px 0 6px;
-  font-size: 22px;
+  margin: 2px 0 8px;
+  font-family: var(--ji-font-serif);
+  font-size: 28px;
+  line-height: 1.18;
   font-weight: 600;
   letter-spacing: -0.02em;
-  color: #141413;
+  color: var(--ji-ink);
 }
 .legal-tabs {
-  display: inline-flex;
-  align-self: flex-start;
-  gap: 4px;
-  padding: 4px;
-  border-radius: 999px;
-  background: #f2f0ea;
-  border: 1px solid rgba(20, 20, 19, 0.06);
+  display: flex;
+  gap: 24px;
+  margin-top: 4px;
 }
 .legal-tab {
-  padding: 6px 14px;
+  position: relative;
+  padding: 8px 2px 12px;
   border: 0;
-  border-radius: 999px;
   background: transparent;
-  color: #5e5d59;
-  font-size: 12.5px;
+  color: var(--ji-text-secondary);
+  font-size: 14px;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.16s ease;
+  transition: color 0.16s ease;
 }
 .legal-tab:hover {
-  color: #141413;
+  color: var(--ji-ink);
 }
 .legal-tab.active {
-  background: #ffffff;
-  color: #141413;
+  color: var(--ji-ink);
   font-weight: 600;
-  box-shadow: 0 1px 4px rgba(20, 20, 19, 0.08);
+}
+.legal-tab.active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -15px;
+  height: 2px;
+  background: var(--ji-ink);
 }
 
 .legal-body {
-  max-height: min(60vh, 460px);
+  max-height: min(62vh, 500px);
   overflow-y: auto;
-  padding-right: 4px;
-  color: #3d3d3a;
-  font-size: 13.5px;
-  line-height: 1.72;
+  padding-right: 6px;
+  color: var(--ji-text-secondary);
+  font-size: 14.5px;
+  line-height: 1.8;
 }
 .legal-updated {
   display: inline-block;
-  margin-bottom: 14px;
-  padding: 3px 10px;
-  border-radius: 6px;
-  background: #f7f5ef;
-  border: 1px solid rgba(20, 20, 19, 0.06);
-  font-size: 12px;
-  color: #87867f;
+  margin-bottom: 16px;
+  padding: 4px 11px;
+  border-radius: 4px;
+  background: var(--ji-surface-soft);
+  border: 1px solid var(--ji-border);
+  font-size: 12.5px;
+  color: var(--ji-text-tertiary);
 }
 .legal-sec {
-  margin-bottom: 18px;
+  margin-bottom: 22px;
 }
 .legal-sec:last-child {
   margin-bottom: 0;
 }
 .legal-sec h3 {
-  margin: 0 0 8px;
-  font-size: 14.5px;
+  margin: 0 0 10px;
+  font-size: 16px;
   font-weight: 600;
-  color: #141413;
+  color: var(--ji-ink);
 }
 .legal-sec p {
   margin: 0;
 }
 .legal-sec ul {
   margin: 0;
-  padding-left: 18px;
+  padding-left: 20px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 .about-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin-top: 8px;
+  gap: 12px;
+  margin-top: 10px;
 }
 .about-card {
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: #faf9f5;
-  border: 1px solid rgba(20, 20, 19, 0.08);
+  padding: 16px 18px;
+  border-radius: 8px;
+  background: var(--ji-bg);
+  border: 1px solid var(--ji-border);
 }
 .about-card strong {
   display: block;
-  margin-bottom: 4px;
-  font-size: 13px;
-  color: #141413;
+  margin-bottom: 5px;
+  font-size: 14px;
+  color: var(--ji-ink);
 }
 .about-card p {
-  font-size: 12.5px;
-  line-height: 1.55;
-  color: #5e5d59;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ji-text-secondary);
 }
 .legal-link {
-  color: #c96442;
+  color: var(--ji-accent);
   font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -353,20 +358,21 @@ const meta = computed(() => {
   gap: 12px;
 }
 .legal-foot-note {
-  font-size: 12px;
-  color: #87867f;
+  font-size: 12.5px;
+  color: var(--ji-text-tertiary);
 }
 .legal-ok-btn {
-  border-radius: 999px;
-  padding: 0 22px;
-  height: 36px;
-  background: #141413;
-  border-color: #141413;
-  font-weight: 500;
+  border-radius: 6px;
+  padding: 0 24px;
+  height: 40px;
+  background: var(--ji-ink);
+  border-color: var(--ji-ink);
+  font-size: 13.5px;
+  font-weight: 600;
 }
 .legal-ok-btn:hover {
-  background: #000000;
-  border-color: #000000;
+  background: var(--ji-accent);
+  border-color: var(--ji-accent);
 }
 
 @media (max-width: 640px) {
@@ -379,20 +385,20 @@ const meta = computed(() => {
 <style>
 .ji-legal-dialog {
   max-width: calc(100vw - 32px) !important;
-  border-radius: 22px !important;
-  padding: 22px 24px 18px !important;
-  background: #fcfbf8 !important;
+  border-radius: 12px !important;
+  padding: 28px 30px 22px !important;
+  background: #FCFBF8 !important;
 }
 .ji-legal-dialog .el-dialog__header {
   padding-bottom: 14px;
   margin-right: 0;
-  border-bottom: 1px solid rgba(20, 20, 19, 0.08);
+  border-bottom: 1px solid rgba(20, 20, 19, 0.09);
 }
 .ji-legal-dialog .el-dialog__body {
-  padding: 18px 0 14px;
+  padding: 20px 0 16px;
 }
 .ji-legal-dialog .el-dialog__footer {
-  padding-top: 12px;
-  border-top: 1px solid rgba(20, 20, 19, 0.08);
+  padding-top: 14px;
+  border-top: 1px solid rgba(20, 20, 19, 0.09);
 }
 </style>

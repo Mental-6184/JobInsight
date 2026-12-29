@@ -1,36 +1,110 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Search, Bell, Refresh, ArrowLeft, ArrowRight, Compass, MagicStick } from '@element-plus/icons-vue'
-import { getMapDistributionApi, getStatsOverviewApi, type MapDistributionResponse } from '@/api/stats'
+import {
+  Search,
+  Bell,
+  Refresh,
+  MagicStick,
+  ChatDotRound
+} from '@element-plus/icons-vue'
+import {
+  getMapDistributionApi,
+  getStatsDashboardApi,
+  getStatsOverviewApi,
+  type MapDistributionResponse
+} from '@/api/stats'
 import { searchJobsApi, listCompaniesApi, getPublicNoticesApi, getJobFiltersApi } from '@/api/job'
+import { listCommunityPostsApi } from '@/api/community'
 import { detectIpGeo, getManualCityOverride, setManualCityOverride, type IpGeoInfo } from '@/utils/ipGeo'
 import { formatDateTime } from '@/utils/format'
-import type { CompanyVO, JobVO, StatsOverviewVO } from '@/types/api'
+import { loadInterviewPosts, type InterviewPost } from '@/utils/interviewStore'
+import { loadCampusTalks, type CampusTalkEvent } from '@/utils/campusTalkStore'
+import type {
+  CommunityPostItem,
+  CompanyVO,
+  JobVO,
+  StatsDashboardVO,
+  StatsOverviewVO
+} from '@/types/api'
 import ChinaJobHeatmap from '@/components/ChinaJobHeatmap.vue'
 import NoticeModal, { type NoticeItem } from '@/components/NoticeModal.vue'
 import CompanyCard from '@/components/CompanyCard.vue'
 import CompanyAiModal, { type CompanyLookupTarget } from '@/components/CompanyAiModal.vue'
+import UserAvatar from '@/components/UserAvatar.vue'
 
 const router = useRouter()
 const keyword = ref('')
 const loading = ref(true)
 const mapLoading = ref(true)
 const overview = ref<StatsOverviewVO | null>(null)
-const latestJobs = ref<JobVO[]>([])
+const dashboard = ref<StatsDashboardVO | null>(null)
+
+// 顶部滚动条实时数据池
+const salaryPool = ref<JobVO[]>([])
+const freshPool = ref<JobVO[]>([])
+
+const aiQuickPrompts: Array<{ label: string; agent: string; prompt: string }> = [
+  {
+    label: '简历匹配诊断',
+    agent: 'RESUME_MATCH',
+    prompt: '请结合我的简历与当前在招校招岗位，评估匹配度并推荐最适合投递的 5 个方向。'
+  },
+  {
+    label: '筛高薪央国企',
+    agent: 'JOB_SEARCH',
+    prompt: '请从当前已核验在招库中，筛选薪资明确且口碑较好的央国企与研发类校招岗位。'
+  },
+  {
+    label: '冲刺面试清单',
+    agent: 'CAREER_PLAN',
+    prompt: '请为我制定一份未来两周的校招投递与高频技术面试冲刺准备清单。'
+  }
+]
+
+function launchAiQuick(item: { agent: string; prompt: string }) {
+  router.push({
+    path: '/ai',
+    query: { agent: item.agent, autoSend: '1', prompt: item.prompt }
+  })
+}
+
+// 地图下方：实时后端驱动岗位探索工作台
+const explorerLoading = ref(false)
+const explorerJobs = ref<JobVO[]>([])
+const explorerTotal = ref(0)
+const explorerPage = ref(1)
+const activeJobTab = ref('ALL')
+const explorerSort = ref<'verified_desc' | 'publish_desc' | 'salary_desc'>('verified_desc')
+
+// 地图下方：三维实时校招脉搏矩阵
+const rankMode = ref<'citySalary' | 'category'>('citySalary')
+const livePosts = ref<CommunityPostItem[]>([])
+const latestInterviews = ref<InterviewPost[]>(
+  loadInterviewPosts()
+    .filter((p) => (p.status || 'PUBLISHED') === 'PUBLISHED')
+    .slice(0, 3)
+)
+const upcomingTalks = ref<CampusTalkEvent[]>(
+  loadCampusTalks()
+    .filter((t) => (t.status || 'PUBLISHED') === 'PUBLISHED')
+    .slice(0, 3)
+)
+
+// 重点招聘单位（支持行业/性质实时切换）
 const hotCompanies = ref<CompanyVO[]>([])
+const activeCompFilter = ref('ALL')
+const companyLoading = ref(false)
 const companyJobsMap = ref<Record<number, JobVO[]>>({})
 const companyJobsLoading = ref(false)
 const aiModalOpen = ref(false)
 const aiModalCompany = ref<CompanyLookupTarget | null>(null)
+
 const hotCities = ref<string[]>([])
 const notices = ref<NoticeItem[]>([])
 const activeNoticeIdx = ref(0)
 const noticeModalOpen = ref(false)
 const mapData = ref<MapDistributionResponse | null>(null)
-const activeJobTab = ref('ALL')
-const activeSpotlightIdx = ref(0)
-const spotlightPaused = ref(false)
 
 // IP 定位与附近岗位优先推荐
 const ipInfo = ref<IpGeoInfo | null>(null)
@@ -43,59 +117,166 @@ const cityPickerOpen = ref(false)
 
 const effectiveNearbyCity = computed(() => nearbyCity.value || fallbackCity.value || ipInfo.value?.city || '北京')
 
-let spotlightTimer = 0
 let noticeTimer = 0
 
-const jobTabs = [
-  { key: 'ALL', label: '全部机会' },
-  { key: '27届秋招', label: '27届秋招' },
-  { key: '实习', label: '实习机会' },
-  { key: '央国企', label: '央国企 / 银行' },
-  { key: '事业单位', label: '事业单位' },
-  { key: '民企', label: '民企 / 外企' }
-]
-
-const filteredJobs = computed(() => {
-  if (activeJobTab.value === 'ALL') return latestJobs.value.slice(0, 9)
-  return latestJobs.value
-    .filter((job) => {
-      if (activeJobTab.value === '27届秋招') return (job.recruitBatch || '').includes('秋招')
-      if (activeJobTab.value === '实习') return (job.recruitBatch || '').includes('实习')
-      if (activeJobTab.value === '央国企') return ['央国企', '银行'].includes(job.companyType || '')
-      if (activeJobTab.value === '事业单位') return job.companyType === '事业单位'
-      if (activeJobTab.value === '民企') return ['民企', '外企', '外企/合资', '民营企业'].includes(job.companyType || '')
-      return true
-    })
-    .slice(0, 9)
-})
-
-const spotlightList = computed(() => latestJobs.value.slice(0, 10))
-
-const spotlightJob = computed(() => {
-  if (!spotlightList.value.length) return null
-  return spotlightList.value[activeSpotlightIdx.value % spotlightList.value.length]
-})
-
-const upcomingSpotlightJobs = computed(() => {
-  const list = spotlightList.value
-  if (list.length <= 1) return []
-  const cur = activeSpotlightIdx.value % list.length
-  const out: Array<{ job: JobVO; idx: number }> = []
-  for (let i = 1; i <= Math.min(3, list.length - 1); i++) {
-    const idx = (cur + i) % list.length
-    out.push({ job: list[idx], idx })
-  }
-  return out
-})
-
-function stepSpotlight(delta: number) {
-  const len = spotlightList.value.length
-  if (len <= 1) return
-  activeSpotlightIdx.value = (activeSpotlightIdx.value + delta + len) % len
+function hasExplicitSalary(job?: JobVO | null): boolean {
+  const raw = (job?.salaryRaw || '').trim()
+  return Boolean(raw && !raw.includes('面议') && !raw.includes('未知') && !raw.includes('待定'))
 }
 
-function selectSpotlight(idx: number) {
-  activeSpotlightIdx.value = idx
+// 实时岗位探索台配置（点击直接请求后端真实筛选）
+const jobTabs: Array<{ key: string; label: string; params: Record<string, unknown> }> = [
+  { key: 'ALL', label: '全部精选', params: {} },
+  { key: 'HIGH_SAL', label: '明确高薪 (12K+)', params: { salaryMin: 12000 } },
+  { key: 'AUTUMN', label: '27届校招', params: { keyword: '秋招' } },
+  { key: 'INTERN', label: '日常 / 暑期实习', params: { keyword: '实习' } },
+  { key: 'SOE', label: '央国企', params: { companyType: '央国企' } },
+  { key: 'BANK_INST', label: '银行 · 事业单位', params: { keyword: '银行' } },
+  { key: 'TECH', label: 'AI · 研发技术', params: { keyword: '工程师' } }
+]
+
+async function fetchExplorerJobs(page = 1) {
+  explorerLoading.value = true
+  try {
+    const tab = jobTabs.find((t) => t.key === activeJobTab.value) || jobTabs[0]
+    const effectiveSort =
+      activeJobTab.value === 'HIGH_SAL' && explorerSort.value === 'verified_desc'
+        ? 'salary_desc'
+        : explorerSort.value
+    const res = await searchJobsApi({
+      status: 'ACTIVE',
+      page,
+      size: 9,
+      sortBy: effectiveSort,
+      ...tab.params
+    })
+    explorerJobs.value = res.records || []
+    explorerTotal.value = res.total || 0
+    explorerPage.value = page
+  } finally {
+    explorerLoading.value = false
+  }
+}
+
+function selectExplorerTab(key: string) {
+  activeJobTab.value = key
+  if (key === 'HIGH_SAL') {
+    explorerSort.value = 'salary_desc'
+  }
+  fetchExplorerJobs(1)
+}
+
+function changeExplorerSort(sort: 'verified_desc' | 'publish_desc' | 'salary_desc') {
+  explorerSort.value = sort
+  fetchExplorerJobs(1)
+}
+
+function cycleExplorerPage() {
+  const maxPage = Math.max(1, Math.min(12, Math.ceil(explorerTotal.value / 9)))
+  const next = explorerPage.value >= maxPage ? 1 : explorerPage.value + 1
+  fetchExplorerJobs(next)
+}
+
+function extractJobHighlights(job: JobVO): string[] {
+  const tags: string[] = []
+  if (job.referralCode) tags.push(`内推码 ${job.referralCode}`)
+  if (job.highlights) {
+    for (const raw of job.highlights.split(/[,，、;/|]+/)) {
+      const clean = raw.trim()
+      if (clean && clean.length <= 10 && !tags.includes(clean)) {
+        tags.push(clean)
+      }
+      if (tags.length >= 3) break
+    }
+  }
+  if (tags.length < 2 && job.majorReq && job.majorReq !== '专业不限') {
+    const m = job.majorReq.split(/[,，、/]+/)[0]?.trim()
+    if (m && m.length <= 10) tags.push(m)
+  }
+  if (tags.length < 2 && job.deadlineRaw && !job.deadlineRaw.includes('招满')) {
+    tags.push(`截止 ${job.deadlineRaw.slice(0, 10)}`)
+  }
+  return tags.slice(0, 3)
+}
+
+function askAiAboutJob(job: JobVO) {
+  const prompt = `请帮我分析「${job.companyName}」的「${job.title}」（城市：${job.city || '全国'}，薪资：${job.salaryRaw || '面议'}，学历要求：${job.educationReq || '本科'}），评估与我个人画像的匹配度并给出投递与面试准备建议。`
+  router.push({
+    path: '/ai',
+    query: { agent: 'RESUME_MATCH', autoSend: '1', prompt }
+  })
+}
+
+function shareJobToCommunity(job: JobVO) {
+  router.push({
+    path: '/community',
+    query: {
+      shareJob: '1',
+      jobId: String(job.id),
+      company: job.companyName,
+      role: job.title,
+      city: job.city || '全国',
+      pkg: job.salaryRaw || '校招直投'
+    }
+  })
+}
+
+// 市场脉搏计算数据
+const topSalaryCities = computed(() => {
+  const rows = (dashboard.value?.citySalaryTop || [])
+    .filter((r) => r.name && r.avgSalary && Number(r.avgSalary) > 0)
+    .slice(0, 6)
+  const max = Math.max(1, ...rows.map((r) => Number(r.avgSalary || 0)))
+  return rows.map((r) => ({
+    name: r.name,
+    avgK: `¥${(Number(r.avgSalary) / 1000).toFixed(1)}K`,
+    count: r.jobCount || r.parsedCount || 0,
+    pct: Math.max(16, Math.round((Number(r.avgSalary) / max) * 100))
+  }))
+})
+
+const topCategories = computed(() => {
+  const rows = (dashboard.value?.categoryDistribution || [])
+    .filter((r) => r.name && Number(r.value) > 0)
+    .slice(0, 6)
+  const max = Math.max(1, ...rows.map((r) => Number(r.value || 0)))
+  return rows.map((r) => ({
+    name: r.name,
+    value: Number(r.value),
+    pct: Math.max(14, Math.round((Number(r.value) / max) * 100))
+  }))
+})
+
+const topSkills = computed(() => {
+  return (dashboard.value?.skillWordCloud || [])
+    .filter((s) => s.name && Number(s.value) > 0)
+    .slice(0, 14)
+})
+
+// 重点招聘企业行业切换
+const companyFilterTabs = [
+  { key: 'ALL', label: '全部名企', keyword: '' },
+  { key: 'SOE', label: '央国企 · 银行', keyword: '中国' },
+  { key: 'TECH', label: '互联网 · 软件', keyword: '科技' },
+  { key: 'SEMI', label: '电子 · 半导体', keyword: '电子' },
+  { key: 'MFG', label: '智造 · 能源', keyword: '集团' }
+]
+
+async function selectCompanyTab(tabKey: string) {
+  activeCompFilter.value = tabKey
+  const hit = companyFilterTabs.find((t) => t.key === tabKey) || companyFilterTabs[0]
+  companyLoading.value = true
+  try {
+    const res = await listCompaniesApi({
+      page: 1,
+      size: 6,
+      keyword: hit.keyword || undefined
+    })
+    hotCompanies.value = res.records || []
+    enrichCompanyJobs(hotCompanies.value)
+  } finally {
+    companyLoading.value = false
+  }
 }
 
 const currentNotice = computed(() => {
@@ -112,6 +293,11 @@ const heroDateLabel = computed(() => {
   const d = new Date()
   const wk = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()]
   return `${d.getMonth() + 1}月${d.getDate()}日 · ${wk}`
+})
+
+const tickerJobs = computed(() => {
+  const base = salaryPool.value.length >= 6 ? salaryPool.value.slice(0, 10) : freshPool.value.slice(0, 10)
+  return base.length ? [...base, ...base] : []
 })
 
 function handleSearch() {
@@ -141,7 +327,6 @@ async function enrichCompanyJobs(companies: CompanyVO[]) {
       companies.map((c) =>
         searchJobsApi({ keyword: c.name, status: 'ACTIVE', page: 1, size: 6, sortBy: 'verified_desc' }).then((res) => ({
           id: c.id,
-          name: c.name,
           records: res.records.filter((j) => j.companyId === c.id || j.companyName === c.name)
         }))
       )
@@ -158,31 +343,21 @@ async function enrichCompanyJobs(companies: CompanyVO[]) {
   }
 }
 
-const feishuSources = [
+const feishuLinks = [
   {
-    code: 'SOURCE 01',
-    name: '飞书多维表格 · 全量主库',
-    badge: '自动增量同步',
-    tone: 'emerald',
-    desc: '汇总央国企、大厂、银行等全行业校招公告，定时校验链接有效性并去重入库。',
-    meta: '核心字段：企业 · 薪资 · 截止 · 投递链接',
+    label: '飞书校招全量主库 ↗',
     url: 'https://kcnrqqpruo3a.feishu.cn/base/Hmiibiihoav4SXs56Ufc6DkEnxq?from=from_copylink'
   },
   {
-    code: 'SOURCE 02',
-    name: '飞书多维表格 · 秋招 / 实习精选',
-    badge: '人工二次复核',
-    tone: 'accent',
-    desc: '聚焦应届生热门技术、管培、实习岗位与内推码，与主库交叉补齐关键信息。',
-    meta: '覆盖批次：27届秋招 · 暑期 / 日常实习',
+    label: '秋招与实习精选表 ↗',
     url: 'https://lcnupt5v0egz.feishu.cn/base/V24sbhVkCaJyhJs2zLWcQJNrnec?from=from_copylink'
   }
 ]
 
 async function loadNearbyByCity(city: string) {
-  if (!city) return
+  if (!city) return 0
   try {
-    const res = await searchJobsApi({ city, status: 'ACTIVE', page: 1, size: 4, sortBy: 'verified_desc' })
+    const res = await searchJobsApi({ city, status: 'ACTIVE', page: 1, size: 4, sortBy: 'salary_desc' })
     nearbyJobs.value = res.records
     nearbyTotal.value = res.total
     return res.total
@@ -200,7 +375,6 @@ async function refreshIpLocation(force = false) {
     ipInfo.value = detected
     const targetCity = nearbyCity.value || detected.city || '北京'
     const count = await loadNearbyByCity(targetCity)
-    // 若检测到海外/无匹配城市出口 IP（如代理节点），自动回退展示国内核心城市「北京」并保留真实 IP 信息
     if (!nearbyCity.value && count === 0 && targetCity !== '北京') {
       fallbackCity.value = '北京'
       await loadNearbyByCity('北京')
@@ -224,36 +398,52 @@ function chooseNearbyCity(city: string) {
   }
 }
 
-onMounted(async () => {
-  spotlightTimer = window.setInterval(() => {
-    if (!spotlightPaused.value && spotlightList.value.length > 1) {
-      activeSpotlightIdx.value = (activeSpotlightIdx.value + 1) % spotlightList.value.length
-    }
-  }, 4200)
+function fmtRelativeTime(iso?: string): string {
+  if (!iso) return '近期'
+  const t = new Date(iso.replace(' ', 'T')).getTime()
+  if (!Number.isFinite(t)) return iso.slice(5, 10)
+  const min = Math.floor(Math.max(0, Date.now() - t) / 60000)
+  if (min < 1) return '刚刚'
+  if (min < 60) return `${min}分钟前`
+  const hr = Math.floor(min / 60)
+  if (hr < 24) return `${hr}小时前`
+  return iso.slice(5, 10)
+}
 
+onMounted(async () => {
   noticeTimer = window.setInterval(() => {
     if (notices.value.length > 1) {
       activeNoticeIdx.value = (activeNoticeIdx.value + 1) % notices.value.length
     }
   }, 5000)
 
-  // 并行启动 IP 定位探测与附近岗位推荐
   refreshIpLocation(false)
 
   try {
-    const [ov, jobsRes, compRes, filtersRes, noticeRes] = await Promise.all([
+    const [ov, dashRes, salRes, freshRes, compRes, filtersRes, noticeRes, commRes] = await Promise.all([
       getStatsOverviewApi(),
-      searchJobsApi({ page: 1, size: 18, sortBy: 'verified_desc' }),
+      getStatsDashboardApi().catch(() => null),
+      searchJobsApi({ status: 'ACTIVE', salaryMin: 8000, sortBy: 'salary_desc', page: 1, size: 10 }).catch(() => null),
+      searchJobsApi({ status: 'ACTIVE', sortBy: 'verified_desc', page: 1, size: 12 }),
       listCompaniesApi({ page: 1, size: 6 }),
       getJobFiltersApi(),
-      getPublicNoticesApi()
+      getPublicNoticesApi(),
+      listCommunityPostsApi({ page: 1, size: 3 }).catch(() => null)
     ])
+
     overview.value = ov
-    latestJobs.value = jobsRes.records
-    hotCompanies.value = compRes.records
-    hotCities.value = filtersRes.cities.slice(0, 8)
-    notices.value = noticeRes
-    enrichCompanyJobs(compRes.records)
+    dashboard.value = dashRes
+    freshPool.value = freshRes.records || []
+    salaryPool.value = (salRes?.records || []).filter(hasExplicitSalary)
+
+    explorerJobs.value = (freshRes.records || []).slice(0, 9)
+    explorerTotal.value = freshRes.total || 0
+
+    hotCompanies.value = compRes.records || []
+    hotCities.value = (filtersRes.cities || []).slice(0, 8)
+    notices.value = noticeRes || []
+    livePosts.value = commRes?.records || []
+    enrichCompanyJobs(hotCompanies.value)
   } catch {
     // handled by interceptor
   } finally {
@@ -270,17 +460,16 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
-  window.clearInterval(spotlightTimer)
   window.clearInterval(noticeTimer)
 })
 </script>
 
 <template>
   <div class="home-page">
-    <!-- 一体化顶部工作台画布（奶白连贯排版，消除碎裂模块感） -->
+    <!-- 一体化暖纸编辑风首屏画布（去除沉重纯黑大块，左右视觉质感高度统一） -->
     <section class="hero-canvas-band">
       <div class="ji-container">
-        <!-- 顶部公告胶囊 -->
+        <!-- 顶部公告条 -->
         <div v-if="currentNotice" class="notice-strip" @click="noticeModalOpen = true">
           <span class="notice-badge">
             <el-icon><Bell /></el-icon>
@@ -294,7 +483,7 @@ onUnmounted(() => {
           <span class="notice-more">查看全部 ({{ notices.length }}) ↗</span>
         </div>
 
-        <!-- 主体搜索 + 雷达聚焦区 -->
+        <!-- 主体搜索 + 暖纸编辑感今日校招情报简报台 -->
         <div class="hero-grid">
           <div class="hero-copy">
             <div class="hero-lead-panel">
@@ -313,110 +502,91 @@ onUnmounted(() => {
               </p>
             </div>
 
-            <div class="search-shell">
-              <el-icon class="search-icon"><Search /></el-icon>
-              <input
-                v-model="keyword"
-                type="text"
-                class="search-input"
-                placeholder="搜索岗位名称、企业、城市或技术栈..."
-                @keyup.enter="handleSearch"
-              />
-              <button type="button" class="search-btn" @click="handleSearch">探索机会 →</button>
-            </div>
+            <div>
+              <div class="search-shell">
+                <el-icon class="search-icon"><Search /></el-icon>
+                <input
+                  v-model="keyword"
+                  type="text"
+                  class="search-input"
+                  placeholder="搜索岗位名称、企业、城市或技术栈（支持 ⌘K 全局唤起）..."
+                  @keyup.enter="handleSearch"
+                />
+                <button type="button" class="search-btn" @click="handleSearch">探索机会 →</button>
+              </div>
 
-            <div v-if="hotCities.length" class="hot-cities">
-              <span class="hot-label">热门城市</span>
-              <button v-for="city in hotCities" :key="city" type="button" class="city-pill" @click="goCity(city)">
-                {{ city }}
-              </button>
+              <div v-if="hotCities.length" class="hot-cities">
+                <span class="hot-label">热门城市</span>
+                <button v-for="city in hotCities" :key="city" type="button" class="city-pill" @click="goCity(city)">
+                  {{ city }}
+                </button>
+              </div>
             </div>
           </div>
 
-          <div
-            class="hero-radar-console"
-            @mouseenter="spotlightPaused = true"
-            @mouseleave="spotlightPaused = false"
-          >
-            <div class="hrc-glow" aria-hidden="true" />
-            <div class="hrc-head">
-              <div class="hrc-live-wrap">
-                <span class="hrc-dot" />
-                <strong>实时校招脉冲</strong>
-                <span class="hrc-count-chip">{{ (overview?.activeJobs ?? 0).toLocaleString() }} 在招</span>
-              </div>
-              <div class="hrc-controls">
-                <span class="hrc-idx">
-                  {{ String((activeSpotlightIdx % Math.max(1, spotlightList.length)) + 1).padStart(2, '0') }}/{{ String(spotlightList.length || 1).padStart(2, '0') }}
+          <!-- 右侧：非对称编辑风核心工作台入口矩阵（炭黑 AI 锚点 + 双列暖纸能力卡） -->
+          <div class="hero-command-grid">
+            <div class="hcg-ai-card" @click="router.push('/ai')">
+              <div class="hcg-ai-top">
+                <span class="hcg-ai-kicker">
+                  <i class="hcg-ai-dot" />
+                  AI WORKSPACE · 4 AGENTS
                 </span>
-                <button type="button" class="hrc-arrow" aria-label="上一条" @click="stepSpotlight(-1)">
-                  <el-icon><ArrowLeft /></el-icon>
-                </button>
-                <button type="button" class="hrc-arrow" aria-label="下一条" @click="stepSpotlight(1)">
-                  <el-icon><ArrowRight /></el-icon>
+                <span class="hcg-ai-arrow">进入工作台 ↗</span>
+              </div>
+
+              <h2 class="hcg-ai-title">让 AI 读懂你的简历，精准锁定高匹配岗位</h2>
+              <p class="hcg-ai-desc">
+                直连全库 {{ (overview?.activeJobs ?? 0).toLocaleString() }} 条真实核验数据，防幻觉输出匹配诊断与官方直投通道。
+              </p>
+
+              <div class="hcg-ai-prompts">
+                <button
+                  v-for="item in aiQuickPrompts"
+                  :key="item.label"
+                  type="button"
+                  class="hcg-prompt-btn"
+                  @click.stop="launchAiQuick(item)"
+                >
+                  <span>{{ item.label }}</span>
+                  <i>→</i>
                 </button>
               </div>
             </div>
 
-            <div v-if="spotlightJob" :key="spotlightJob.id" class="hrc-main-card" @click="router.push(`/jobs/${spotlightJob.id}`)">
-              <div class="hrc-mc-top">
-                <div class="hrc-logo">{{ (spotlightJob.companyName || '校').slice(0, 1) }}</div>
-                <div class="hrc-mc-meta">
-                  <strong class="hrc-comp">{{ spotlightJob.companyName }}</strong>
-                  <div class="hrc-tags">
-                    <span class="hrc-tag accent">{{ spotlightJob.companyType || '校招单位' }}</span>
-                    <span class="hrc-tag">{{ spotlightJob.city || '全国' }}</span>
-                    <span v-if="spotlightJob.educationReq" class="hrc-tag">{{ spotlightJob.educationReq }}</span>
-                  </div>
+            <div class="hcg-sub-grid">
+              <button type="button" class="hcg-sub-card" @click="router.push('/map')">
+                <div class="hcg-sub-top">
+                  <span>01 / GEO MAP</span>
+                  <i>↗</i>
                 </div>
-              </div>
-
-              <p class="hrc-job-title">{{ spotlightJob.title }}</p>
-
-              <div class="hrc-mc-foot">
-                <div class="hrc-sal-wrap">
-                  <span class="hrc-sal-label">参考薪酬</span>
-                  <strong class="hrc-salary">{{ spotlightJob.salaryRaw || '薪资面议' }}</strong>
+                <strong class="hcg-sub-title">全国校招热力图</strong>
+                <div class="hcg-sub-metric">
+                  <b>{{ (overview?.totalCities ?? 0).toLocaleString() }}</b>
+                  <span>座覆盖城市 · 省市平滑下钻</span>
                 </div>
-                <span class="hrc-cta">立即查看 ↗</span>
-              </div>
-            </div>
-
-            <div v-if="upcomingSpotlightJobs.length" class="hrc-queue">
-              <button
-                v-for="item in upcomingSpotlightJobs"
-                :key="item.job.id"
-                type="button"
-                class="hrc-q-row"
-                @click="selectSpotlight(item.idx)"
-              >
-                <span class="hrc-q-dot" />
-                <span class="hrc-q-comp">{{ item.job.companyName }}</span>
-                <span class="hrc-q-city">{{ item.job.city || '全国' }}</span>
-                <em class="hrc-q-sal">{{ item.job.salaryRaw || '面议' }}</em>
               </button>
-            </div>
 
-            <div class="hrc-shortcuts">
-              <router-link to="/map" class="hrc-sc-btn">
-                <el-icon><Compass /></el-icon>
-                <span>全国热力地图</span>
-                <i>↗</i>
-              </router-link>
-              <router-link to="/ai" class="hrc-sc-btn primary">
-                <el-icon><MagicStick /></el-icon>
-                <span>AI 智能助手</span>
-                <i>↗</i>
-              </router-link>
+              <button type="button" class="hcg-sub-card" @click="router.push('/offers')">
+                <div class="hcg-sub-top">
+                  <span>02 / OFFER LAB</span>
+                  <i>↗</i>
+                </div>
+                <strong class="hcg-sub-title">Offer 净结余算账</strong>
+                <div class="hcg-sub-metric">
+                  <b>4 维</b>
+                  <span>税后年包 · 城市成本横向比对</span>
+                </div>
+              </button>
             </div>
           </div>
         </div>
 
-        <!-- 内嵌滚动资讯条 -->
-        <div v-if="latestJobs.length" class="ticker-inline">
+        <!-- 内嵌高薪/最新滚动资讯条 -->
+        <div v-if="tickerJobs.length" class="ticker-inline">
           <div class="ticker-track">
             <button
-              v-for="(job, idx) in [...latestJobs.slice(0, 10), ...latestJobs.slice(0, 10)]"
+              v-for="(job, idx) in tickerJobs"
               :key="`${job.id}-${idx}`"
               type="button"
               class="ticker-item"
@@ -424,36 +594,38 @@ onUnmounted(() => {
             >
               <span class="ticker-dot" />
               <b>{{ job.companyName }}</b>
-              <span>{{ job.city || '全国' }}</span>
-              <em>{{ job.salaryRaw || '校招直投' }}</em>
+              <span>{{ job.title.slice(0, 18) }}</span>
+              <span>· {{ job.city || '全国' }}</span>
+              <em>{{ hasExplicitSalary(job) ? job.salaryRaw : (job.recruitBatch || '官方直投') }}</em>
             </button>
           </div>
         </div>
 
-        <!-- 无缝底栏：指标 + 快捷能力（融入同一画布，不再分裂为堆叠的白盒子） -->
+        <!-- 4 列建筑级细线 KPI 指标矩阵带 -->
         <div class="unified-footer-bar">
           <div class="uf-metrics">
             <div class="uf-m">
-              <strong>{{ overview?.totalJobs ?? '—' }}</strong>
+              <strong>{{ overview ? overview.totalJobs.toLocaleString() : '—' }}</strong>
               <span>累计核验岗位</span>
             </div>
             <div class="uf-m">
-              <strong>{{ overview?.activeJobs ?? '—' }}</strong>
+              <strong>{{ overview ? overview.activeJobs.toLocaleString() : '—' }}</strong>
               <span>当前在招机会</span>
             </div>
             <div class="uf-m">
-              <strong>{{ overview?.totalCompanies ?? '—' }}</strong>
+              <strong>{{ overview ? overview.totalCompanies.toLocaleString() : '—' }}</strong>
               <span>覆盖招聘单位</span>
             </div>
             <div class="uf-m">
-              <strong>{{ overview?.totalCities ?? '—' }}</strong>
+              <strong>{{ overview ? overview.totalCities.toLocaleString() : '—' }}</strong>
               <span>覆盖城市数量</span>
             </div>
           </div>
 
           <div class="uf-links">
             <button type="button" class="uf-action primary" @click="router.push('/ai')">AI 校招 Agent →</button>
-            <button type="button" class="uf-action" @click="router.push('/analysis')">就业决策大屏 →</button>
+            <button type="button" class="uf-action" @click="router.push('/analysis')">就业趋势看板 →</button>
+            <button type="button" class="uf-action" @click="router.push('/community')">职析社区广场 →</button>
             <button type="button" class="uf-action" @click="router.push('/user')">个人投递看板 →</button>
           </div>
         </div>
@@ -469,9 +641,9 @@ onUnmounted(() => {
               <i class="iob-pulse" />
               <span>实时 IP 定位引擎</span>
             </div>
-            <h2>{{ effectiveNearbyCity }} · 附近在招岗位优先推送</h2>
+            <h2>{{ effectiveNearbyCity }} · 同城高价值在招机会</h2>
             <p class="iob-sub">
-              共匹配 <strong>{{ nearbyTotal.toLocaleString() }}</strong> 个当前在招机会
+              共匹配 <strong>{{ nearbyTotal.toLocaleString() }}</strong> 个当前在招岗位，已优先按明确薪酬排序展示
               <span v-if="fallbackCity" class="iob-note">（检测到海外/代理出口 IP「{{ ipInfo?.city }}」，已自动推荐「{{ fallbackCity }}」）</span>
             </p>
           </div>
@@ -537,8 +709,8 @@ onUnmounted(() => {
           >
             <div class="nj-top">
               <span class="nj-comp">{{ nj.companyName }}</span>
-              <span class="nj-sal" :class="{ muted: !nj.salaryRaw || nj.salaryRaw.includes('面议') }">
-                {{ nj.salaryRaw || '面议' }}
+              <span class="nj-sal" :class="{ muted: !hasExplicitSalary(nj) }">
+                {{ hasExplicitSalary(nj) ? nj.salaryRaw : (nj.companyType || '校招直投') }}
               </span>
             </div>
             <div class="nj-title">{{ nj.title }}</div>
@@ -549,7 +721,7 @@ onUnmounted(() => {
       </div>
     </section>
 
-    <!-- 下方主体内容：柔和流动分区 -->
+    <!-- 全国省份岗位热力与下钻地图 -->
     <section class="ji-container section-block">
       <div class="section-heading">
         <div>
@@ -567,18 +739,53 @@ onUnmounted(() => {
           :province-stats="mapData.provinceStats"
           :city-stats="mapData.cityStats"
           :user-location="ipInfo && ipInfo.lng && ipInfo.lat ? { city: ipInfo.city || effectiveNearbyCity, country: ipInfo.country, lng: ipInfo.lng, lat: ipInfo.lat } : null"
-          height="490px"
+          height="580px"
           @select-city="(c) => goCity(c)"
         />
       </div>
     </section>
 
+    <!-- 模块 1（地图下方活数据升级）：实时校招岗位探索工作台（后端实时检索 + 排序切换 + 换一批翻页 + 一键 AI 诊断） -->
     <section class="ji-container section-block">
-      <div class="section-heading compact">
+      <div class="explorer-head">
         <div>
-          <span class="eyebrow">FRESHLY VERIFIED</span>
-          <h2>最新校招岗位</h2>
+          <span class="eyebrow">LIVE CAMPUS JOB EXPLORER</span>
+          <h2>实时校招岗位探索工作台</h2>
+          <p>直连全库 {{ explorerTotal.toLocaleString() }} 条匹配记录，支持按批次/性质/明确高薪动态检索与一键 AI 契合度诊断。</p>
         </div>
+        <div class="explorer-actions">
+          <div class="sort-switch">
+            <button
+              type="button"
+              :class="{ active: explorerSort === 'verified_desc' }"
+              @click="changeExplorerSort('verified_desc')"
+            >
+              最新核验
+            </button>
+            <button
+              type="button"
+              :class="{ active: explorerSort === 'salary_desc' }"
+              @click="changeExplorerSort('salary_desc')"
+            >
+              薪资优先
+            </button>
+            <button
+              type="button"
+              :class="{ active: explorerSort === 'publish_desc' }"
+              @click="changeExplorerSort('publish_desc')"
+            >
+              最新发布
+            </button>
+          </div>
+          <button type="button" class="cycle-btn" :disabled="explorerLoading" @click="cycleExplorerPage">
+            <el-icon><Refresh /></el-icon>
+            <span>换一批 ({{ explorerPage }})</span>
+          </button>
+          <router-link to="/jobs" class="text-link">全库筛选 <span>→</span></router-link>
+        </div>
+      </div>
+
+      <div class="job-tabs-bar">
         <div class="job-tabs">
           <button
             v-for="tab in jobTabs"
@@ -586,46 +793,254 @@ onUnmounted(() => {
             type="button"
             class="job-tab"
             :class="{ active: activeJobTab === tab.key }"
-            @click="activeJobTab = tab.key"
+            @click="selectExplorerTab(tab.key)"
           >
             {{ tab.label }}
           </button>
         </div>
-        <router-link to="/jobs" class="text-link">全部岗位 <span>→</span></router-link>
+        <span class="explorer-count-hint">当前分类共 <b>{{ explorerTotal.toLocaleString() }}</b> 岗</span>
       </div>
 
-      <el-skeleton v-if="loading" :rows="3" animated />
-      <el-empty v-else-if="filteredJobs.length === 0" description="该分类暂无岗位数据" />
+      <el-skeleton v-if="loading || explorerLoading" :rows="5" animated />
+      <el-empty v-else-if="explorerJobs.length === 0" description="该分类暂无匹配岗位，可切换其他维度查看" />
       <div v-else class="job-grid">
-        <div v-for="job in filteredJobs" :key="job.id" class="job-card" @click="router.push(`/jobs/${job.id}`)">
-          <div class="job-top">
-            <span class="job-company-badge">{{ job.companyName }}</span>
-            <span class="job-salary">{{ job.salaryRaw || '薪资面议' }}</span>
+        <article
+          v-for="job in explorerJobs"
+          :key="job.id"
+          class="job-card"
+          @click="router.push(`/jobs/${job.id}`)"
+        >
+          <div class="jc-head">
+            <div class="jc-comp-wrap">
+              <span class="jc-mono">{{ (job.companyName || '企').slice(0, 1) }}</span>
+              <div class="jc-comp-meta">
+                <strong class="jc-comp">{{ job.companyName }}</strong>
+                <small>{{ job.companyType || job.industry || '校招单位' }} · {{ job.city || '全国' }}</small>
+              </div>
+            </div>
+            <span class="job-salary" :class="{ subtle: !hasExplicitSalary(job) }">
+              {{ hasExplicitSalary(job) ? job.salaryRaw : (job.recruitType || '官方直投') }}
+            </span>
           </div>
-          <div class="job-title">{{ job.title }}</div>
+
+          <h3 class="job-title">{{ job.title }}</h3>
+
           <div class="job-meta">
-            <span>{{ job.city || '全国' }}</span>
-            <span>{{ job.recruitBatch || '校招' }}</span>
+            <span>{{ job.recruitBatch || '27届校招' }}</span>
             <span>{{ job.educationReq || '本科' }}</span>
+            <span v-for="hl in extractJobHighlights(job).slice(0, 2)" :key="hl" class="hl-chip">{{ hl }}</span>
           </div>
+
           <div class="job-foot">
-            <span class="job-type">{{ job.companyType || job.industry || '官方核验' }}</span>
-            <span class="job-detail-link">查看详情 ↗</span>
+            <div class="jf-quick-btns">
+              <button type="button" class="jf-mini-btn" title="用 AI 评估此岗位与我的匹配度" @click.stop="askAiAboutJob(job)">
+                <el-icon><MagicStick /></el-icon>
+                <span>AI 诊断</span>
+              </button>
+              <button type="button" class="jf-mini-btn" title="转发到社区广场讨论或求内推" @click.stop="shareJobToCommunity(job)">
+                <el-icon><ChatDotRound /></el-icon>
+                <span>讨论</span>
+              </button>
+            </div>
+            <span class="job-detail-link">详情 ↗</span>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 模块 2（新增）：三维实时校招市场脉搏矩阵（薪酬赛道榜 · 技术栈与日程 · 社区晒单与面经真题） -->
+    <section class="ji-container section-block">
+      <div class="section-heading">
+        <div>
+          <span class="eyebrow">REAL-TIME MARKET &amp; COMMUNITY PULSE</span>
+          <h2>校招市场风向与社区实时情报</h2>
+          <p>实时聚合城市平均薪酬、热门技术栈需求、近期宣讲节点与同学最新面经/晒单动态。</p>
+        </div>
+        <router-link to="/analysis" class="text-link">完整就业分析看板 <span>→</span></router-link>
+      </div>
+
+      <div class="pulse-bento">
+        <!-- 左栏：高薪城市 & 热门赛道实时榜 -->
+        <div class="pb-card">
+          <div class="pbc-head">
+            <div class="pbc-switch">
+              <button
+                type="button"
+                :class="{ active: rankMode === 'citySalary' }"
+                @click="rankMode = 'citySalary'"
+              >
+                城市均薪榜
+              </button>
+              <button
+                type="button"
+                :class="{ active: rankMode === 'category' }"
+                @click="rankMode = 'category'"
+              >
+                热门岗位方向
+              </button>
+            </div>
+            <router-link to="/offers" class="pbc-more">算税后 ↗</router-link>
+          </div>
+
+          <div v-if="rankMode === 'citySalary'" class="pbc-rank-list">
+            <button
+              v-for="(row, idx) in topSalaryCities"
+              :key="row.name"
+              type="button"
+              class="pbc-rank-row"
+              @click="goCity(row.name)"
+            >
+              <span class="pbr-idx">{{ String(idx + 1).padStart(2, '0') }}</span>
+              <span class="pbr-name">{{ row.name }}</span>
+              <span class="pbr-bar"><i :style="{ width: `${row.pct}%` }" /></span>
+              <strong class="pbr-val accent">{{ row.avgK }}/月</strong>
+            </button>
+            <div v-if="!topSalaryCities.length" class="pbc-empty">正在聚合城市薪酬样本…</div>
+          </div>
+
+          <div v-else class="pbc-rank-list">
+            <button
+              v-for="(cat, idx) in topCategories"
+              :key="cat.name"
+              type="button"
+              class="pbc-rank-row"
+              @click="router.push({ path: '/jobs', query: { category: cat.name } })"
+            >
+              <span class="pbr-idx">{{ String(idx + 1).padStart(2, '0') }}</span>
+              <span class="pbr-name">{{ cat.name }}</span>
+              <span class="pbr-bar"><i class="ink" :style="{ width: `${cat.pct}%` }" /></span>
+              <strong class="pbr-val">{{ cat.value }} 岗</strong>
+            </button>
+          </div>
+
+          <div class="pbc-foot">
+            <span>点击任意城市或赛道直接进入对应岗位池</span>
+          </div>
+        </div>
+
+        <!-- 中栏：高频考察技术栈 + 近期宣讲双选日程 -->
+        <div class="pb-card">
+          <div class="pbc-head">
+            <h3>高频考察技术栈 &amp; 校招日程</h3>
+            <router-link to="/calendar" class="pbc-more">校招日历 ↗</router-link>
+          </div>
+
+          <div class="pbc-skills-cloud">
+            <button
+              v-for="sk in topSkills"
+              :key="sk.name"
+              type="button"
+              class="skill-pill"
+              @click="router.push({ path: '/jobs', query: { skill: sk.name } })"
+            >
+              <span>{{ sk.name }}</span>
+              <em>{{ sk.value }}</em>
+            </button>
+            <div v-if="!topSkills.length" class="pbc-empty">正在提取全库 JD 技能图谱…</div>
+          </div>
+
+          <div class="pbc-divider" />
+
+          <div class="pbc-subhead">
+            <span>近期官方宣讲与双选会</span>
+            <router-link to="/calendar">导出 .ics →</router-link>
+          </div>
+          <div class="pbc-talks">
+            <button
+              v-for="tk in upcomingTalks"
+              :key="tk.id"
+              type="button"
+              class="talk-mini-row"
+              @click="router.push('/calendar')"
+            >
+              <span class="tmr-date">{{ tk.date.slice(5) }}</span>
+              <div class="tmr-main">
+                <strong>{{ tk.title }}</strong>
+                <small>{{ tk.mode }} · {{ tk.startTime }} · {{ tk.location }}</small>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        <!-- 右栏：社区实时晒单与最新面经真题 -->
+        <div class="pb-card">
+          <div class="pbc-head">
+            <h3>社区动态 &amp; 最新面经真题</h3>
+            <router-link to="/community" class="pbc-more">去广场 ↗</router-link>
+          </div>
+
+          <div v-if="livePosts.length" class="pbc-comm-list">
+            <button
+              v-for="p in livePosts"
+              :key="p.id"
+              type="button"
+              class="comm-mini-row"
+              @click="router.push('/community')"
+            >
+              <UserAvatar :avatar="p.author?.avatar" :name="p.author?.nickname || 'U'" :size="28" />
+              <div class="cmr-body">
+                <div class="cmr-top">
+                  <strong>{{ p.author?.nickname || '同学' }}</strong>
+                  <span class="cmr-tag"># {{ p.topic }}</span>
+                  <small>{{ fmtRelativeTime(p.createdAt) }}</small>
+                </div>
+                <p>{{ p.title || p.content }}</p>
+              </div>
+            </button>
+          </div>
+
+          <div v-if="livePosts.length && latestInterviews.length" class="pbc-divider" />
+
+          <div class="pbc-subhead">
+            <span>最新核验笔面试真题</span>
+            <router-link to="/interviews">真题库 →</router-link>
+          </div>
+          <div class="pbc-iv-list">
+            <button
+              v-for="iv in latestInterviews.slice(0, livePosts.length ? 2 : 3)"
+              :key="iv.id"
+              type="button"
+              class="iv-mini-row"
+              @click="router.push('/interviews')"
+            >
+              <div class="imr-top">
+                <span class="imr-round">{{ iv.round }}</span>
+                <strong>{{ iv.companyName }} · {{ iv.role }}</strong>
+                <small>{{ iv.difficulty }}</small>
+              </div>
+              <p>{{ iv.questions }}</p>
+            </button>
           </div>
         </div>
       </div>
     </section>
 
+    <!-- 模块 3：重点招聘单位矩阵（支持行业实时切换）+ 极简单行实时数据溯源条 -->
     <section class="ji-container section-block">
-      <div class="section-heading compact">
+      <div class="explorer-head">
         <div>
-          <span class="eyebrow">HIRING PARTNERS &amp; DATA SOURCES</span>
-          <h2>重点招聘单位与公开数据源</h2>
+          <span class="eyebrow">FEATURED EMPLOYERS</span>
+          <h2>重点招聘单位矩阵</h2>
         </div>
-        <router-link to="/companies" class="text-link">查看企业名录 <span>→</span></router-link>
+        <div class="comp-filter-row">
+          <div class="job-tabs">
+            <button
+              v-for="ct in companyFilterTabs"
+              :key="ct.key"
+              type="button"
+              class="job-tab"
+              :class="{ active: activeCompFilter === ct.key }"
+              @click="selectCompanyTab(ct.key)"
+            >
+              {{ ct.label }}
+            </button>
+          </div>
+          <router-link to="/companies" class="text-link">全部企业名录 <span>→</span></router-link>
+        </div>
       </div>
 
-      <div class="company-grid">
+      <el-skeleton v-if="companyLoading" :rows="4" animated />
+      <div v-else class="company-grid">
         <CompanyCard
           v-for="company in hotCompanies"
           :key="company.id"
@@ -637,69 +1052,37 @@ onUnmounted(() => {
         />
       </div>
 
-      <!-- 升级版：多源数据同步中心卡片 -->
-      <div class="sources-panel">
-        <div class="sp-head">
-          <div class="sp-head-left">
-            <span class="sp-live-pill">
-              <i class="sp-live-dot" />
-              实时直连
+      <!-- 紧凑双层数据源溯源与工作台收尾底栏 -->
+      <div class="provenance-card">
+        <div class="pc-top">
+          <div class="ps-left">
+            <span class="ps-live-dot" />
+            <strong>实时多源校招数据同步</strong>
+            <span v-if="overview" class="ps-meta">
+              在招 <b>{{ overview.activeJobs.toLocaleString() }}</b> 岗 · 覆盖 <b>{{ overview.totalCompanies.toLocaleString() }}</b> 家单位 · 更新于 {{ formatDateTime(overview.dataUpdatedAt) }}
             </span>
-            <strong>多源校招数据同步中心</strong>
           </div>
-          <div class="sp-stats" v-if="overview">
-            <span>在招 <b>{{ overview.activeJobs }}</b></span>
-            <i class="sp-sep" />
-            <span>企业 <b>{{ overview.totalCompanies }}</b></span>
-            <i class="sp-sep" />
-            <span>城市 <b>{{ overview.totalCities }}</b></span>
-            <i class="sp-sep" />
-            <span class="sp-time">更新于 {{ formatDateTime(overview.dataUpdatedAt) }}</span>
+          <div class="ps-links">
+            <a
+              v-for="fl in feishuLinks"
+              :key="fl.url"
+              :href="fl.url"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="ps-ext-pill"
+            >
+              {{ fl.label }}
+            </a>
           </div>
         </div>
-
-        <div class="sp-grid">
-          <a
-            v-for="src in feishuSources"
-            :key="src.code"
-            :href="src.url"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="sp-card"
-            :class="`tone-${src.tone}`"
-          >
-            <div class="sp-card-top">
-              <div class="sp-icon-box">
-                <svg v-if="src.tone === 'emerald'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="3" y="4" width="18" height="16" rx="3" />
-                  <path d="M3 10h18M9 10v10" />
-                </svg>
-                <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <polygon points="12 2 2 7 12 12 22 7 12 2" />
-                  <polyline points="2 17 12 22 22 17" />
-                  <polyline points="2 12 12 17 22 12" />
-                </svg>
-              </div>
-              <div class="sp-card-heading">
-                <div class="sp-card-code-row">
-                  <span class="sp-code">{{ src.code }}</span>
-                  <span class="sp-tag">{{ src.badge }}</span>
-                </div>
-                <h3>{{ src.name }}</h3>
-              </div>
-            </div>
-
-            <p class="sp-desc">{{ src.desc }}</p>
-
-            <div class="sp-card-foot">
-              <span class="sp-meta">{{ src.meta }}</span>
-              <span class="sp-open-btn">打开原表 <span>↗</span></span>
-            </div>
-          </a>
-        </div>
-
-        <div class="sp-footnote">
-          所有岗位信息均汇总自公开校招公告与上述共享飞书多维表格，岗位详情页提供直达官方投递入口，请留意核实截止日期并谨防虚假招聘。
+        <div class="pc-bottom">
+          <span class="pc-note">每日 03:00 自动增量采集 · 飞书多维表与企业官方网申双源交叉核验</span>
+          <div class="pc-quick-nav">
+            <router-link to="/screen">态势大屏</router-link>
+            <router-link to="/calendar">截止日历</router-link>
+            <router-link to="/interviews">面经情报</router-link>
+            <router-link to="/resume">简历工坊</router-link>
+          </div>
         </div>
       </div>
     </section>
@@ -711,52 +1094,51 @@ onUnmounted(() => {
 
 <style scoped>
 .home-page {
-  padding-bottom: 68px;
+  padding-bottom: 24px;
 }
 
-/* 一体化暖奶白上部画布（柔和渐变直接铺满背景，文字无边框融为一体） */
+/* 克制暖纸上部画布 */
 .hero-canvas-band {
   background:
-    radial-gradient(58% 92% at 10% 34%, rgba(201, 100, 66, 0.11) 0%, rgba(226, 174, 130, 0.05) 42%, rgba(255, 255, 255, 0) 76%),
-    radial-gradient(46% 78% at 44% 12%, rgba(218, 178, 140, 0.12) 0%, rgba(255, 255, 255, 0) 70%),
-    linear-gradient(135deg, #fffcf6 0%, #fcf7f0 42%, var(--ji-surface) 78%, #faf9f5 100%);
+    radial-gradient(50% 80% at 8% 20%, rgba(201, 100, 66, 0.05) 0%, rgba(250, 249, 245, 0) 70%),
+    #faf9f5;
   border-bottom: 1px solid var(--ji-border);
-  padding: 18px 0 28px;
-  margin-bottom: 44px;
+  padding: 22px 0 36px;
+  margin-bottom: 48px;
 }
 .notice-strip {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  padding: 9px 14px;
-  border-radius: 10px;
-  background: rgba(250, 249, 245, 0.88);
-  border: 1px solid rgba(20, 20, 19, 0.08);
-  margin-bottom: 18px;
+  padding: 11px 16px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid var(--ji-border);
+  margin-bottom: 24px;
   cursor: pointer;
   transition: background-color 0.16s ease, border-color 0.16s ease;
 }
 .notice-strip:hover {
-  background: #f2f0ea;
-  border-color: rgba(20, 20, 19, 0.14);
+  background: var(--ji-surface-soft);
+  border-color: var(--ji-border-strong);
 }
 .notice-badge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 8px;
-  border-radius: 5px;
-  background: #f5ece6;
-  color: #b85334;
-  font-size: 11px;
+  padding: 3px 9px;
+  border-radius: 4px;
+  background: var(--ji-accent-soft);
+  color: var(--ji-accent-dark);
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
 }
 .notice-text {
   flex: 1;
   min-width: 0;
-  font-size: 13px;
+  font-size: 13.5px;
   color: var(--ji-text-secondary);
   white-space: nowrap;
   overflow: hidden;
@@ -766,35 +1148,28 @@ onUnmounted(() => {
   color: var(--ji-ink);
   font-weight: 600;
 }
-.notice-sep { margin: 0 6px; color: #a8a29e; }
-.notice-more { font-size: 12px; font-weight: 500; color: #b85334; white-space: nowrap; }
+.notice-sep { margin: 0 8px; color: #a8a29e; }
+.notice-more { font-size: 13px; font-weight: 600; color: var(--ji-accent-dark); white-space: nowrap; }
 
 .hero-grid {
   display: grid;
-  grid-template-columns: 1.08fr 0.92fr;
-  gap: 34px;
+  grid-template-columns: 1.04fr 0.96fr;
+  gap: 36px;
   align-items: stretch;
-  margin-bottom: 24px;
+  margin-bottom: 28px;
 }
-/* 关键：prevent grid item overflow/clipping (fixes Fig 6) */
 .hero-copy,
-.hero-radar-console {
+.hero-command-grid {
   min-width: 0;
 }
 .hero-copy {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  gap: 24px;
 }
-
-/* 左侧主视觉区域：完全无外框/无胶囊，字体直接与背景渐变融为一体 */
 .hero-lead-panel {
-  position: relative;
   padding: 6px 0 0;
-  margin-bottom: 24px;
-  background: transparent;
-  border: 0;
-  box-shadow: none;
 }
 .hero-eyebrow-row {
   display: flex;
@@ -804,41 +1179,35 @@ onUnmounted(() => {
   margin-bottom: 16px;
 }
 .hero-eyebrow {
-  padding: 0;
-  background: transparent;
-  border: 0;
-  color: #8c5a44;
-  font-size: 11px;
+  color: var(--ji-accent-dark);
+  font-family: var(--ji-font-mono);
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.14em;
 }
 .hero-eyebrow-meta {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11px;
-  color: #9a968e;
+  font-family: var(--ji-font-mono);
+  font-size: 12px;
+  color: var(--ji-text-tertiary);
   white-space: nowrap;
 }
 .hero-title {
-  margin: 0 0 16px;
-  font-size: clamp(36px, 4.1vw, 52px);
-  line-height: 1.15;
-  letter-spacing: -0.032em;
-  font-weight: 700;
+  margin: 0 0 18px;
+  font-family: var(--ji-font-serif);
+  font-size: clamp(38px, 4.3vw, 54px);
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+  font-weight: 500;
   color: var(--ji-ink);
 }
 .hero-title-grad {
-  background: linear-gradient(96deg, #9a3f22 0%, #c96442 52%, #d88a5b 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--ji-accent);
 }
 .hero-desc {
-  position: relative;
-  z-index: 1;
   margin: 0;
-  max-width: 580px;
-  font-size: 14.5px;
-  line-height: 1.72;
+  max-width: 590px;
+  font-size: 15.5px;
+  line-height: 1.75;
   color: var(--ji-text-secondary);
 }
 .search-shell {
@@ -846,420 +1215,349 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 5px 5px 5px 16px;
-  border-radius: 13px;
+  padding: 6px 6px 6px 18px;
+  border-radius: 8px;
   background: #ffffff;
-  border: 1px solid rgba(20, 20, 19, 0.13);
-  box-shadow: 0 6px 20px -16px rgba(20, 20, 19, 0.24);
-  margin-bottom: 14px;
-  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  border: 1px solid rgba(20, 20, 19, 0.16);
+  margin-bottom: 16px;
+  transition: border-color 0.16s ease;
 }
 .search-shell:focus-within {
-  background: #ffffff;
-  border-color: rgba(20, 20, 19, 0.42);
-  box-shadow: 0 0 0 3px rgba(20, 20, 19, 0.05);
+  border-color: var(--ji-ink);
 }
-.search-icon { color: var(--ji-text-secondary); font-size: 16px; }
-.search-input { flex: 1; min-width: 0; border: 0; outline: none; font-size: 14px; color: var(--ji-ink); background: transparent; }
+.search-icon { color: var(--ji-text-secondary); font-size: 17px; }
+.search-input { flex: 1; min-width: 0; border: 0; outline: none; font-size: 15px; color: var(--ji-ink); background: transparent; }
 .search-btn {
-  height: 38px;
-  padding: 0 20px;
-  border-radius: 9px;
+  height: 40px;
+  padding: 0 22px;
+  border-radius: 6px;
   border: 0;
   background: var(--ji-ink);
-  color: #fcfbf8;
-  font-size: 13.5px;
+  color: #faf9f5;
+  font-size: 14px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
   transition: background-color 0.15s ease;
 }
-.search-btn:hover { background: #c96442; }
+.search-btn:hover { background: var(--ji-accent); }
 
-.hot-cities { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.hot-label { font-size: 12px; color: var(--ji-text-tertiary); margin-right: 2px; }
+.hot-cities { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.hot-label { font-size: 13px; color: var(--ji-text-tertiary); margin-right: 4px; }
 .city-pill {
-  padding: 4px 10px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  background: rgba(20, 20, 19, 0.045);
+  padding: 5px 11px;
+  border-radius: 5px;
+  border: 1px solid var(--ji-border);
+  background: #ffffff;
   color: var(--ji-text-secondary);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 }
-.city-pill:hover { background: #141413; color: #faf9f5; }
+.city-pill:hover { background: var(--ji-ink); border-color: var(--ji-ink); color: #faf9f5; }
 
-/* 全新设计：深炭黑实时校招脉冲终端（与下方 IP 定位引擎色调呼应） */
-.hero-radar-console {
+/* 非对称编辑风核心工作台入口矩阵 */
+.hero-command-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.hcg-ai-card {
   position: relative;
-  overflow: hidden;
-  padding: 18px;
-  border-radius: 20px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 24px 26px 22px;
+  border-radius: 12px;
   background: #141413;
   color: #faf9f5;
-  border: 1px solid rgba(20, 20, 19, 0.14);
-  box-shadow: 0 20px 44px -20px rgba(20, 20, 19, 0.32);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  background-image:
-    linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
-  background-size: 24px 24px;
+  border: 1px solid #141413;
+  cursor: pointer;
+  overflow: hidden;
+  transition: border-color 0.18s ease, transform 0.18s ease;
 }
-.hrc-glow {
+.hcg-ai-card::before {
+  content: '';
   position: absolute;
-  top: -70px;
-  right: -50px;
-  width: 220px;
-  height: 220px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(201, 100, 66, 0.28) 0%, rgba(201, 100, 66, 0) 70%);
-  pointer-events: none;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(201, 100, 66, 0.8), rgba(250, 249, 245, 0.08) 65%, transparent);
 }
-.hrc-head {
-  position: relative;
-  z-index: 1;
+.hcg-ai-card:hover {
+  border-color: #2f2e2b;
+}
+.hcg-ai-card:hover .hcg-ai-arrow {
+  color: #e69d7a;
+}
+
+.hcg-ai-top {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: 10px;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
 }
-.hrc-live-wrap {
+.hcg-ai-kicker {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 12.5px;
-  color: #faf9f5;
-}
-.hrc-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #34d399;
-  box-shadow: 0 0 0 4px rgba(52, 211, 153, 0.2);
-}
-.hrc-count-chip {
-  font-size: 11px;
+  font-family: var(--ji-font-mono);
+  font-size: 11.5px;
   font-weight: 600;
-  color: #f4b084;
-  background: rgba(201, 100, 66, 0.14);
-  padding: 2px 7px;
-  border-radius: 5px;
-  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.09em;
+  color: #a8a69e;
 }
-.hrc-controls {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+.hcg-ai-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #c96442;
+  box-shadow: 0 0 0 3px rgba(201, 100, 66, 0.25);
 }
-.hrc-idx {
-  font-family: ui-monospace, SFMono-Regular, monospace;
-  font-size: 11px;
-  color: #8f8e88;
-  margin-right: 4px;
-}
-.hrc-arrow {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.05);
+.hcg-ai-arrow {
+  font-size: 12.5px;
+  font-weight: 500;
   color: #d6d4cd;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
-}
-.hrc-arrow:hover {
-  background: rgba(255, 255, 255, 0.14);
-  color: #ffffff;
+  transition: color 0.15s ease;
 }
 
-.hrc-main-card {
-  position: relative;
-  z-index: 1;
-  padding: 16px;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.055);
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  cursor: pointer;
-  animation: jiFadeUp 0.28s ease;
-  transition: border-color 0.18s ease, background-color 0.18s ease;
+.hcg-ai-title {
+  margin: 0 0 8px;
+  font-family: var(--ji-font-serif);
+  font-size: 24px;
+  line-height: 1.28;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  color: #faf9f5;
 }
-.hrc-main-card:hover {
-  border-color: rgba(244, 176, 132, 0.5);
-  background: rgba(255, 255, 255, 0.085);
+.hcg-ai-desc {
+  margin: 0 0 20px;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: #a3a199;
 }
-.hrc-mc-top {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 11px;
-}
-.hrc-logo {
-  width: 40px;
-  height: 40px;
-  border-radius: 11px;
-  background: linear-gradient(135deg, #c96442, #8c351b);
-  color: #ffffff;
-  font-size: 17px;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.hrc-mc-meta {
-  min-width: 0;
-  flex: 1;
-}
-.hrc-comp {
-  display: block;
-  font-size: 15.5px;
-  font-weight: 700;
-  color: #ffffff;
-  margin-bottom: 4px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.hrc-tags {
+
+.hcg-ai-prompts {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
-}
-.hrc-tag {
-  font-size: 11px;
-  color: #c8c6be;
-  background: rgba(255, 255, 255, 0.08);
-  padding: 1px 7px;
-  border-radius: 5px;
-}
-.hrc-tag.accent {
-  color: #6ee7b7;
-  background: rgba(16, 185, 129, 0.16);
-}
-.hrc-job-title {
-  margin: 0 0 13px;
-  font-size: 13px;
-  line-height: 1.5;
-  color: #d6d4cd;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  min-height: 38px;
-}
-.hrc-mc-foot {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  padding-top: 10px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-}
-.hrc-sal-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.hrc-sal-label {
-  font-size: 10.5px;
-  color: #8f8e88;
-}
-.hrc-salary {
-  font-size: 16px;
-  font-weight: 700;
-  color: #f4b084;
-  letter-spacing: -0.01em;
-}
-.hrc-cta {
-  font-size: 12px;
-  font-weight: 600;
-  color: #141413;
-  background: #faf9f5;
-  padding: 5px 12px;
-  border-radius: 999px;
-  white-space: nowrap;
-}
-
-.hrc-queue {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.hrc-q-row {
-  width: 100%;
-  display: grid;
-  grid-template-columns: 7px minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 10px;
-  border-radius: 9px;
-  border: 0;
-  background: rgba(255, 255, 255, 0.03);
-  color: #c8c6be;
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease;
-}
-.hrc-q-row:hover {
-  background: rgba(255, 255, 255, 0.085);
-  color: #ffffff;
-}
-.hrc-q-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: #5c5b56;
-}
-.hrc-q-row:hover .hrc-q-dot {
-  background: #c96442;
-}
-.hrc-q-comp {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 500;
-}
-.hrc-q-city {
-  font-size: 11px;
-  color: #8f8e88;
-}
-.hrc-q-sal {
-  font-style: normal;
-  font-size: 11px;
-  color: #f4b084;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.hrc-shortcuts {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
-.hrc-sc-btn {
+.hcg-prompt-btn {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
   gap: 6px;
-  padding: 9px 12px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: #faf9f5;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(250, 249, 245, 0.15);
+  background: rgba(250, 249, 245, 0.05);
+  color: #e6e4dc;
   font-size: 12.5px;
-  font-weight: 600;
-  white-space: nowrap;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
-.hrc-sc-btn i {
+.hcg-prompt-btn i {
   font-style: normal;
-  opacity: 0.7;
+  color: #c96442;
+  transition: transform 0.15s ease;
 }
-.hrc-sc-btn:hover {
-  background: rgba(255, 255, 255, 0.13);
+.hcg-prompt-btn:hover {
+  background: rgba(201, 100, 66, 0.16);
+  border-color: rgba(201, 100, 66, 0.55);
+  color: #faf9f5;
 }
-.hrc-sc-btn.primary {
-  background: #c96442;
-  border-color: #c96442;
-  color: #ffffff;
+.hcg-prompt-btn:hover i {
+  transform: translateX(2px);
 }
-.hrc-sc-btn.primary:hover {
-  background: #b85334;
+
+.hcg-sub-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.hcg-sub-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  padding: 18px 20px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid var(--ji-border);
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+.hcg-sub-card:hover {
+  border-color: var(--ji-ink);
+  background: #fcfbf8;
+}
+.hcg-sub-card:hover .hcg-sub-top i {
+  color: var(--ji-accent);
+  transform: translate(2px, -2px);
+}
+.hcg-sub-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--ji-font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--ji-text-tertiary);
+  margin-bottom: 12px;
+}
+.hcg-sub-top i {
+  font-style: normal;
+  font-size: 14px;
+  color: var(--ji-text-secondary);
+  transition: transform 0.15s ease, color 0.15s ease;
+}
+.hcg-sub-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ji-ink);
+  margin-bottom: 10px;
+}
+.hcg-sub-metric {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.hcg-sub-metric b {
+  font-family: var(--ji-font-mono);
+  font-size: 24px;
+  line-height: 1;
+  font-weight: 600;
+  color: var(--ji-ink);
+  font-variant-numeric: tabular-nums;
+}
+.hcg-sub-metric span {
+  font-size: 12px;
+  color: var(--ji-text-tertiary);
 }
 
 .ticker-inline {
   overflow: hidden;
   border-top: 1px solid var(--ji-border);
   border-bottom: 1px solid var(--ji-border);
-  padding: 11px 0;
-  margin-bottom: 18px;
+  padding: 12px 0;
+  margin-bottom: 24px;
 }
-.ticker-track { display: flex; gap: 28px; width: max-content; animation: tickerScroll 40s linear infinite; }
+.ticker-track { display: flex; gap: 32px; width: max-content; animation: tickerScroll 44s linear infinite; }
 .ticker-inline:hover .ticker-track { animation-play-state: paused; }
 @keyframes tickerScroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
-.ticker-item { display: inline-flex; align-items: center; gap: 8px; background: transparent; border: 0; color: var(--ji-text-secondary); font-size: 12.5px; cursor: pointer; white-space: nowrap; }
-.ticker-item:hover { color: var(--ji-primary); }
-.ticker-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ji-primary); }
+.ticker-item { display: inline-flex; align-items: center; gap: 8px; background: transparent; border: 0; color: var(--ji-text-secondary); font-size: 13px; cursor: pointer; white-space: nowrap; }
+.ticker-item:hover { color: var(--ji-accent); }
+.ticker-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ji-accent); }
 .ticker-item b { color: var(--ji-ink); }
-.ticker-item em { font-style: normal; color: var(--ji-emerald); font-weight: 600; }
+.ticker-item em { font-style: normal; color: var(--ji-accent-dark); font-family: var(--ji-font-mono); font-weight: 600; }
 
+/* 4 列建筑级细线 KPI 指标矩阵带 */
 .unified-footer-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.uf-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  background: #ffffff;
+  border: 1px solid var(--ji-border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.uf-m {
+  padding: 20px 24px;
+  border-right: 1px solid var(--ji-border);
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 6px;
+}
+.uf-m:last-child { border-right: 0; }
+.uf-m strong {
+  font-size: 36px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  color: var(--ji-ink);
+  font-variant-numeric: tabular-nums;
+}
+.uf-m span {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ji-text-secondary);
+}
+.uf-links { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+.uf-action {
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 6px;
+  border: 1px solid var(--ji-border-strong);
+  background: #ffffff;
+  color: var(--ji-ink);
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.uf-action.primary { background: var(--ji-ink); color: #faf9f5; border-color: var(--ji-ink); }
+.uf-action:hover { border-color: var(--ji-ink); background: var(--ji-surface-soft); }
+.uf-action.primary:hover { background: var(--ji-accent); border-color: var(--ji-accent); color: #ffffff; }
+
+.nearby-section { margin-top: -16px; margin-bottom: 56px; }
+.nearby-card {
+  background: #ffffff;
+  border: 1px solid var(--ji-border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.ip-obsidian-bar {
+  background: #141413;
+  color: #faf9f5;
+  padding: 22px 26px;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 20px;
   flex-wrap: wrap;
 }
-.uf-metrics { display: flex; align-items: center; gap: 28px; flex-wrap: wrap; }
-.uf-m { display: flex; align-items: baseline; gap: 8px; }
-.uf-m strong { font-size: 22px; font-weight: 700; color: var(--ji-ink); font-variant-numeric: tabular-nums; }
-.uf-m span { font-size: 12.5px; color: var(--ji-text-secondary); }
-.uf-links { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.uf-action {
-  padding: 8px 16px;
-  border-radius: 999px;
-  border: 1px solid var(--ji-border);
-  background: var(--ji-bg);
-  color: var(--ji-ink);
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.uf-action.primary { background: var(--ji-ink); color: #fcfbf8; border-color: var(--ji-ink); }
-.uf-action:hover { border-color: var(--ji-primary); color: var(--ji-primary); }
-.uf-action.primary:hover { background: var(--ji-primary); color: #ffffff; }
-
-.nearby-section { margin-top: -12px; margin-bottom: 42px; }
-.nearby-card {
-  background: #ffffff;
-  border: 1px solid rgba(20, 20, 19, 0.1);
-  border-radius: 16px;
-  overflow: hidden;
-}
-.ip-obsidian-bar {
-  background: #141413;
-  color: #faf9f5;
-  padding: 20px 24px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 18px;
-  flex-wrap: wrap;
-}
 .iob-left { min-width: 0; }
 .iob-badge {
-  display: inline-flex; align-items: center; gap: 7px;
-  font-size: 11px; font-weight: 600; letter-spacing: 0.06em; color: #f4b084;
+  display: inline-flex; align-items: center; gap: 8px;
+  font-family: var(--ji-font-mono);
+  font-size: 12px; font-weight: 600; letter-spacing: 0.08em; color: #f4b084;
   margin-bottom: 6px;
 }
 .iob-pulse {
   width: 7px; height: 7px; border-radius: 50%; background: #c96442;
   box-shadow: 0 0 0 4px rgba(201, 100, 66, 0.28);
 }
-.ip-obsidian-bar h2 { margin: 0 0 4px; font-size: 20px; font-weight: 700; color: #faf9f5; letter-spacing: -0.02em; }
-.iob-sub { margin: 0; font-size: 12.5px; color: #b7b5ad; }
+.ip-obsidian-bar h2 {
+  margin: 0 0 5px;
+  font-family: var(--ji-font-serif);
+  font-size: 24px;
+  font-weight: 500;
+  color: #faf9f5;
+  letter-spacing: -0.02em;
+}
+.iob-sub { margin: 0; font-size: 13.5px; color: #c2bfb6; }
 .iob-sub strong { color: #ffffff; }
 .iob-note { color: #f4b084; }
 .iob-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .iob-btn {
-  display: inline-flex; align-items: center; gap: 5px;
-  height: 32px; padding: 0 13px; border-radius: 8px;
-  border: 1px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.08);
-  color: #faf9f5; font-size: 12.5px; font-weight: 500; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 36px; padding: 0 14px; border-radius: 6px;
+  border: 1px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.06);
+  color: #faf9f5; font-size: 13px; font-weight: 500; cursor: pointer;
 }
-.iob-btn:hover { background: rgba(255,255,255,0.16); }
+.iob-btn:hover { background: rgba(255,255,255,0.14); }
 .iob-btn.primary { background: #c96442; border-color: #c96442; color: #ffffff; font-weight: 600; }
 .iob-btn.primary:hover { background: #b85334; }
 
@@ -1267,510 +1565,775 @@ onUnmounted(() => {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   background: #faf9f5;
-  border-bottom: 1px solid rgba(20, 20, 19, 0.08);
+  border-bottom: 1px solid var(--ji-border);
 }
 .itg-cell {
-  padding: 13px 20px;
-  border-right: 1px solid rgba(20, 20, 19, 0.07);
+  padding: 15px 24px;
+  border-right: 1px solid var(--ji-border);
   min-width: 0;
 }
 .itg-cell:last-child { border-right: 0; }
-.itg-cell span { display: block; font-size: 11px; color: var(--ji-text-tertiary); margin-bottom: 4px; }
-.itg-cell strong { display: block; font-size: 13px; font-weight: 600; color: var(--ji-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.itg-cell em { font-style: normal; font-weight: 400; color: var(--ji-text-secondary); font-size: 11.5px; }
-.itg-cell code { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 14px; font-weight: 700; color: #c96442; }
+.itg-cell span { display: block; font-size: 12px; color: var(--ji-text-tertiary); margin-bottom: 4px; }
+.itg-cell strong { display: block; font-size: 14px; font-weight: 600; color: var(--ji-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.itg-cell em { font-style: normal; font-weight: 400; color: var(--ji-text-secondary); font-size: 12.5px; }
+.itg-cell code { font-family: var(--ji-font-mono); font-size: 15.5px; font-weight: 700; color: var(--ji-accent); }
 
-.nearby-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 16px 20px; }
+.nearby-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; padding: 20px 24px; }
 .nj-item {
-  padding: 13px 14px; border-radius: 10px;
-  background: #faf9f5; border: 1px solid rgba(20,20,19,0.06);
+  padding: 16px 18px; border-radius: 8px;
+  background: #faf9f5; border: 1px solid var(--ji-border);
   cursor: pointer; min-width: 0; transition: border-color 0.14s ease, background-color 0.14s ease;
 }
-.nj-item:hover { border-color: rgba(201,100,66,0.45); background: #ffffff; }
-.nj-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; }
-.nj-comp { font-size: 12px; font-weight: 600; color: var(--ji-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nj-sal { font-size: 11.5px; font-weight: 600; color: #c96442; white-space: nowrap; }
-.nj-sal.muted { color: var(--ji-text-tertiary); font-weight: 500; }
-.nj-title { font-size: 12.5px; color: var(--ji-text-secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.45; min-height: 36px; margin-bottom: 6px; }
-.nj-meta { font-size: 11px; color: var(--ji-text-tertiary); }
-.nearby-empty { font-size: 12.5px; color: var(--ji-text-secondary); padding: 18px 20px; }
-.nb-city-picker { display: flex; flex-direction: column; gap: 10px; }
-.nbcp-title { font-size: 12.5px; color: var(--ji-text-secondary); }
+.nj-item:hover { border-color: var(--ji-accent); background: #ffffff; }
+.nj-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+.nj-comp { font-size: 13.5px; font-weight: 600; color: var(--ji-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nj-sal { font-family: var(--ji-font-mono); font-size: 13.5px; font-weight: 700; color: var(--ji-accent); white-space: nowrap; }
+.nj-sal.muted { font-family: var(--ji-font-sans); font-size: 12px; color: var(--ji-text-secondary); font-weight: 500; }
+.nj-title { font-size: 14px; color: var(--ji-text-secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.5; min-height: 42px; margin-bottom: 8px; }
+.nj-meta { font-size: 12px; color: var(--ji-text-tertiary); }
+.nearby-empty { font-size: 13.5px; color: var(--ji-text-secondary); padding: 20px 24px; }
+.nb-city-picker { display: flex; flex-direction: column; gap: 12px; }
+.nbcp-title { font-size: 13px; color: var(--ji-text-secondary); }
 .nbcp-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.nbcp-item { padding: 7px 0; border-radius: 7px; border: 1px solid rgba(20,20,19,0.12); background: #faf9f5; font-size: 12.5px; color: var(--ji-ink); cursor: pointer; }
+.nbcp-item { padding: 8px 0; border-radius: 6px; border: 1px solid var(--ji-border-strong); background: #faf9f5; font-size: 13.5px; color: var(--ji-ink); cursor: pointer; }
 .nbcp-item.active { background: #141413; color: #faf9f5; border-color: #141413; }
-.nbcp-reset { border: 0; background: transparent; color: #c96442; font-size: 12px; font-weight: 500; cursor: pointer; text-align: left; padding: 2px 0; }
-@media (max-width: 960px) { .ip-telemetry-grid, .nearby-grid { grid-template-columns: 1fr 1fr; } }
+.nbcp-reset { border: 0; background: transparent; color: #c96442; font-size: 13px; font-weight: 500; cursor: pointer; text-align: left; padding: 2px 0; }
 
-.section-block { margin-bottom: 54px; }
-.eyebrow { color: var(--ji-primary); font-size: 10.5px; letter-spacing: 0.12em; font-weight: 700; display: block; }
-.section-heading { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 18px; gap: 14px; flex-wrap: wrap; }
-.section-heading h2 { font-size: 24px; letter-spacing: -0.02em; margin: 6px 0 4px; color: var(--ji-ink); }
-.section-heading p { margin: 0; color: var(--ji-text-secondary); font-size: 13.5px; }
-.section-heading.compact { align-items: center; }
-.text-link { color: var(--ji-primary); font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+.section-block { margin-bottom: 68px; }
+.eyebrow { font-family: var(--ji-font-mono); color: var(--ji-accent); font-size: 12px; letter-spacing: 0.12em; font-weight: 600; display: block; }
+.section-heading { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 22px; gap: 16px; flex-wrap: wrap; }
+.section-heading h2,
+.explorer-head h2 { font-family: var(--ji-font-serif); font-size: 30px; font-weight: 500; letter-spacing: -0.025em; margin: 6px 0 6px; color: var(--ji-ink); }
+.section-heading p,
+.explorer-head p { margin: 0; color: var(--ji-text-secondary); font-size: 14.5px; }
+.text-link { color: var(--ji-ink); font-size: 14px; font-weight: 600; white-space: nowrap; }
+.text-link:hover { color: var(--ji-accent); }
 
 .map-surface {
-  background: transparent;
-  border: 0;
-  border-radius: 14px;
-  padding: 0;
+  border-radius: 10px;
 }
 
-.job-tabs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.job-tab {
-  padding: 7px 14px;
-  border-radius: 999px;
+/* 实时岗位探索工作台 */
+.explorer-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.explorer-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.sort-switch {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 6px;
+  background: #F2F0EA;
   border: 1px solid var(--ji-border);
-  background: var(--ji-surface);
-  color: var(--ji-text-secondary);
+}
+.sort-switch button {
+  border: 0;
+  background: transparent;
+  padding: 5px 11px;
+  border-radius: 4px;
   font-size: 12.5px;
   font-weight: 500;
+  color: var(--ji-text-secondary);
   cursor: pointer;
 }
-.job-tab.active { background: var(--ji-ink); color: #fcfbf8; border-color: var(--ji-ink); }
+.sort-switch button.active {
+  background: #ffffff;
+  color: var(--ji-ink);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(20, 20, 19, 0.06);
+}
+.cycle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 6px;
+  border: 1px solid var(--ji-border-strong);
+  background: #ffffff;
+  color: var(--ji-ink);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+.cycle-btn:hover:not(:disabled) {
+  border-color: var(--ji-ink);
+  background: var(--ji-surface-soft);
+}
+.job-tabs-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--ji-border);
+  margin-bottom: 22px;
+}
+.job-tabs {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  flex-wrap: wrap;
+}
+.job-tab {
+  position: relative;
+  padding: 8px 2px 11px;
+  border: 0;
+  background: transparent;
+  color: var(--ji-text-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+.job-tab:hover { color: var(--ji-ink); }
+.job-tab.active { color: var(--ji-ink); font-weight: 600; }
+.job-tab.active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--ji-ink);
+}
+.explorer-count-hint {
+  font-size: 13px;
+  color: var(--ji-text-tertiary);
+  padding-bottom: 8px;
+}
+.explorer-count-hint b {
+  color: var(--ji-ink);
+  font-variant-numeric: tabular-nums;
+}
 
-.job-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.job-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
 .job-card {
-  padding: 18px 20px;
-  border-radius: 16px;
+  padding: 20px 22px;
+  border-radius: 10px;
   background: var(--ji-surface);
   border: 1px solid var(--ji-border);
   cursor: pointer;
   display: flex;
   flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+.job-card:hover { border-color: rgba(20, 20, 19, 0.28); background: #FCFBF8; }
+.jc-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+.jc-comp-wrap {
+  display: flex;
+  align-items: center;
   gap: 10px;
   min-width: 0;
-  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+  flex: 1;
 }
-.job-card:hover { transform: translateY(-2px); border-color: rgba(20, 20, 19, 0.2); box-shadow: 0 10px 24px -14px rgba(20, 20, 19, 0.14); }
-.job-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.job-company-badge {
-  font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 5px;
-  background: var(--ji-surface-soft); color: var(--ji-ink);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 60%;
-}
-.job-salary { font-size: 13px; font-weight: 700; color: #c96442; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.job-title { font-size: 15px; font-weight: 700; color: var(--ji-ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.45; min-height: 44px; }
-.job-meta { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11.5px; color: var(--ji-text-secondary); }
-.job-meta span { padding: 2px 7px; border-radius: 5px; background: var(--ji-bg); }
-.job-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--ji-border); display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
-.job-type { color: var(--ji-text-secondary); }
-.job-detail-link { color: var(--ji-primary); font-weight: 600; }
-
-/* ===== 升级版：重点招聘单位卡片 ===== */
-.company-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-  margin-bottom: 20px;
-}
-.company-card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 18px 20px 15px;
-  border-radius: 18px;
-  background: var(--ji-surface);
-  border: 1px solid var(--ji-border);
-  cursor: pointer;
-  min-width: 0;
-  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
-}
-.company-card:hover {
-  transform: translateY(-2px);
-  border-color: rgba(20, 20, 19, 0.2);
-  box-shadow: 0 10px 24px -12px rgba(20, 20, 19, 0.12);
-}
-.cc-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  min-width: 0;
-}
-.company-initial {
-  width: 42px;
-  height: 42px;
-  border-radius: 11px;
-  border: 1px solid transparent;
-  font-size: 16px;
-  font-weight: 700;
+.jc-mono {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  background: #F2F0EA;
+  color: var(--ji-ink);
+  font-family: var(--ji-font-serif);
+  font-size: 15px;
+  font-weight: 600;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
 }
-.cc-title-wrap {
-  flex: 1;
+.jc-comp-meta {
   min-width: 0;
 }
-.cc-name-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  margin-bottom: 3px;
-}
-.comp-name {
-  font-size: 15px;
-  font-weight: 700;
+.jc-comp {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
   color: var(--ji-ink);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.cc-type-tag {
-  flex-shrink: 0;
-  font-size: 10.5px;
-  font-weight: 600;
-  padding: 1px 6px;
-  border-radius: 5px;
-  background: var(--ji-surface-soft);
-  color: var(--ji-text-secondary);
-}
-.comp-meta {
+.jc-comp-meta small {
+  display: block;
   font-size: 12px;
-  color: var(--ji-text-secondary);
+  color: var(--ji-text-tertiary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.comp-count {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
-  font-weight: 600;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: rgba(15, 118, 110, 0.07);
-  color: #0f766e;
+.job-salary {
+  font-family: var(--ji-font-mono);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ji-accent);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.cc-live-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #0f766e;
-}
-.cc-facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.cc-fact {
-  font-size: 11px;
-  font-weight: 500;
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: #faf9f5;
-  border: 1px solid rgba(20, 20, 19, 0.06);
-  color: var(--ji-text-secondary);
-}
-.cc-fact.accent {
-  background: #fdf3ed;
-  border-color: rgba(201, 100, 66, 0.18);
-  color: #b85334;
+.job-salary.subtle {
+  font-family: var(--ji-font-sans);
+  font-size: 12.5px;
   font-weight: 600;
-}
-.cc-roles {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-height: 66px;
-}
-.cc-role-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 7px 10px;
-  border-radius: 8px;
-  background: #faf9f5;
-  border: 1px solid transparent;
-  transition: border-color 0.14s ease, background-color 0.14s ease;
-}
-.cc-role-row:hover {
-  background: #ffffff;
-  border-color: rgba(201, 100, 66, 0.35);
-}
-.cc-role-title {
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--ji-ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-.cc-role-row:hover .cc-role-title {
-  color: #c96442;
-}
-.cc-role-meta {
-  flex-shrink: 0;
-  font-size: 11px;
-  color: var(--ji-text-tertiary);
-}
-.cc-role-skeleton {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.cc-role-skeleton i {
-  display: block;
-  height: 30px;
-  border-radius: 8px;
-  background: linear-gradient(90deg, #f4f2ec 25%, #ece9e1 50%, #f4f2ec 75%);
-  background-size: 200% 100%;
-  animation: ccShimmer 1.4s ease infinite;
-}
-@keyframes ccShimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
-}
-.cc-desc {
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 1.55;
   color: var(--ji-text-secondary);
+  background: #FAF9F5;
+  border: 1px solid var(--ji-border);
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+.job-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ji-ink);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  line-height: 1.45;
+  min-height: 46px;
 }
-.cc-foot {
-  margin-top: auto;
-  padding-top: 10px;
-  border-top: 1px solid rgba(20, 20, 19, 0.06);
+.job-meta {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
   font-size: 12px;
+  color: var(--ji-text-secondary);
 }
-.cc-foot-note {
-  color: var(--ji-text-tertiary);
-  font-size: 11.5px;
+.job-meta span {
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--ji-bg);
+  border: 1px solid rgba(20, 20, 19, 0.06);
 }
-.cc-foot-cta {
-  color: var(--ji-ink);
-  font-weight: 600;
+.job-meta span.hl-chip {
+  background: #FBF2EC;
+  border-color: rgba(201, 100, 66, 0.2);
+  color: #B85334;
+}
+.job-foot {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--ji-border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.jf-quick-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.jf-mini-btn {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 5px;
+  border: 1px solid var(--ji-border-strong);
+  background: #FAF9F5;
+  color: var(--ji-text-secondary);
+  font-size: 12px;
+  font-weight: 500;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  transition: color 0.14s ease;
+  cursor: pointer;
+  transition: all 0.14s ease;
 }
-.company-card:hover .cc-foot-cta {
-  color: #c96442;
+.jf-mini-btn:hover {
+  background: var(--ji-ink);
+  border-color: var(--ji-ink);
+  color: #FAF9F5;
 }
+.job-detail-link { font-size: 13px; color: var(--ji-ink); font-weight: 600; }
+.job-card:hover .job-detail-link { color: var(--ji-accent); }
 
-/* ===== 升级版：多源数据同步中心 ===== */
-.sources-panel {
-  background: var(--ji-surface);
+/* 三维实时校招脉搏矩阵 */
+.pulse-bento {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  align-items: stretch;
+}
+.pb-card {
+  background: #ffffff;
   border: 1px solid var(--ji-border);
-  border-radius: 18px;
+  border-radius: 10px;
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.pbc-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--ji-border);
+}
+.pbc-head h3 {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 600;
+  color: var(--ji-ink);
+}
+.pbc-switch {
+  display: inline-flex;
+  gap: 14px;
+}
+.pbc-switch button {
+  position: relative;
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ji-text-tertiary);
+  cursor: pointer;
+}
+.pbc-switch button.active {
+  color: var(--ji-ink);
+  font-weight: 600;
+}
+.pbc-switch button.active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -13px;
+  height: 2px;
+  background: var(--ji-ink);
+}
+.pbc-more {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ji-accent-dark);
+  white-space: nowrap;
+}
+.pbc-rank-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pbc-rank-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 24px 86px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+.pbc-rank-row:hover {
+  background: #FAF8F3;
+}
+.pbr-idx {
+  font-family: var(--ji-font-mono);
+  font-size: 12px;
+  color: var(--ji-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+.pbr-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ji-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pbr-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: #ECEAE3;
   overflow: hidden;
 }
-.sp-head {
+.pbr-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--ji-accent);
+}
+.pbr-bar i.ink {
+  background: var(--ji-ink);
+}
+.pbr-val {
+  font-family: var(--ji-font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ji-ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pbr-val.accent {
+  color: var(--ji-accent);
+}
+.pbc-foot {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px dashed var(--ji-border);
+  font-size: 12px;
+  color: var(--ji-text-tertiary);
+}
+.pbc-empty {
+  padding: 18px 0;
+  font-size: 13px;
+  color: var(--ji-text-tertiary);
+  text-align: center;
+}
+
+.pbc-skills-cloud {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.skill-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 5px;
+  border: 1px solid var(--ji-border);
+  background: #FAF9F5;
+  color: var(--ji-ink);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.skill-pill em {
+  font-style: normal;
+  font-family: var(--ji-font-mono);
+  font-size: 11.5px;
+  color: var(--ji-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+.skill-pill:hover {
+  background: var(--ji-ink);
+  border-color: var(--ji-ink);
+  color: #FAF9F5;
+}
+.skill-pill:hover em {
+  color: #F4B084;
+}
+
+.pbc-divider {
+  height: 1px;
+  background: var(--ji-border);
+}
+.pbc-subhead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ji-text-secondary);
+}
+.pbc-subhead a {
+  color: var(--ji-ink);
+  font-weight: 600;
+}
+.pbc-subhead a:hover {
+  color: var(--ji-accent);
+}
+
+.pbc-talks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.talk-mini-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 10px;
+  border: 1px solid var(--ji-border);
+  border-radius: 6px;
+  background: #FAF9F5;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+.talk-mini-row:hover {
+  border-color: var(--ji-ink);
+  background: #ffffff;
+}
+.tmr-date {
+  font-family: var(--ji-font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 4px 7px;
+  border-radius: 4px;
+  background: #141413;
+  color: #FAF9F5;
+  flex-shrink: 0;
+}
+.tmr-main {
+  min-width: 0;
+  flex: 1;
+}
+.tmr-main strong {
+  display: block;
+  font-size: 13px;
+  color: var(--ji-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tmr-main small {
+  display: block;
+  font-size: 12px;
+  color: var(--ji-text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pbc-comm-list,
+.pbc-iv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.comm-mini-row {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: #FAF9F5;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+.comm-mini-row:hover {
+  background: #F2F0EA;
+}
+.cmr-body {
+  min-width: 0;
+  flex: 1;
+}
+.cmr-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+.cmr-top strong {
+  font-size: 13px;
+  color: var(--ji-ink);
+}
+.cmr-tag {
+  font-size: 11.5px;
+  color: #B85334;
+  background: #FBF2EC;
+  padding: 0 6px;
+  border-radius: 3px;
+}
+.cmr-top small {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--ji-text-tertiary);
+}
+.cmr-body p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ji-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.iv-mini-row {
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--ji-border);
+  border-radius: 6px;
+  background: #ffffff;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease;
+}
+.iv-mini-row:hover {
+  border-color: var(--ji-accent);
+}
+.imr-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 4px;
+}
+.imr-round {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: #141413;
+  color: #FAF9F5;
+  flex-shrink: 0;
+}
+.imr-top strong {
+  font-size: 13px;
+  color: var(--ji-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+.imr-top small {
+  font-size: 11.5px;
+  color: var(--ji-text-tertiary);
+  flex-shrink: 0;
+}
+.iv-mini-row p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ji-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 重点招聘企业区 + 单行数据溯源条 */
+.comp-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+.company-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  margin-bottom: 20px;
+}
+.provenance-card {
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid var(--ji-border);
+  overflow: hidden;
+}
+.pc-top {
+  padding: 16px 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.ps-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13.5px;
+  color: var(--ji-ink);
+}
+.ps-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #2B6B56;
+  box-shadow: 0 0 0 3px rgba(43, 107, 86, 0.16);
+}
+.ps-meta {
+  color: var(--ji-text-secondary);
+}
+.ps-meta b {
+  color: var(--ji-ink);
+  font-variant-numeric: tabular-nums;
+}
+.ps-links {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ps-ext-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 6px;
+  background: #faf9f5;
+  border: 1px solid var(--ji-border-strong);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ji-ink);
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+.ps-ext-pill:hover {
+  border-color: var(--ji-accent);
+  background: var(--ji-accent-soft);
+  color: var(--ji-accent-dark);
+}
+.pc-bottom {
+  padding: 11px 22px;
+  background: #faf9f5;
+  border-top: 1px solid var(--ji-border);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
   flex-wrap: wrap;
-  padding: 13px 20px;
-  background: #faf9f5;
-  border-bottom: 1px solid var(--ji-border);
 }
-.sp-head-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.sp-head-left strong {
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--ji-ink);
-}
-.sp-live-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: #0f766e;
-  font-size: 11.5px;
-  font-weight: 600;
-}
-.sp-live-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #0f766e;
-  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.18);
-}
-.sp-stats {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+.pc-note {
   font-size: 12px;
-  color: var(--ji-text-secondary);
-}
-.sp-stats b {
-  color: var(--ji-ink);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.sp-sep {
-  width: 1px;
-  height: 11px;
-  background: rgba(20, 20, 19, 0.14);
-}
-.sp-time {
-  color: var(--ji-text-tertiary);
-  font-variant-numeric: tabular-nums;
-}
-.sp-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-}
-.sp-card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 20px 22px;
-  color: var(--ji-ink);
-  transition: background-color 0.18s ease;
-}
-.sp-card:first-child {
-  border-right: 1px solid var(--ji-border);
-}
-.sp-card:hover {
-  background: #fcfbf8;
-}
-.sp-card-top {
-  display: flex;
-  align-items: flex-start;
-  gap: 13px;
-}
-.sp-icon-box {
-  width: 40px;
-  height: 40px;
-  border-radius: 11px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.sp-icon-box svg {
-  width: 20px;
-  height: 20px;
-}
-.tone-emerald .sp-icon-box {
-  background: #ecfdf5;
-  color: #0f766e;
-  border: 1px solid rgba(15, 118, 110, 0.16);
-}
-.tone-accent .sp-icon-box {
-  background: #fdf3ed;
-  color: #c96442;
-  border: 1px solid rgba(201, 100, 66, 0.18);
-}
-.sp-card-heading {
-  min-width: 0;
-}
-.sp-card-code-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
-}
-.sp-code {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
   color: var(--ji-text-tertiary);
 }
-.sp-tag {
-  font-size: 10.5px;
-  font-weight: 600;
-  padding: 1px 7px;
-  border-radius: 5px;
+.pc-quick-nav {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
 }
-.tone-emerald .sp-tag {
-  background: #ecfdf5;
-  color: #0f766e;
-}
-.tone-accent .sp-tag {
-  background: #fdf3ed;
-  color: #b85334;
-}
-.sp-card-heading h3 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--ji-ink);
-}
-.sp-desc {
-  margin: 0;
+.pc-quick-nav a {
   font-size: 12.5px;
-  line-height: 1.6;
-  color: var(--ji-text-secondary);
-}
-.sp-card-foot {
-  margin-top: auto;
-  padding-top: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.sp-meta {
-  font-size: 11.5px;
-  color: var(--ji-text-tertiary);
-}
-.sp-open-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 6px 13px;
-  border-radius: 8px;
-  background: #141413;
-  color: #faf9f5;
-  font-size: 12px;
   font-weight: 500;
-  transition: background-color 0.16s ease;
+  color: var(--ji-text-secondary);
+  transition: color 0.14s ease;
 }
-.sp-card:hover .sp-open-btn {
-  background: #c96442;
-}
-.sp-footnote {
-  padding: 10px 20px;
-  background: #faf9f5;
-  border-top: 1px solid var(--ji-border);
-  font-size: 11.5px;
-  color: var(--ji-text-tertiary);
-  line-height: 1.5;
+.pc-quick-nav a:hover {
+  color: var(--ji-accent-dark);
 }
 
-.notice-modal-list { display: flex; flex-direction: column; gap: 12px; }
-.nm-item { padding: 16px; border-radius: 16px; background: var(--ji-surface-soft); }
-.nm-title { font-size: 15px; font-weight: 700; color: var(--ji-ink); margin-bottom: 6px; }
-.nm-content { font-size: 13.5px; color: var(--ji-text-secondary); line-height: 1.65; }
-
-@media (max-width: 1060px) {
+@media (max-width: 1080px) {
+  .pulse-bento { grid-template-columns: 1fr; }
   .company-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 980px) {
-  .hero-grid, .job-grid, .sp-grid {
+  .hero-grid, .job-grid {
     grid-template-columns: 1fr;
   }
-  .sp-card:first-child {
-    border-right: 0;
-    border-bottom: 1px solid var(--ji-border);
-  }
+  .ip-telemetry-grid, .nearby-grid, .uf-metrics { grid-template-columns: 1fr 1fr; }
+  .uf-m { border-bottom: 1px solid var(--ji-border); }
 }
 @media (max-width: 680px) {
   .company-grid { grid-template-columns: 1fr; }
+  .hcg-sub-grid { grid-template-columns: 1fr; }
 }
 </style>

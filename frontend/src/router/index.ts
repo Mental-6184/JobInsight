@@ -47,19 +47,21 @@ const routes: RouteRecordRaw[] = [
         path: 'community',
         name: 'CommunityPlaza',
         component: () => import('@/views/community/CommunityPlazaView.vue'),
-        meta: { title: '聊天广场 - JobInsight', requiresAuth: true }
+        meta: { title: '动态广场 · 职析社区 - JobInsight', requiresAuth: true }
       },
       {
         path: 'community/chat',
         name: 'CommunityChat',
         component: () => import('@/views/community/CommunityChatView.vue'),
-        meta: { title: '好友私聊 - JobInsight', requiresAuth: true }
+        meta: { title: '消息与通讯录 · 职析社区 - JobInsight', requiresAuth: true }
       },
       {
         path: 'community/friends',
         name: 'CommunityFriends',
-        component: () => import('@/views/community/CommunityFriendsView.vue'),
-        meta: { title: '好友通讯录 - JobInsight', requiresAuth: true }
+        redirect: (to) => ({
+          path: '/community/chat',
+          query: { ...to.query, tab: 'contacts' }
+        })
       },
       {
         path: 'analysis',

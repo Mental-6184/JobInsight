@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import * as echarts from '@/utils/echarts'
+import { JI_CHART_COLORS, warmTooltip, warmAxisLabel, warmSplitLine } from '@/utils/echartsTheme'
 import { Plus, Refresh } from '@element-plus/icons-vue'
 import {
   adminCreateAiModelApi,
@@ -114,44 +115,37 @@ function renderTrendChart() {
   const toks = rows.map((r) => r.totalTokens)
 
   trendChart.setOption({
-    grid: { left: 48, right: 56, top: 28, bottom: 28 },
-    tooltip: {
-      trigger: 'axis',
-      backgroundColor: '#141413',
-      borderColor: '#141413',
-      textStyle: { color: '#faf9f5', fontSize: 12 }
-    },
+    grid: { left: 52, right: 60, top: 34, bottom: 28 },
+    tooltip: warmTooltip('axis'),
     legend: {
       right: 0,
       top: 0,
       itemWidth: 10,
       itemHeight: 10,
-      textStyle: { color: '#5e5d59', fontSize: 12 }
+      textStyle: { color: '#575651', fontSize: 12.5 }
     },
     xAxis: {
       type: 'category',
       data: dates,
-      axisLine: { lineStyle: { color: 'rgba(20,20,19,0.12)' } },
-      axisLabel: { color: '#5e5d59', fontSize: 11 }
+      axisLine: { lineStyle: { color: JI_CHART_COLORS.axisLine } },
+      axisLabel: warmAxisLabel()
     },
     yAxis: [
       {
         type: 'value',
         name: '请求(次)',
-        nameTextStyle: { color: '#87867f', fontSize: 11 },
-        splitLine: { lineStyle: { color: 'rgba(20,20,19,0.06)' } },
-        axisLabel: { color: '#87867f', fontSize: 11 }
+        nameTextStyle: { color: '#7A7870', fontSize: 12 },
+        splitLine: warmSplitLine(),
+        axisLabel: warmAxisLabel()
       },
       {
         type: 'value',
         name: 'Tokens',
-        nameTextStyle: { color: '#87867f', fontSize: 11 },
+        nameTextStyle: { color: '#7A7870', fontSize: 12 },
         splitLine: { show: false },
-        axisLabel: {
-          color: '#87867f',
-          fontSize: 11,
+        axisLabel: warmAxisLabel({
           formatter: (v: number) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${v}`)
-        }
+        })
       }
     ],
     series: [
@@ -159,8 +153,8 @@ function renderTrendChart() {
         name: '请求次数',
         type: 'bar',
         yAxisIndex: 0,
-        barMaxWidth: 26,
-        itemStyle: { color: '#141413', borderRadius: [5, 5, 0, 0] },
+        barMaxWidth: 28,
+        itemStyle: { color: JI_CHART_COLORS.ink, borderRadius: [4, 4, 0, 0] },
         data: reqs
       },
       {
@@ -170,9 +164,9 @@ function renderTrendChart() {
         smooth: true,
         symbol: 'circle',
         symbolSize: 6,
-        itemStyle: { color: '#c96442' },
-        lineStyle: { color: '#c96442', width: 2.2 },
-        areaStyle: { color: 'rgba(201,100,66,0.1)' },
+        itemStyle: { color: JI_CHART_COLORS.accent },
+        lineStyle: { color: JI_CHART_COLORS.accent, width: 2.4 },
+        areaStyle: { color: 'rgba(201,100,66,0.12)' },
         data: toks
       }
     ]
@@ -356,6 +350,13 @@ onUnmounted(() => {
 
 <template>
   <div class="ai-admin-page">
+    <div class="ai-page-head">
+      <div>
+        <h2>AI 算力监控与 Agent 授权中心</h2>
+        <p>统一观测大模型请求频次与 Token 消耗，配置模型路由、深度思考参数及各专职 Agent 数据库授权</p>
+      </div>
+    </div>
+
     <!-- 0. AI 请求次数与 Token 用量统计 -->
     <div class="admin-panel" v-loading="usageLoading">
       <div class="panel-head">
@@ -416,13 +417,13 @@ onUnmounted(() => {
         <div class="breakdown-grid">
           <div class="bd-card">
             <div class="sub-section-title">按模型统计</div>
-            <el-table :data="usageStats.byModel" size="small" stripe empty-text="暂无调用记录">
+            <el-table :data="usageStats.byModel" stripe empty-text="暂无调用记录">
               <el-table-column prop="modelId" label="Model ID" min-width="140" show-overflow-tooltip />
-              <el-table-column prop="requests" label="请求次数" width="84" align="right" />
-              <el-table-column label="总 Tokens" width="96" align="right">
+              <el-table-column prop="requests" label="请求次数" width="92" align="right" />
+              <el-table-column label="总 Tokens" width="104" align="right">
                 <template #default="{ row }">{{ formatTokens(row.totalTokens) }}</template>
               </el-table-column>
-              <el-table-column label="均耗" width="76" align="right">
+              <el-table-column label="均耗" width="84" align="right">
                 <template #default="{ row }">{{ row.avgLatencyMs }}ms</template>
               </el-table-column>
             </el-table>
@@ -430,13 +431,13 @@ onUnmounted(() => {
 
           <div class="bd-card">
             <div class="sub-section-title">按 Agent 模块统计</div>
-            <el-table :data="usageStats.byAgent" size="small" stripe empty-text="暂无调用记录">
+            <el-table :data="usageStats.byAgent" stripe empty-text="暂无调用记录">
               <el-table-column prop="agentCode" label="Agent" min-width="130" show-overflow-tooltip />
-              <el-table-column prop="requests" label="请求次数" width="84" align="right" />
-              <el-table-column label="总 Tokens" width="96" align="right">
+              <el-table-column prop="requests" label="请求次数" width="92" align="right" />
+              <el-table-column label="总 Tokens" width="104" align="right">
                 <template #default="{ row }">{{ formatTokens(row.totalTokens) }}</template>
               </el-table-column>
-              <el-table-column label="均耗" width="76" align="right">
+              <el-table-column label="均耗" width="84" align="right">
                 <template #default="{ row }">{{ row.avgLatencyMs }}ms</template>
               </el-table-column>
             </el-table>
@@ -446,7 +447,7 @@ onUnmounted(() => {
         <div v-if="usageStats.recentLogs.length" class="recent-logs-box">
           <div class="sub-section-title">最近调用明细（最新 20 条）</div>
           <div class="table-scroll-wrap">
-            <el-table :data="usageStats.recentLogs" size="small" stripe style="width: 100%">
+            <el-table :data="usageStats.recentLogs" stripe style="width: 100%">
               <el-table-column prop="createdAt" label="时间" width="152" />
               <el-table-column prop="agentCode" label="Agent" width="132" show-overflow-tooltip />
               <el-table-column prop="modelId" label="模型" min-width="150" show-overflow-tooltip />
@@ -705,14 +706,36 @@ onUnmounted(() => {
 .ai-admin-page {
   min-width: 0;
   max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.ai-page-head {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--ji-border);
+}
+.ai-page-head h2 {
+  margin: 0 0 6px;
+  font-family: var(--ji-font-serif);
+  font-size: 28px;
+  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--ji-ink);
+}
+.ai-page-head p {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--ji-text-secondary);
 }
 .admin-panel {
   background: var(--ji-surface);
-  border-radius: 18px;
+  border-radius: 10px;
   border: 1px solid var(--ji-border);
-  padding: 22px 24px;
+  padding: 26px 28px;
   min-width: 0;
   overflow: hidden;
+  margin-top: 0 !important;
 }
 .panel-head {
   display: flex;
@@ -720,16 +743,17 @@ onUnmounted(() => {
   align-items: center;
   gap: 16px;
   flex-wrap: wrap;
-  margin-bottom: 16px;
+  margin-bottom: 20px;
 }
 .panel-head h3 {
   margin: 0 0 4px;
-  font-size: 16.5px;
+  font-size: 17px;
+  font-weight: 600;
   color: var(--ji-ink);
 }
 .panel-head p {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--ji-text-secondary);
 }
 
@@ -743,7 +767,7 @@ onUnmounted(() => {
 .range-tabs {
   display: inline-flex;
   padding: 3px;
-  border-radius: 9px;
+  border-radius: 6px;
   background: var(--ji-bg);
   border: 1px solid var(--ji-border);
   gap: 2px;
@@ -751,100 +775,104 @@ onUnmounted(() => {
 .range-btn {
   border: 0;
   background: transparent;
-  padding: 4px 10px;
-  border-radius: 6px;
-  font-size: 12px;
+  padding: 6px 12px;
+  border-radius: 4px;
+  font-size: 12.5px;
+  font-weight: 500;
   color: var(--ji-text-secondary);
   cursor: pointer;
 }
 .range-btn.active {
-  background: #141413;
-  color: #faf9f5;
-  font-weight: 500;
+  background: var(--ji-ink);
+  color: var(--ji-bg);
+  font-weight: 600;
 }
 .usage-kpi-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 16px;
+  gap: 14px;
+  margin-bottom: 20px;
 }
 .u-kpi {
-  padding: 15px 16px;
-  border-radius: 12px;
+  padding: 20px 22px;
+  border-radius: 8px;
   background: var(--ji-bg);
   border: 1px solid var(--ji-border);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
 }
 .u-kpi.accent {
-  background: #fdf6f2;
-  border-color: rgba(201, 100, 66, 0.22);
+  background: #FBF2EC;
+  border-color: rgba(201, 100, 66, 0.25);
 }
 .u-kpi-label {
-  font-size: 11.5px;
+  font-size: 12.5px;
+  font-weight: 500;
   color: var(--ji-text-secondary);
 }
 .u-kpi strong {
-  font-size: 22px;
+  font-size: 32px;
   font-weight: 700;
+  letter-spacing: -0.025em;
   color: var(--ji-ink);
   font-variant-numeric: tabular-nums;
-  line-height: 1.25;
+  line-height: 1.12;
 }
 .u-kpi.accent strong {
-  color: #c96442;
+  color: var(--ji-accent);
 }
 .u-kpi-split span {
-  font-size: 15px;
+  font-size: 20px;
   font-weight: 400;
   color: var(--ji-text-tertiary);
-  margin: 0 3px;
+  margin: 0 4px;
 }
 .u-kpi small {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ji-text-tertiary);
 }
 .trend-box {
-  padding: 14px 16px 8px;
-  border-radius: 12px;
+  padding: 18px 20px 12px;
+  border-radius: 8px;
   background: var(--ji-bg);
   border: 1px solid var(--ji-border);
-  margin-bottom: 16px;
+  margin-bottom: 18px;
 }
 .sub-section-title {
-  font-size: 12.5px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--ji-ink);
-  margin-bottom: 8px;
+  margin-bottom: 12px;
 }
 .trend-chart {
   width: 100%;
-  height: 220px;
+  height: 300px;
 }
 .breakdown-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  margin-bottom: 16px;
+  gap: 16px;
+  margin-bottom: 18px;
 }
 .bd-card {
-  padding: 12px 14px;
-  border-radius: 12px;
+  padding: 18px 20px;
+  border-radius: 8px;
   background: var(--ji-bg);
   border: 1px solid var(--ji-border);
   min-width: 0;
 }
 .recent-logs-box {
-  padding: 12px 14px;
-  border-radius: 12px;
+  padding: 18px 20px;
+  border-radius: 8px;
   background: var(--ji-bg);
   border: 1px solid var(--ji-border);
 }
 .mono-num {
-  font-family: ui-monospace, SFMono-Regular, monospace;
-  font-size: 12px;
+  font-family: var(--ji-font-mono);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
   color: var(--ji-text-secondary);
 }
 
@@ -853,7 +881,7 @@ onUnmounted(() => {
   overflow-x: auto;
 }
 .muted-cell {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--ji-text-tertiary);
 }
 .status-cell,
@@ -867,16 +895,16 @@ onUnmounted(() => {
 .agents-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: 18px;
 }
 .agent-policy-card {
-  padding: 18px 20px;
-  border-radius: 14px;
+  padding: 24px;
+  border-radius: 10px;
   background: var(--ji-bg);
   border: 1px solid var(--ji-border);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   min-width: 0;
   overflow: hidden;
 }
@@ -888,47 +916,48 @@ onUnmounted(() => {
 }
 .apc-code {
   display: inline-block;
-  font-family: ui-monospace, SFMono-Regular, monospace;
-  font-size: 10.5px;
+  font-family: var(--ji-font-mono);
+  font-size: 12px;
   font-weight: 600;
-  color: var(--ji-text-secondary);
-  background: var(--ji-surface-soft);
-  padding: 2px 7px;
-  border-radius: 5px;
-  margin-bottom: 4px;
+  color: #F4B084;
+  background: var(--ji-terminal-bg);
+  padding: 3px 9px;
+  border-radius: 4px;
+  margin-bottom: 6px;
 }
 .apc-top h4 {
   margin: 0;
-  font-size: 15px;
+  font-size: 16.5px;
+  font-weight: 600;
   color: var(--ji-ink);
 }
 .apc-desc {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--ji-text-secondary);
-  line-height: 1.5;
+  line-height: 1.6;
 }
 .apc-block {
   min-width: 0;
 }
 .apc-block label {
   display: block;
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--ji-text-secondary);
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 .role-checks {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 14px;
+  gap: 6px 16px;
 }
 .db-checks {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 10px 12px;
-  border-radius: 10px;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 8px;
   background: var(--ji-surface);
   border: 1px solid var(--ji-border);
 }
@@ -940,27 +969,28 @@ onUnmounted(() => {
 }
 :deep(.db-check-item .el-checkbox__label) {
   white-space: normal;
-  line-height: 1.45;
-  font-size: 12.5px;
+  line-height: 1.5;
+  font-size: 13px;
 }
 .db-label-text {
   color: var(--ji-ink);
 }
 .db-cnt {
   color: var(--ji-text-tertiary);
-  font-size: 11px;
+  font-size: 12px;
   margin-left: 4px;
+  font-variant-numeric: tabular-nums;
 }
 .apc-row-2 {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
 }
 .apc-foot {
   display: flex;
   justify-content: flex-end;
-  padding-top: 4px;
+  padding-top: 6px;
 }
 
 @media (max-width: 1140px) {

@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import * as echarts from '@/utils/echarts'
+import { warmTooltip, warmAxisLabel, warmSplitLine } from '@/utils/echartsTheme'
 import { Plus, Delete, Trophy, Search, Download } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { searchJobsApi } from '@/api/job'
@@ -316,7 +317,7 @@ function renderChart() {
   const names = evaluated.value.map((r) => `${r.offer.company} (${r.offer.city})`)
   chart.setOption({
     tooltip: {
-      trigger: 'axis',
+      ...warmTooltip('axis'),
       axisPointer: { type: 'shadow' },
       valueFormatter: (v: any) => `${Number(v).toFixed(2)} 万/年`
     },
@@ -325,56 +326,56 @@ function renderChart() {
       right: 6,
       itemWidth: 10,
       itemHeight: 10,
-      textStyle: { color: '#5e5d59', fontSize: 12 }
+      textStyle: { color: '#575651', fontSize: 12.5 }
     },
-    grid: { top: 52, left: 20, right: 24, bottom: 26, containLabel: true },
+    grid: { top: 56, left: 20, right: 24, bottom: 28, containLabel: true },
     xAxis: {
       type: 'category',
       data: names,
       axisLine: { lineStyle: { color: 'rgba(20,20,19,0.12)' } },
       axisTick: { show: false },
-      axisLabel: { color: '#141413', fontSize: 12, interval: 0 }
+      axisLabel: warmAxisLabel({ color: '#141413', interval: 0 })
     },
     yAxis: {
       type: 'value',
       name: '万元 / 年',
-      nameGap: 14,
-      nameTextStyle: { color: '#87867f', fontSize: 11.5, padding: [0, 0, 4, 0] },
-      splitLine: { lineStyle: { color: 'rgba(20,20,19,0.06)', type: 'dashed' } },
-      axisLabel: { color: '#87867f', fontSize: 11 }
+      nameGap: 16,
+      nameTextStyle: { color: '#7a7870', fontSize: 12, padding: [0, 0, 4, 0] },
+      splitLine: warmSplitLine(),
+      axisLabel: warmAxisLabel()
     },
     series: [
       {
         name: '税前总包',
         type: 'bar',
-        barMaxWidth: 28,
+        barMaxWidth: 30,
         barGap: '22%',
-        label: { show: true, position: 'top', color: '#87867f', fontSize: 10.5, formatter: '{c}' },
-        itemStyle: { color: '#dedbd3', borderRadius: [6, 6, 0, 0] },
+        label: { show: true, position: 'top', color: '#7a7870', fontSize: 11.5, formatter: '{c}' },
+        itemStyle: { color: '#dedbd3', borderRadius: [3, 3, 0, 0] },
         data: evaluated.value.map((r) => Number((r.m.grossAnnual / 10000).toFixed(1)))
       },
       {
         name: '税后到手现金',
         type: 'bar',
-        barMaxWidth: 28,
-        label: { show: true, position: 'top', color: '#141413', fontSize: 10.5, formatter: '{c}' },
-        itemStyle: { color: '#141413', borderRadius: [6, 6, 0, 0] },
+        barMaxWidth: 30,
+        label: { show: true, position: 'top', color: '#141413', fontSize: 11.5, formatter: '{c}' },
+        itemStyle: { color: '#141413', borderRadius: [3, 3, 0, 0] },
         data: evaluated.value.map((r) => Number((r.m.netCashAnnual / 10000).toFixed(1)))
       },
       {
         name: '年度预计结余',
         type: 'bar',
-        barMaxWidth: 28,
-        label: { show: true, position: 'top', color: '#c96442', fontSize: 10.5, formatter: '{c}' },
-        itemStyle: { color: '#c96442', borderRadius: [6, 6, 0, 0] },
+        barMaxWidth: 30,
+        label: { show: true, position: 'top', color: '#c96442', fontSize: 11.5, formatter: '{c}' },
+        itemStyle: { color: '#c96442', borderRadius: [3, 3, 0, 0] },
         data: evaluated.value.map((r) => Number((r.m.annualSavings / 10000).toFixed(1)))
       },
       {
         name: '双边公积金',
         type: 'bar',
-        barMaxWidth: 28,
-        label: { show: true, position: 'top', color: '#0f766e', fontSize: 10.5, formatter: '{c}' },
-        itemStyle: { color: '#0f766e', borderRadius: [6, 6, 0, 0] },
+        barMaxWidth: 30,
+        label: { show: true, position: 'top', color: '#2b6b56', fontSize: 11.5, formatter: '{c}' },
+        itemStyle: { color: '#2b6b56', borderRadius: [3, 3, 0, 0] },
         data: evaluated.value.map((r) => Number(((r.m.companyFundAnnual * 2) / 10000).toFixed(1)))
       }
     ]
@@ -410,7 +411,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="ji-container offer-page">
+  <div class="ji-container--wide offer-page">
     <SectionSubTabs :items="analysisTabs" />
 
     <header class="oc-header">
@@ -470,12 +471,8 @@ onUnmounted(() => {
       >
         <div class="card-top">
           <span class="score-chip">{{ row.totalScore }} 分</span>
-          <div style="display:flex;align-items:center;gap:6px">
-            <button
-              type="button"
-              style="border:0;background:#fdf3ed;color:#b85334;font-size:11px;font-weight:600;padding:3px 8px;border-radius:6px;cursor:pointer"
-              @click="shareOfferToPlaza(row.offer)"
-            >
+          <div class="card-top-actions">
+            <button type="button" class="share-plaza-btn" @click="shareOfferToPlaza(row.offer)">
               晒到广场
             </button>
             <button type="button" class="del-btn" title="移除" @click="removeOffer(row.offer.id)">
@@ -484,20 +481,31 @@ onUnmounted(() => {
           </div>
         </div>
 
+        <!-- 结果置顶：一眼看清年度净结余与税后到手 -->
+        <div class="result-hero">
+          <div class="rh-main">
+            <span>年度预计净结余</span>
+            <strong>{{ fmtWan(row.m.annualSavings) }}</strong>
+          </div>
+          <div class="rh-sub">
+            <div><span>税后现金</span><b>{{ fmtWan(row.m.netCashAnnual) }}</b></div>
+            <div><span>双边公积金</span><b class="teal">+{{ fmtWan(row.m.companyFundAnnual * 2) }}</b></div>
+          </div>
+        </div>
+
         <div class="field-group">
           <label>公司名称</label>
-          <el-input v-model="row.offer.company" size="small" />
+          <el-input v-model="row.offer.company" />
         </div>
         <div class="field-row">
           <div class="field-group">
             <label>岗位</label>
-            <el-input v-model="row.offer.role" size="small" />
+            <el-input v-model="row.offer.role" />
           </div>
           <div class="field-group">
-            <label>城市（失焦填基准）</label>
+            <label>城市（切换自动填基准）</label>
             <el-select
               v-model="row.offer.city"
-              size="small"
               filterable
               allow-create
               @change="applyCityCost(row.offer)"
@@ -510,39 +518,39 @@ onUnmounted(() => {
         <div class="field-row">
           <div class="field-group">
             <label>月薪 Base (元)</label>
-            <el-input-number v-model="row.offer.baseMonthly" :min="3000" :max="120000" :step="1000" size="small" controls-position="right" style="width: 100%" />
+            <el-input-number v-model="row.offer.baseMonthly" :min="3000" :max="120000" :step="1000" controls-position="right" style="width: 100%" />
           </div>
           <div class="field-group">
             <label>年薪月数</label>
-            <el-input-number v-model="row.offer.months" :min="12" :max="24" :step="0.5" size="small" controls-position="right" style="width: 100%" />
+            <el-input-number v-model="row.offer.months" :min="12" :max="24" :step="0.5" controls-position="right" style="width: 100%" />
           </div>
         </div>
 
         <div class="field-row">
           <div class="field-group">
             <label>签字费 / 一次性 (元)</label>
-            <el-input-number v-model="row.offer.signOnBonus" :min="0" :max="300000" :step="5000" size="small" controls-position="right" style="width: 100%" />
+            <el-input-number v-model="row.offer.signOnBonus" :min="0" :max="300000" :step="5000" controls-position="right" style="width: 100%" />
           </div>
           <div class="field-group">
             <label>公积金比例 (%)</label>
-            <el-input-number v-model="row.offer.housingFundRate" :min="5" :max="12" :step="1" size="small" controls-position="right" style="width: 100%" />
+            <el-input-number v-model="row.offer.housingFundRate" :min="5" :max="12" :step="1" controls-position="right" style="width: 100%" />
           </div>
         </div>
 
         <div class="field-row">
           <div class="field-group">
             <label>月补贴 (房+餐补)</label>
-            <el-input-number v-model="row.offer.monthlySubsidy" :min="0" :max="10000" :step="200" size="small" controls-position="right" style="width: 100%" />
+            <el-input-number v-model="row.offer.monthlySubsidy" :min="0" :max="10000" :step="200" controls-position="right" style="width: 100%" />
           </div>
           <div class="field-group">
             <label>预估月租 (元)</label>
-            <el-input-number v-model="row.offer.monthlyRent" :min="0" :max="15000" :step="200" size="small" controls-position="right" style="width: 100%" />
+            <el-input-number v-model="row.offer.monthlyRent" :min="0" :max="15000" :step="200" controls-position="right" style="width: 100%" />
           </div>
         </div>
 
         <div class="field-group">
           <label>日常消费估算 / 月 (元)</label>
-          <el-input-number v-model="row.offer.monthlyLiving" :min="0" :max="15000" :step="200" size="small" controls-position="right" style="width: 100%" />
+          <el-input-number v-model="row.offer.monthlyLiving" :min="0" :max="15000" :step="200" controls-position="right" style="width: 100%" />
         </div>
 
         <div class="slider-box">
@@ -554,9 +562,7 @@ onUnmounted(() => {
         <div class="summary-panel">
           <div class="sp-row"><span>税前总包</span><strong>{{ fmtWan(row.m.grossAnnual) }}</strong></div>
           <div class="sp-row"><span>估算个税 + 个人五险一金</span><span>-{{ fmtWan(row.m.taxAnnual + row.m.personalSocialAnnual) }}</span></div>
-          <div class="sp-row"><span>税后到手现金</span><strong class="ink">{{ fmtWan(row.m.netCashAnnual) }}</strong></div>
-          <div class="sp-row"><span>双边公积金资产（隐性）</span><strong class="teal">+{{ fmtWan(row.m.companyFundAnnual * 2) }}</strong></div>
-          <div class="sp-row highlight"><span>年度预计净结余</span><strong>{{ fmtWan(row.m.annualSavings) }}</strong></div>
+          <div class="sp-row"><span>年度房租 + 生活成本</span><span>-{{ fmtWan(row.m.livingCostAnnual) }}</span></div>
         </div>
 
         <el-input v-model="row.offer.notes" type="textarea" :rows="2" placeholder="备注：落户、加班强度、期权归属期、通勤时长..." />
@@ -588,91 +594,109 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.offer-page { padding: 24px 24px 72px; }
-.oc-header { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; flex-wrap: wrap; margin-bottom: 22px; }
-.eyebrow { display: block; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; color: #c96442; margin-bottom: 6px; }
-.oc-header h1 { margin: 0 0 6px; font-size: 26px; letter-spacing: -0.02em; color: var(--ji-ink); }
-.oc-header p { margin: 0; font-size: 13.5px; color: var(--ji-text-secondary); max-width: 660px; }
-.oc-head-actions { display: flex; gap: 10px; }
-.oc-btn { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 15px; border-radius: 10px; font-size: 13px; font-weight: 600; cursor: pointer; }
-.oc-btn.import { background: #fdf2ec; border: 1px solid rgba(201,100,66,0.35); color: #c96442; }
-.oc-btn.import:hover { background: #c96442; color: #fff; border-color: #c96442; }
-.oc-btn.ghost { background: #ffffff; border: 1px solid rgba(20,20,19,0.14); color: var(--ji-ink); }
-.imp-list { display: flex; flex-direction: column; gap: 7px; max-height: 360px; overflow-y: auto; padding-right: 4px; }
+.offer-page { padding-top: 28px; padding-bottom: 88px; }
+.oc-header { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; flex-wrap: wrap; padding-bottom: 24px; border-bottom: 1px solid var(--ji-border); margin-bottom: 24px; }
+.eyebrow { display: block; font-family: var(--ji-font-mono); font-size: 12px; font-weight: 600; letter-spacing: 0.12em; color: var(--ji-accent); margin-bottom: 6px; }
+.oc-header h1 { margin: 0 0 8px; font-family: var(--ji-font-serif); font-size: 34px; font-weight: 500; letter-spacing: -0.025em; color: var(--ji-ink); line-height: 1.15; }
+.oc-header p { margin: 0; font-size: 14.5px; color: var(--ji-text-secondary); max-width: 700px; }
+.oc-head-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.oc-btn { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 18px; border-radius: 6px; font-size: 13.5px; font-weight: 600; cursor: pointer; transition: all 0.15s ease; }
+.oc-btn.import { background: var(--ji-accent-soft); border: 1px solid rgba(201,100,66,0.35); color: var(--ji-accent-dark); }
+.oc-btn.import:hover { background: var(--ji-accent); color: #fff; border-color: var(--ji-accent); }
+.oc-btn.ghost { background: #ffffff; border: 1px solid var(--ji-border-strong); color: var(--ji-ink); }
+.oc-btn.ghost:hover { background: var(--ji-surface-soft); }
+.imp-list { display: flex; flex-direction: column; gap: 8px; max-height: 400px; overflow-y: auto; padding-right: 4px; }
 .imp-row {
   width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px;
-  padding: 10px 13px; border-radius: 10px; border: 1px solid rgba(20,20,19,0.08); background: #faf9f5;
+  padding: 12px 14px; border-radius: 8px; border: 1px solid var(--ji-border); background: var(--ji-bg);
   text-align: left; cursor: pointer;
 }
-.imp-row:hover { border-color: #c96442; background: #fff; }
+.imp-row:hover { border-color: var(--ji-accent); background: #fff; }
 .imp-main { min-width: 0; }
-.imp-main strong { display: block; font-size: 13px; color: var(--ji-ink); }
-.imp-main small { display: block; font-size: 11.5px; color: var(--ji-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imp-main strong { display: block; font-size: 14px; color: var(--ji-ink); }
+.imp-main small { display: block; font-size: 12.5px; color: var(--ji-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .imp-right { text-align: right; white-space: nowrap; }
-.imp-right span { display: block; font-size: 11px; color: var(--ji-text-tertiary); }
-.imp-right b { font-size: 12px; color: #c96442; }
-.oc-btn.primary { background: #141413; border: 0; color: #faf9f5; }
-.oc-btn.primary:hover { background: #c96442; }
+.imp-right span { display: block; font-size: 12px; color: var(--ji-text-tertiary); }
+.imp-right b { font-family: var(--ji-font-mono); font-size: 13px; color: var(--ji-accent); }
+.oc-btn.primary { background: var(--ji-ink); border: 0; color: #faf9f5; }
+.oc-btn.primary:hover { background: var(--ji-accent); }
 
 .winner-banner {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 20px;
-  padding: 20px 26px;
-  border-radius: 18px;
+  gap: 24px;
+  padding: 28px 34px;
+  border-radius: 12px;
   background: #141413;
   color: #faf9f5;
-  margin-bottom: 18px;
+  margin-bottom: 22px;
   flex-wrap: wrap;
 }
-.wb-badge { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: #f4b084; margin-bottom: 6px; }
-.wb-left h2 { margin: 0 0 4px; font-size: 20px; }
-.wb-left p { margin: 0; font-size: 13px; color: #b7b5ad; }
-.wb-left p strong { color: #ffffff; }
-.wb-score { text-align: center; padding: 10px 20px; border-radius: 14px; background: rgba(201,100,66,0.2); border: 1px solid rgba(244,176,132,0.4); }
-.wb-score strong { display: block; font-size: 32px; line-height: 1; color: #f4b084; font-variant-numeric: tabular-nums; }
-.wb-score span { font-size: 11px; color: #e2e1db; }
+.wb-badge { display: inline-flex; align-items: center; gap: 7px; font-family: var(--ji-font-mono); font-size: 12px; font-weight: 600; color: #f4b084; margin-bottom: 8px; letter-spacing: 0.06em; }
+.wb-left h2 { margin: 0 0 6px; font-family: var(--ji-font-serif); font-size: 26px; font-weight: 500; }
+.wb-left p { margin: 0; font-size: 14.5px; color: #c2bfb6; }
+.wb-left p strong { color: #ffffff; font-variant-numeric: tabular-nums; }
+.wb-score { text-align: center; padding: 14px 26px; border-radius: 8px; background: rgba(201,100,66,0.18); border: 1px solid rgba(244,176,132,0.4); }
+.wb-score strong { display: block; font-size: 44px; font-weight: 600; line-height: 1; color: #f4b084; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; }
+.wb-score span { display: block; margin-top: 4px; font-size: 12px; color: #e2e1db; }
 
 .chart-card {
-  padding: 20px 22px;
-  border-radius: 18px;
+  padding: 26px 28px;
+  border-radius: 10px;
   background: #ffffff;
-  border: 1px solid rgba(20,20,19,0.085);
-  margin-bottom: 20px;
+  border: 1px solid var(--ji-border);
+  margin-bottom: 24px;
 }
-.cc-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
-.cc-head h3 { margin: 0; font-size: 15px; color: var(--ji-ink); }
-.cc-head span { font-size: 11.5px; color: var(--ji-text-tertiary); }
-.cc-canvas { width: 100%; height: 320px; }
+.cc-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+.cc-head h3 { margin: 0; font-size: 18px; font-weight: 600; color: var(--ji-ink); }
+.cc-head span { font-size: 13px; color: var(--ji-text-tertiary); }
+.cc-canvas { width: 100%; height: 380px; }
 
-.offer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; }
+.offer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(336px, 1fr)); gap: 20px; }
 .offer-card {
-  padding: 16px;
-  border-radius: 16px;
+  padding: 22px 24px;
+  border-radius: 10px;
   background: #ffffff;
-  border: 1px solid rgba(20,20,19,0.09);
+  border: 1px solid var(--ji-border);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.offer-card.best { border-top: 3px solid var(--ji-accent); border-color: rgba(201,100,66,0.45); }
+.card-top { display: flex; justify-content: space-between; align-items: center; }
+.card-top-actions { display: flex; align-items: center; gap: 8px; }
+.score-chip { font-family: var(--ji-font-mono); font-size: 12.5px; font-weight: 700; padding: 3px 9px; border-radius: 4px; background: var(--ji-accent-soft); color: var(--ji-accent-dark); font-variant-numeric: tabular-nums; }
+.share-plaza-btn { border: 1px solid rgba(201,100,66,0.28); background: var(--ji-accent-soft); color: var(--ji-accent-dark); font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 5px; cursor: pointer; }
+.share-plaza-btn:hover { background: var(--ji-accent); color: #fff; }
+.del-btn { width: 30px; height: 30px; border-radius: 6px; border: 0; background: transparent; color: var(--ji-text-tertiary); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.del-btn:hover { background: #fef2f2; color: #b91c1c; }
+
+/* 置顶巨幅结论区 */
+.result-hero {
+  padding: 16px 18px;
+  border-radius: 8px;
+  background: var(--ji-bg);
+  border: 1px solid var(--ji-border);
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
-.offer-card.best { border-color: rgba(201,100,66,0.6); box-shadow: 0 10px 28px -18px rgba(201,100,66,0.45); }
-.card-top { display: flex; justify-content: space-between; align-items: center; }
-.score-chip { font-size: 11.5px; font-weight: 700; padding: 2px 10px; border-radius: 999px; background: #fdf2ec; color: #c96442; }
-.del-btn { width: 26px; height: 26px; border-radius: 7px; border: 0; background: transparent; color: var(--ji-text-tertiary); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
-.del-btn:hover { background: #fef2f2; color: #b91c1c; }
+.rh-main span { display: block; font-size: 12px; color: var(--ji-text-secondary); margin-bottom: 3px; }
+.rh-main strong { display: block; font-size: 30px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.05; color: var(--ji-accent); font-variant-numeric: tabular-nums; }
+.rh-sub { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding-top: 10px; border-top: 1px solid var(--ji-border); }
+.rh-sub span { display: block; font-size: 12px; color: var(--ji-text-tertiary); }
+.rh-sub b { display: block; font-size: 16px; font-weight: 600; color: var(--ji-ink); font-variant-numeric: tabular-nums; margin-top: 2px; }
+.rh-sub b.teal { color: var(--ji-emerald); }
 
-.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.field-group label { display: block; font-size: 11px; color: var(--ji-text-secondary); margin-bottom: 3px; }
+.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.field-group label { display: block; font-size: 12.5px; font-weight: 500; color: var(--ji-text-secondary); margin-bottom: 4px; }
 
-.slider-box { padding: 8px 10px; border-radius: 10px; background: #faf9f5; border: 1px solid rgba(20,20,19,0.06); }
-.slider-box > div { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 8px; font-size: 11.5px; color: var(--ji-text-secondary); }
-.slider-box b { color: var(--ji-ink); }
+.slider-box { padding: 10px 14px; border-radius: 8px; background: var(--ji-bg); border: 1px solid var(--ji-border); }
+.slider-box > div { display: grid; grid-template-columns: 74px 1fr; align-items: center; gap: 10px; font-size: 12.5px; color: var(--ji-text-secondary); }
+.slider-box b { color: var(--ji-ink); font-variant-numeric: tabular-nums; }
 
-.summary-panel { padding: 11px 12px; border-radius: 11px; background: #faf9f5; border: 1px solid rgba(20,20,19,0.07); display: flex; flex-direction: column; gap: 5px; }
-.sp-row { display: flex; justify-content: space-between; font-size: 12px; color: var(--ji-text-secondary); }
-.sp-row strong.ink { color: var(--ji-ink); }
-.sp-row strong.teal { color: #0f766e; }
-.sp-row.highlight { padding-top: 6px; margin-top: 2px; border-top: 1px dashed rgba(20,20,19,0.12); color: var(--ji-ink); font-weight: 600; font-size: 13px; }
-.sp-row.highlight strong { color: #c96442; }
+.summary-panel { padding: 12px 14px; border-radius: 8px; background: var(--ji-bg); border: 1px solid var(--ji-border); display: flex; flex-direction: column; gap: 6px; }
+.sp-row { display: flex; justify-content: space-between; font-size: 13px; color: var(--ji-text-secondary); font-variant-numeric: tabular-nums; }
+.sp-row strong { color: var(--ji-ink); }
 </style>

@@ -259,108 +259,113 @@ onMounted(load)
 </script>
 
 <template>
-  <el-card shadow="never">
-    <div class="bar">
+  <div class="adm-jobs-page">
+    <div class="ajm-head">
       <div>
-        <h3>招聘信息录入与岗位管理</h3>
+        <h2>招聘信息录入与岗位管理</h2>
         <p class="sub">管理员与推广员均可新增录入、输入链接一键抓取正文、完善字段与上下架治理</p>
       </div>
-      <div class="search">
-        <el-input v-model="filters.keyword" placeholder="搜索企业 / 岗位 / 专业" clearable style="width: 210px" @keyup.enter="load" />
-        <el-date-picker
-          v-model="filters.publishDateFrom"
-          type="date"
-          value-format="YYYY-MM-DD"
-          placeholder="发布日期起(如10月1日)"
-          style="width: 170px"
-          @change="load"
-        />
-        <el-button type="primary" plain @click="load">查询</el-button>
+      <div class="ajm-head-actions">
         <el-button :loading="exporting" @click="handleExportCsv">导出 CSV</el-button>
-        <el-button type="primary" color="#0f172a" @click="openCreate">+ 录入招聘信息</el-button>
+        <el-button type="primary" color="#141413" @click="openCreate">+ 录入招聘信息</el-button>
       </div>
     </div>
 
-    <el-table :data="jobs" v-loading="loading" stripe class="ajm-table">
-      <el-table-column prop="id" label="ID" width="64">
-        <template #default="{ row }">
-          <span class="ajm-id">{{ row.id }}</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="企业 / 岗位" min-width="240" show-overflow-tooltip>
-        <template #default="{ row }">
-          <div class="ajm-main-cell">
-            <strong class="ajm-comp">{{ row.companyName }}</strong>
-            <span class="ajm-title">{{ row.title }}</span>
-          </div>
-        </template>
-      </el-table-column>
-      <el-table-column label="城市" min-width="96" show-overflow-tooltip>
-        <template #default="{ row }">
-          <template v-if="row.province && row.city && !row.province.startsWith(row.city)">
-            {{ row.province.replace(/省|市|自治区|特别行政区/g, '') }}·{{ row.city }}
-          </template>
-          <template v-else>{{ row.city || '全国' }}</template>
-        </template>
-      </el-table-column>
-      <el-table-column prop="recruitBatch" label="批次" width="82" show-overflow-tooltip />
-      <el-table-column prop="salaryRaw" label="薪资" width="96" show-overflow-tooltip />
-      <el-table-column label="发布 / 截止" width="112">
-        <template #default="{ row }">
-          <div class="ajm-date-cell">
-            <span>{{ row.publishDate || '—' }}</span>
-            <small>{{ row.deadlineRaw || '招满为止' }}</small>
-          </div>
-        </template>
-      </el-table-column>
-      <el-table-column label="状态" width="76" align="center">
-        <template #default="{ row }">
-          <span class="ajm-status" :class="row.status === 'ACTIVE' ? 'on' : 'off'">
-            <i />{{ row.status === 'ACTIVE' ? '在招' : (row.status === 'OFFLINE' ? '已下架' : '已过期') }}
-          </span>
-        </template>
-      </el-table-column>
-      <el-table-column label="操作" width="188" align="right">
-        <template #default="{ row }">
-          <div class="ajm-ops">
-            <el-button link type="primary" size="small" @click="openEdit(row.id)">编辑</el-button>
-            <el-button
-              link
-              type="primary"
-              size="small"
-              :loading="enrichingId === row.id"
-              @click="handleEnrichRow(row.id)"
-            >
-              抓取
-            </el-button>
-            <el-button
-              v-if="row.status === 'ACTIVE'"
-              link
-              type="warning"
-              size="small"
-              @click="setStatus(row.id, undefined, 'OFFLINE')"
-            >
-              下架
-            </el-button>
-            <el-button
-              v-else
-              link
-              type="success"
-              size="small"
-              @click="setStatus(row.id, 'APPROVED', 'ACTIVE')"
-            >
-              上架
-            </el-button>
-            <el-button link type="danger" size="small" @click="remove(row.id)">删除</el-button>
-          </div>
-        </template>
-      </el-table-column>
-    </el-table>
+    <div class="ajm-panel">
+      <div class="bar">
+        <div class="search">
+          <el-input v-model="filters.keyword" placeholder="搜索企业 / 岗位 / 专业" clearable style="width: 240px" @keyup.enter="load" />
+          <el-date-picker
+            v-model="filters.publishDateFrom"
+            type="date"
+            value-format="YYYY-MM-DD"
+            placeholder="发布日期起(如10月1日)"
+            style="width: 190px"
+            @change="load"
+          />
+          <el-button type="primary" plain @click="load">查询</el-button>
+        </div>
+        <span class="ajm-total">共 {{ total.toLocaleString() }} 条岗位</span>
+      </div>
 
-    <div class="pager">
-      <el-pagination v-model:current-page="page" :page-size="15" :total="total" layout="total, prev, pager, next" @current-change="load" />
+      <el-table :data="jobs" v-loading="loading" stripe class="ajm-table">
+        <el-table-column prop="id" label="ID" width="68">
+          <template #default="{ row }">
+            <span class="ajm-id">{{ row.id }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="企业 / 岗位" min-width="250" show-overflow-tooltip>
+          <template #default="{ row }">
+            <div class="ajm-main-cell">
+              <strong class="ajm-comp">{{ row.companyName }}</strong>
+              <span class="ajm-title">{{ row.title }}</span>
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="城市" min-width="104" show-overflow-tooltip>
+          <template #default="{ row }">
+            <template v-if="row.province && row.city && !row.province.startsWith(row.city)">
+              {{ row.province.replace(/省|市|自治区|特别行政区/g, '') }}·{{ row.city }}
+            </template>
+            <template v-else>{{ row.city || '全国' }}</template>
+          </template>
+        </el-table-column>
+        <el-table-column prop="recruitBatch" label="批次" width="90" show-overflow-tooltip />
+        <el-table-column prop="salaryRaw" label="薪资" width="108" show-overflow-tooltip />
+        <el-table-column label="发布 / 截止" width="124">
+          <template #default="{ row }">
+            <div class="ajm-date-cell">
+              <span>{{ row.publishDate || '—' }}</span>
+              <small>{{ row.deadlineRaw || '招满为止' }}</small>
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" width="84" align="center">
+          <template #default="{ row }">
+            <span class="ajm-status" :class="row.status === 'ACTIVE' ? 'on' : 'off'">
+              <i />{{ row.status === 'ACTIVE' ? '在招' : (row.status === 'OFFLINE' ? '已下架' : '已过期') }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="210" align="right">
+          <template #default="{ row }">
+            <div class="ajm-ops">
+              <el-button link type="primary" @click="openEdit(row.id)">编辑</el-button>
+              <el-button
+                link
+                type="primary"
+                :loading="enrichingId === row.id"
+                @click="handleEnrichRow(row.id)"
+              >
+                抓取
+              </el-button>
+              <el-button
+                v-if="row.status === 'ACTIVE'"
+                link
+                type="warning"
+                @click="setStatus(row.id, undefined, 'OFFLINE')"
+              >
+                下架
+              </el-button>
+              <el-button
+                v-else
+                link
+                type="success"
+                @click="setStatus(row.id, 'APPROVED', 'ACTIVE')"
+              >
+                上架
+              </el-button>
+              <el-button link type="danger" @click="remove(row.id)">删除</el-button>
+            </div>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <div class="pager">
+        <el-pagination v-model:current-page="page" :page-size="15" :total="total" layout="total, prev, pager, next" @current-change="load" />
+      </div>
     </div>
-  </el-card>
+  </div>
 
   <!-- 完善信息录入与链接智能解析抽屉 -->
   <el-drawer
@@ -547,7 +552,7 @@ onMounted(load)
 
     <template #footer>
       <el-button @click="drawerOpen = false">取消</el-button>
-      <el-button type="primary" color="#0f172a" :loading="saving" @click="handleSave">
+      <el-button type="primary" color="#141413" :loading="saving" @click="handleSave">
         {{ editingId ? '保存修改' : '确认录入并发布' }}
       </el-button>
     </template>
@@ -555,6 +560,38 @@ onMounted(load)
 </template>
 
 <style scoped>
+.adm-jobs-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.ajm-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--ji-border);
+}
+.ajm-head h2 {
+  margin: 0 0 6px;
+  font-family: var(--ji-font-serif);
+  font-size: 28px;
+  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--ji-ink);
+}
+.sub { margin: 0; font-size: 13.5px; color: var(--ji-text-secondary); }
+.ajm-head-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+
+.ajm-panel {
+  background: var(--ji-surface);
+  border: 1px solid var(--ji-border);
+  border-radius: 10px;
+  padding: 20px 24px;
+}
 .bar {
   display: flex;
   justify-content: space-between;
@@ -563,51 +600,88 @@ onMounted(load)
   gap: 12px;
   margin-bottom: 16px;
 }
-.bar h3 { margin: 0 0 4px; }
-.sub { margin: 0; font-size: 12.5px; color: var(--ji-text-secondary); }
-.search { display: flex; gap: 8px; flex-wrap: wrap; }
-.pager { margin-top: 16px; display: flex; justify-content: flex-end; }
+.search { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.ajm-total {
+  font-size: 13px;
+  color: var(--ji-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+.pager { margin-top: 18px; display: flex; justify-content: flex-end; }
+
+/* 深色终端风格智能链接解析面板 */
 .smart-box {
-  padding: 14px 16px;
-  border-radius: 12px;
-  background: var(--ji-surface-soft);
-  border: 1px solid var(--ji-border);
-  margin-bottom: 18px;
+  padding: 18px 20px;
+  border-radius: 10px;
+  background: var(--ji-terminal-bg);
+  color: #FAF9F5;
+  border: 1px solid rgba(250, 249, 245, 0.1);
+  margin-bottom: 22px;
 }
 .smart-head {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: baseline;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 10px;
+  gap: 8px;
+  margin-bottom: 12px;
 }
-.smart-head strong { font-size: 13.5px; color: #1e3a8a; }
-.smart-head span { font-size: 11.5px; color: #64748b; }
-.smart-url-row { display: flex; gap: 8px; }
+.smart-head strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: #F4B084;
+  letter-spacing: 0.01em;
+}
+.smart-head span { font-size: 12px; color: rgba(250, 249, 245, 0.62); }
+.smart-url-row { display: flex; gap: 10px; }
+.smart-box :deep(.el-input__wrapper),
+.smart-box :deep(.el-textarea__inner) {
+  background-color: #1F1E1C;
+  box-shadow: 0 0 0 1px rgba(250, 249, 245, 0.14) inset;
+  color: #FAF9F5;
+}
+.smart-box :deep(.el-input__inner),
+.smart-box :deep(.el-textarea__inner) {
+  color: #FAF9F5;
+}
+.smart-box :deep(.el-input__inner::placeholder),
+.smart-box :deep(.el-textarea__inner::placeholder) {
+  color: rgba(250, 249, 245, 0.42);
+}
+.smart-box :deep(.el-button--primary) {
+  background: #C96442;
+  border-color: #C96442;
+  color: #FAF9F5;
+  font-weight: 600;
+}
+.smart-box :deep(.el-button--primary:hover) {
+  background: #B85334;
+  border-color: #B85334;
+}
+
 .form-sec-title {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 700;
-  color: #0f172a;
-  padding-left: 8px;
-  border-left: 3px solid #2563eb;
-  margin: 10px 0 12px;
+  color: var(--ji-ink);
+  padding-left: 10px;
+  border-left: 3px solid var(--ji-accent);
+  margin: 14px 0 14px;
 }
-.preset-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.preset-tags { display: flex; flex-wrap: wrap; gap: 8px; }
 .ajm-table { width: 100%; }
 .ajm-id {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 12px;
+  font-family: var(--ji-font-mono);
+  font-size: 12.5px;
   color: var(--ji-text-tertiary);
+  font-variant-numeric: tabular-nums;
 }
 .ajm-main-cell {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
 }
 .ajm-comp {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--ji-ink);
   overflow: hidden;
@@ -615,7 +689,7 @@ onMounted(load)
   white-space: nowrap;
 }
 .ajm-title {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--ji-text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -624,22 +698,23 @@ onMounted(load)
 .ajm-date-cell {
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11.5px;
+  gap: 2px;
+  font-family: var(--ji-font-mono);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
   color: var(--ji-ink);
 }
 .ajm-date-cell small {
-  font-family: inherit;
-  font-size: 11px;
+  font-family: var(--ji-font-sans);
+  font-size: 12px;
   color: var(--ji-text-tertiary);
 }
 .ajm-status {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  font-weight: 500;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
   white-space: nowrap;
 }
 .ajm-status i {
@@ -647,18 +722,18 @@ onMounted(load)
   height: 6px;
   border-radius: 50%;
 }
-.ajm-status.on { color: #0f766e; }
-.ajm-status.on i { background: #10b981; }
-.ajm-status.off { color: #7c7b74; }
-.ajm-status.off i { background: #a8a7a1; }
+.ajm-status.on { color: #2B6B56; }
+.ajm-status.on i { background: #2B6B56; }
+.ajm-status.off { color: var(--ji-text-tertiary); }
+.ajm-status.off i { background: #A6A298; }
 .ajm-ops {
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 2px;
+  gap: 4px;
   white-space: nowrap;
 }
 .ajm-ops :deep(.el-button + .el-button) {
-  margin-left: 4px;
+  margin-left: 6px;
 }
 </style>

@@ -101,35 +101,35 @@ public class MusicController {
     }
 
     @Operation(summary = "后台获取全部音乐曲目")
-    @PreAuthorize("hasAnyRole('OPERATOR', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('OPERATOR', 'ADMIN', 'SUPER_ADMIN')")
     @GetMapping("/api/v1/admin/music/tracks")
     public Result<List<MusicTrack>> adminTracks() {
         return Result.success(musicService.listAdminTracks());
     }
 
     @Operation(summary = "后台上传 MP3 音频文件")
-    @PreAuthorize("hasAnyRole('OPERATOR', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('OPERATOR', 'ADMIN', 'SUPER_ADMIN')")
     @PostMapping("/api/v1/admin/music/upload")
     public Result<Map<String, Object>> upload(@RequestParam("file") MultipartFile file) {
         return Result.success(musicService.uploadMp3(file));
     }
 
     @Operation(summary = "后台新增曲目")
-    @PreAuthorize("hasAnyRole('OPERATOR', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('OPERATOR', 'ADMIN', 'SUPER_ADMIN')")
     @PostMapping("/api/v1/admin/music/tracks")
     public Result<MusicTrack> create(@RequestBody MusicTrack req) {
         return Result.success(musicService.createTrack(req));
     }
 
     @Operation(summary = "后台更新曲目或绑定 MP3")
-    @PreAuthorize("hasAnyRole('OPERATOR', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('OPERATOR', 'ADMIN', 'SUPER_ADMIN')")
     @PutMapping("/api/v1/admin/music/tracks/{id}")
     public Result<MusicTrack> update(@PathVariable Long id, @RequestBody MusicTrack req) {
         return Result.success(musicService.updateTrack(id, req));
     }
 
     @Operation(summary = "后台删除曲目")
-    @PreAuthorize("hasAnyRole('OPERATOR', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('OPERATOR', 'ADMIN', 'SUPER_ADMIN')")
     @DeleteMapping("/api/v1/admin/music/tracks/{id}")
     public Result<Void> delete(@PathVariable Long id) {
         musicService.deleteTrack(id);

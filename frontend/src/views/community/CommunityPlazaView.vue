@@ -24,13 +24,15 @@ import {
   toggleCommunityLikeApi,
   uploadCommunityImageApi
 } from '@/api/community'
+import { searchJobsApi } from '@/api/job'
 import { useAuthStore } from '@/stores/auth'
 import { loadInterviewPosts, type InterviewPost } from '@/utils/interviewStore'
 import type {
   CommunityCommentItem,
   CommunityPostItem,
   CommunityPostType,
-  FriendRelationItem
+  FriendRelationItem,
+  JobVO
 } from '@/types/api'
 import CommunitySubNav from '@/components/CommunitySubNav.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
@@ -55,9 +57,61 @@ const total = ref(0)
 const loading = ref(false)
 const activeType = ref<'' | CommunityPostType>('')
 const activeTopic = ref('')
+const feedSort = ref<'latest' | 'hot'>('latest')
 const keyword = ref('')
 const friends = ref<FriendRelationItem[]>([])
 const interviewOptions = ref<InterviewPost[]>(loadInterviewPosts().filter((p) => (p.status || 'PUBLISHED') === 'PUBLISHED'))
+
+const sortedPosts = computed(() => {
+  if (feedSort.value === 'latest') return posts.value
+  return [...posts.value].sort((a, b) => {
+    if (b.pinned !== a.pinned) return b.pinned - a.pinned
+    const scoreB = (b.likeCount || 0) * 2 + (b.commentCount || 0) * 3
+    const scoreA = (a.likeCount || 0) * 2 + (a.commentCount || 0) * 3
+    return scoreB - scoreA
+  })
+})
+
+// 发布框（新增 JOB_SHARE 模式：支持搜索并附带真实在招岗位卡片到广场）
+type ComposerKind = CommunityPostType | 'JOB_SHARE'
+const composerKind = ref<ComposerKind>('CHAT')
+const jobOptions = ref<JobVO[]>([])
+const jobSearching = ref(false)
+const selectedJobCard = ref<{
+  jobId: number
+  companyName: string
+  title: string
+  city: string
+  salaryRaw: string
+} | null>(null)
+
+async function searchComposerJobs(q = '') {
+  jobSearching.value = true
+  try {
+    const res = await searchJobsApi({
+      keyword: q.trim() || undefined,
+      status: 'ACTIVE',
+      sortBy: 'salary_desc',
+      page: 1,
+      size: 12
+    })
+    jobOptions.value = res.records || []
+  } finally {
+    jobSearching.value = false
+  }
+}
+
+function pickJobOption(id: number) {
+  const hit = jobOptions.value.find((j) => j.id === id)
+  if (!hit) return
+  selectedJobCard.value = {
+    jobId: hit.id,
+    companyName: hit.companyName,
+    title: hit.title,
+    city: hit.city || '全国',
+    salaryRaw: hit.salaryRaw || '校招直投'
+  }
+}
 
 // 发布框
 const imgInputRef = ref<HTMLInputElement | null>(null)
@@ -213,7 +267,14 @@ async function fetchFriends() {
   }
 }
 
-function switchComposerType(type: CommunityPostType) {
+function switchComposerType(type: ComposerKind) {
+  composerKind.value = type
+  if (type === 'JOB_SHARE') {
+    composer.postType = 'HELP'
+    composer.topic = '内推互助'
+    if (!jobOptions.value.length) searchComposerJobs()
+    return
+  }
   composer.postType = type
   if (type === 'OFFER') composer.topic = '晒Offer'
   else if (type === 'INTERVIEW') composer.topic = '面经分享'
@@ -253,7 +314,17 @@ function removeImage(idx: number) {
 
 async function publishPost() {
   let sharePayload: Record<string, any> | null = null
-  if (composer.postType === 'OFFER') {
+  if (composerKind.value === 'JOB_SHARE') {
+    if (!selectedJobCard.value) {
+      ElMessage.warning('请先选择一条要分享讨论的在招岗位')
+      return
+    }
+    composer.postType = 'HELP'
+    sharePayload = {
+      cardKind: 'JOB',
+      ...selectedJobCard.value
+    }
+  } else if (composer.postType === 'OFFER') {
     if (!composer.offer.company.trim() || !composer.offer.role.trim()) {
       ElMessage.warning('请填写 Offer 的企业与岗位名称')
       return
@@ -303,6 +374,7 @@ async function publishPost() {
     composer.images = []
     composer.offer = { company: '', role: '', city: '', package: '', bonus: '', education: '本科' }
     composer.selectedInterviewId = ''
+    selectedJobCard.value = null
     ElMessage.success('发布成功')
   } finally {
     publishing.value = false
@@ -383,8 +455,18 @@ function canDelete(post: CommunityPostItem): boolean {
 }
 
 onMounted(() => {
-  // 支持从面经/Offer 页跳转自动预填转发卡片
-  if (route.query.shareInterviewId) {
+  // 支持从岗位/面经/Offer 页跳转自动预填转发卡片
+  if (route.query.shareJob === '1' && route.query.jobId) {
+    switchComposerType('JOB_SHARE')
+    selectedJobCard.value = {
+      jobId: Number(route.query.jobId),
+      companyName: String(route.query.company || '招聘企业'),
+      title: String(route.query.role || '校招岗位'),
+      city: String(route.query.city || '全国'),
+      salaryRaw: String(route.query.pkg || '校招直投')
+    }
+    composer.content = `有人投递过「${selectedJobCard.value.companyName} - ${selectedJobCard.value.title}」吗？求交流笔面试进度或内推码～`
+  } else if (route.query.shareInterviewId) {
     const id = String(route.query.shareInterviewId)
     if (interviewOptions.value.some((i) => i.id === id)) {
       switchComposerType('INTERVIEW')
@@ -411,9 +493,9 @@ onMounted(() => {
 
     <header class="cp-head">
       <div>
-        <span class="eyebrow">JOBINSIGHT COMMUNITY</span>
-        <h1>聊天广场</h1>
-        <p>晒 Offer、转面经、发图片和表情自由聊；遇到同频的同学可以直接加好友、发起一对一私聊。</p>
+        <span class="eyebrow">JOBINSIGHT COMMUNITY · PLAZA</span>
+        <h1>职析社区 · 动态广场</h1>
+        <p>晒 Offer、转面经、荐岗位或求内推互助；遇到同频的同学可一键加好友并进入一体化私聊工作台。</p>
       </div>
       <div class="cp-search-wrap">
         <el-input
@@ -432,89 +514,122 @@ onMounted(() => {
     <div class="cp-layout">
       <!-- 左侧主内容流 -->
       <main class="cp-main">
-        <!-- 发布器 -->
+        <!-- 发布器（编辑风文档流创作器） -->
         <section class="cp-composer">
-          <div class="cc-type-row">
-            <button
-              v-for="t in [
-                { key: 'CHAT', label: '发动态' },
-                { key: 'OFFER', label: '晒 Offer' },
-                { key: 'INTERVIEW', label: '转面经' },
-                { key: 'HELP', label: '求职互助' }
-              ]"
-              :key="t.key"
-              type="button"
-              class="cc-type-btn"
-              :class="{ active: composer.postType === t.key }"
-              @click="switchComposerType(t.key as CommunityPostType)"
-            >
-              {{ t.label }}
-            </button>
+          <div class="cc-header">
+            <div class="cc-seg" role="tablist" aria-label="选择发布类型">
+              <button
+                v-for="t in [
+                  { key: 'CHAT', label: '发动态' },
+                  { key: 'OFFER', label: '晒 Offer' },
+                  { key: 'JOB_SHARE', label: '荐岗位' },
+                  { key: 'INTERVIEW', label: '转面经' },
+                  { key: 'HELP', label: '求职互助' }
+                ]"
+                :key="t.key"
+                type="button"
+                class="cc-seg-btn"
+                :class="{ active: composerKind === t.key }"
+                @click="switchComposerType(t.key as any)"
+              >
+                {{ t.label }}
+              </button>
+            </div>
+            <span class="cc-shortcut-hint">Ctrl + Enter 发布</span>
           </div>
 
-          <input
-            v-model="composer.title"
-            type="text"
-            class="cc-title-input"
-            maxlength="80"
-            placeholder="可选标题，比如：分享一下我的秋招上岸进度"
-          />
+          <div class="cc-editor-body">
+            <input
+              v-model="composer.title"
+              type="text"
+              class="cc-title-input"
+              maxlength="80"
+              placeholder="添加标题（可选）"
+            />
 
-          <textarea
-            v-model="composer.content"
-            class="cc-textarea"
-            rows="3"
-            maxlength="1500"
-            placeholder="聊聊今天的求职进展、吐槽、经验或好消息…（支持 Ctrl+V 粘贴截图、表情、Ctrl+Enter 快捷发布）"
-            @paste="onComposerPaste"
-            @keydown="onComposerKeydown"
-          />
+            <textarea
+              v-model="composer.content"
+              class="cc-textarea"
+              rows="3"
+              maxlength="1500"
+              placeholder="分享今天的校招进展、面经复盘、Offer 选择或求职心得… 支持粘贴截图"
+              @paste="onComposerPaste"
+              @keydown="onComposerKeydown"
+            />
 
-          <!-- Offer 结构化卡片编辑区 -->
-          <div v-if="composer.postType === 'OFFER'" class="cc-card-editor offer">
-            <input v-model="composer.offer.company" placeholder="公司名称（必填）*" />
-            <input v-model="composer.offer.role" placeholder="岗位名称（必填）*" />
-            <input v-model="composer.offer.city" placeholder="城市（如 杭州）" />
-            <input v-model="composer.offer.package" placeholder="薪资包（如 20k × 15薪）" />
-            <input v-model="composer.offer.bonus" placeholder="签字费/补贴/福利（可选）" />
-            <select v-model="composer.offer.education">
-              <option value="本科">本科</option>
-              <option value="硕士">硕士</option>
-              <option value="博士">博士</option>
-              <option value="大专">大专</option>
-            </select>
-          </div>
+            <!-- 在招岗位选择器 -->
+            <div v-if="composerKind === 'JOB_SHARE'" class="cc-card-editor iv">
+              <el-select
+                :model-value="selectedJobCard?.jobId"
+                filterable
+                remote
+                :remote-method="searchComposerJobs"
+                :loading="jobSearching"
+                placeholder="输入公司或岗位关键词，从在招岗位库选择一条卡片..."
+                style="width: 100%"
+                @change="pickJobOption"
+              >
+                <el-option
+                  v-for="jb in jobOptions"
+                  :key="jb.id"
+                  :label="`${jb.companyName} · ${jb.title}（${jb.city || '全国'} · ${jb.salaryRaw || '校招直投'}）`"
+                  :value="jb.id"
+                />
+              </el-select>
+              <div v-if="selectedJobCard" class="cc-job-picked">
+                <strong>已关联岗位：{{ selectedJobCard.companyName }} · {{ selectedJobCard.title }}</strong>
+                <span>{{ selectedJobCard.city }} · {{ selectedJobCard.salaryRaw }}</span>
+              </div>
+            </div>
 
-          <!-- 面经转发选择器 -->
-          <div v-else-if="composer.postType === 'INTERVIEW'" class="cc-card-editor iv">
-            <el-select
-              v-model="composer.selectedInterviewId"
-              placeholder="从面经库选择一篇要转发的面经真题"
-              style="width: 100%"
-            >
-              <el-option
-                v-for="iv in interviewOptions"
-                :key="iv.id"
-                :label="`${iv.companyName} · ${iv.role}（${iv.round}）`"
-                :value="iv.id"
-              />
-            </el-select>
-            <p v-if="selectedInterview" class="cc-iv-preview">
-              {{ selectedInterview.questions.slice(0, 120) }}…
-            </p>
-          </div>
+            <!-- Offer 结构化卡片编辑区 -->
+            <div v-else-if="composerKind === 'OFFER'" class="cc-card-editor offer">
+              <input v-model="composer.offer.company" placeholder="公司名称（必填）*" />
+              <input v-model="composer.offer.role" placeholder="岗位名称（必填）*" />
+              <input v-model="composer.offer.city" placeholder="城市（如 杭州）" />
+              <input v-model="composer.offer.package" placeholder="薪资包（如 20k × 15薪）" />
+              <input v-model="composer.offer.bonus" placeholder="签字费/补贴/福利（可选）" />
+              <select v-model="composer.offer.education">
+                <option value="本科">本科</option>
+                <option value="硕士">硕士</option>
+                <option value="博士">博士</option>
+                <option value="大专">大专</option>
+              </select>
+            </div>
 
-          <!-- 图片缩略图预览 -->
-          <div v-if="composer.images.length" class="cc-img-grid">
-            <div v-for="(url, idx) in composer.images" :key="url" class="cc-img-box">
-              <img :src="url" alt="待发布图片" @click="openPreview(url)" />
-              <button type="button" @click="removeImage(idx)">×</button>
+            <!-- 面经转发选择器 -->
+            <div v-else-if="composerKind === 'INTERVIEW'" class="cc-card-editor iv">
+              <el-select
+                v-model="composer.selectedInterviewId"
+                placeholder="从面经库选择一篇要转发的面经真题"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="iv in interviewOptions"
+                  :key="iv.id"
+                  :label="`${iv.companyName} · ${iv.role}（${iv.round}）`"
+                  :value="iv.id"
+                />
+              </el-select>
+              <p v-if="selectedInterview" class="cc-iv-preview">
+                {{ selectedInterview.questions.slice(0, 120) }}…
+              </p>
+            </div>
+
+            <!-- 图片缩略图预览 -->
+            <div v-if="composer.images.length" class="cc-img-grid">
+              <div v-for="(url, idx) in composer.images" :key="url" class="cc-img-box">
+                <img :src="url" alt="待发布图片" @click="openPreview(url)" />
+                <button type="button" @click="removeImage(idx)">×</button>
+              </div>
             </div>
           </div>
 
           <div class="cc-foot">
             <div class="cc-tools">
-              <EmojiPickerPopover @select="appendEmojiToComposer" />
+              <div class="cc-emoji-wrap" title="插入表情">
+                <EmojiPickerPopover @select="appendEmojiToComposer" />
+              </div>
               <button
                 type="button"
                 class="cc-tool-btn"
@@ -522,16 +637,19 @@ onMounted(() => {
                 @click="imgInputRef?.click()"
               >
                 <el-icon><Picture /></el-icon>
-                <span>{{ uploadingImg ? '上传中…' : '图片' }}</span>
+                <span>{{ uploadingImg ? '上传中…' : composer.images.length ? `图片 ${composer.images.length}/4` : '图片' }}</span>
               </button>
-              <select v-model="composer.topic" class="cc-topic-select">
-                <option v-for="tp in hotTopics" :key="tp" :value="tp"># {{ tp }}</option>
-              </select>
+              <label class="cc-topic-pill">
+                <span class="ctp-hash">#</span>
+                <select v-model="composer.topic" class="cc-topic-select" aria-label="选择话题">
+                  <option v-for="tp in hotTopics" :key="tp" :value="tp">{{ tp }}</option>
+                </select>
+              </label>
             </div>
             <div class="cc-right-pub">
               <span class="cc-char-count">{{ composer.content.length }}/1500</span>
               <button type="button" class="cc-send-btn" :disabled="publishing" @click="publishPost">
-                {{ publishing ? '发布中…' : '发布到广场' }}
+                {{ publishing ? '发布中…' : '发布动态 →' }}
               </button>
             </div>
           </div>
@@ -560,16 +678,22 @@ onMounted(() => {
               {{ t.label }}
             </button>
           </div>
-          <span v-if="activeTopic" class="cf-topic-chip" @click="activeTopic = ''; fetchPosts()">
-            # {{ activeTopic }} ×
-          </span>
+          <div class="cf-right">
+            <span v-if="activeTopic" class="cf-topic-chip" @click="activeTopic = ''; fetchPosts()">
+              # {{ activeTopic }} ×
+            </span>
+            <div class="cf-sort">
+              <button type="button" :class="{ active: feedSort === 'latest' }" @click="feedSort = 'latest'">最新</button>
+              <button type="button" :class="{ active: feedSort === 'hot' }" @click="feedSort = 'hot'">热议</button>
+            </div>
+          </div>
         </div>
 
         <!-- 动态流 -->
         <div v-if="loading" class="cp-empty">正在加载广场动态…</div>
-        <div v-else-if="!posts.length" class="cp-empty">还没有相关动态，来发第一条吧！</div>
+        <div v-else-if="!sortedPosts.length" class="cp-empty">还没有相关动态，来发第一条吧！</div>
 
-        <article v-for="p in posts" :key="p.id" class="cp-post-card" :class="{ pinned: p.pinned === 1 }">
+        <article v-for="p in sortedPosts" :key="p.id" class="cp-post-card" :class="{ pinned: p.pinned === 1 }">
           <div class="post-head">
             <UserAvatar :avatar="p.author?.avatar" :name="p.author?.nickname || 'U'" :size="38" />
             <div class="ph-meta">
@@ -605,8 +729,25 @@ onMounted(() => {
           <h3 v-if="p.title" class="post-title">{{ p.title }}</h3>
           <p v-if="p.content" class="post-content">{{ p.content }}</p>
 
+          <!-- 在招岗位分享卡片（新增！） -->
+          <div
+            v-if="p.sharePayload?.cardKind === 'JOB'"
+            class="share-iv-card job-plaza-card"
+            @click="router.push(`/jobs/${p.sharePayload.jobId}`)"
+          >
+            <div class="siv-head">
+              <span class="siv-badge">在招岗位</span>
+              <strong>{{ p.sharePayload.companyName }} · {{ p.sharePayload.title }}</strong>
+              <span class="jpc-sal">{{ p.sharePayload.salaryRaw || '校招直投' }}</span>
+            </div>
+            <div class="jpc-foot">
+              <span>{{ p.sharePayload.city || '全国' }}</span>
+              <span class="siv-link">查看岗位详情与投递入口 →</span>
+            </div>
+          </div>
+
           <!-- Offer 展示卡片 -->
-          <div v-if="p.postType === 'OFFER' && p.sharePayload" class="share-offer-card">
+          <div v-else-if="p.postType === 'OFFER' && p.sharePayload" class="share-offer-card">
             <div class="soc-head">
               <span class="soc-badge">OFFER</span>
               <strong>{{ p.sharePayload.company }}</strong>
@@ -719,8 +860,8 @@ onMounted(() => {
             <div><strong>{{ friends.length }}</strong><span>我的好友</span></div>
           </div>
           <div class="uc-btns">
-            <button type="button" class="uc-btn dark" @click="router.push('/community/chat')">打开私聊</button>
-            <button type="button" class="uc-btn" @click="router.push('/community/friends')">加好友</button>
+            <button type="button" class="uc-btn dark" @click="router.push('/community/chat')">消息与私聊</button>
+            <button type="button" class="uc-btn" @click="router.push({ path: '/community/chat', query: { tab: 'discover' } })">找同学</button>
           </div>
         </div>
 
@@ -743,7 +884,7 @@ onMounted(() => {
         <div class="side-card">
           <div class="sc-head">
             <h4>快捷私聊好友</h4>
-            <button type="button" @click="router.push('/community/friends')">全部 →</button>
+            <button type="button" @click="router.push({ path: '/community/chat', query: { tab: 'contacts' } })">通讯录 →</button>
           </div>
           <div v-if="!friends.length" class="sc-empty">
             <el-icon><UserIcon /></el-icon>
@@ -770,7 +911,7 @@ onMounted(() => {
     <!-- 转发给好友弹窗 -->
     <el-dialog v-model="forwardDlgOpen" title="转发动态给好友" width="420px" align-center destroy-on-close>
       <div v-if="!friends.length" class="fwd-empty">
-        你还没有好友，先去<button type="button" @click="forwardDlgOpen = false; router.push('/community/friends')">好友通讯录</button>添加一位同学吧。
+        你还没有好友，先去<button type="button" @click="forwardDlgOpen = false; router.push({ path: '/community/chat', query: { tab: 'discover' } })">找同学添加好友</button>吧。
       </div>
       <div v-else class="fwd-list">
         <button
@@ -802,234 +943,435 @@ onMounted(() => {
 <style scoped>
 .cp-shell { height: 100%; display: flex; flex-direction: column; overflow: hidden; }
 .cp-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.cp-scroll::-webkit-scrollbar { width: 6px; }
-.cp-scroll::-webkit-scrollbar-thumb { background: rgba(20, 20, 19, 0.14); border-radius: 999px; }
-.cp-scroll::-webkit-scrollbar-track { background: transparent; }
-.cp-page { padding: 22px 0 48px; }
+.cp-page { padding: 30px 0 64px; }
 .cp-head {
   display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap;
-  margin-bottom: 20px;
+  padding-bottom: 20px; border-bottom: 1px solid var(--ji-border);
+  margin-bottom: 24px;
 }
-.eyebrow { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; color: #c96442; margin-bottom: 6px; }
-.cp-head h1 { margin: 0 0 6px; font-size: 28px; color: #141413; letter-spacing: -0.025em; }
-.cp-head p { margin: 0; font-size: 13.5px; color: #5e5d59; }
+.eyebrow { display: inline-block; font-family: var(--ji-font-mono); font-size: 12px; font-weight: 600; letter-spacing: 0.12em; color: var(--ji-accent); margin-bottom: 6px; }
+.cp-head h1 { margin: 0 0 6px; font-family: var(--ji-font-serif); font-size: 34px; font-weight: 500; color: var(--ji-ink); letter-spacing: -0.025em; line-height: 1.15; }
+.cp-head p { margin: 0; font-size: 14.5px; color: var(--ji-text-secondary); }
 
-.cp-layout { display: grid; grid-template-columns: minmax(0, 1fr) 292px; gap: 20px; align-items: start; }
-.cp-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.cp-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 28px; align-items: start; }
+.cp-main { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 
-/* 发布器 */
+/* 发布器（编辑风文档流创作器） */
 .cp-composer {
-  background: #ffffff; border: 1px solid rgba(20, 20, 19, 0.09); border-radius: 16px;
-  padding: 16px 18px; display: flex; flex-direction: column; gap: 10px;
+  background: #ffffff;
+  border: 1px solid rgba(20, 20, 19, 0.11);
+  border-radius: 12px;
+  overflow: hidden;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
 }
-.cc-type-row { display: flex; gap: 6px; flex-wrap: wrap; border-bottom: 1px solid rgba(20, 20, 19, 0.06); padding-bottom: 10px; }
-.cc-type-btn {
-  padding: 4px 12px; border: 0; border-radius: 7px; background: transparent;
-  font-size: 12.5px; font-weight: 500; color: #7c7b74; cursor: pointer;
+.cp-composer:focus-within {
+  border-color: rgba(20, 20, 19, 0.36);
+  box-shadow: 0 12px 32px -22px rgba(20, 20, 19, 0.18);
 }
-.cc-type-btn.active { background: #141413; color: #faf9f5; font-weight: 600; }
+
+.cc-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 18px;
+  background: #faf9f5;
+  border-bottom: 1px solid var(--ji-border);
+  flex-wrap: wrap;
+}
+.cc-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 7px;
+  background: #efede6;
+}
+.cc-seg-btn {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ji-text-secondary);
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.cc-seg-btn:hover {
+  color: var(--ji-ink);
+}
+.cc-seg-btn.active {
+  background: #ffffff;
+  color: var(--ji-ink);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(20, 20, 19, 0.08);
+}
+.cc-shortcut-hint {
+  font-family: var(--ji-font-mono);
+  font-size: 11px;
+  color: var(--ji-text-tertiary);
+}
+
+.cc-editor-body {
+  padding: 18px 22px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
 .cc-title-input {
-  border: 0; border-bottom: 1px dashed rgba(20, 20, 19, 0.1); padding: 4px 2px 7px;
-  font-size: 14px; font-weight: 600; color: #141413; outline: none; background: transparent;
+  width: 100%;
+  border: 0;
+  padding: 2px 0;
+  font-size: 16.5px;
+  font-weight: 600;
+  color: var(--ji-ink);
+  outline: none;
+  background: transparent;
+}
+.cc-title-input::placeholder {
+  color: #a5a39b;
+  font-weight: 500;
 }
 .cc-textarea {
-  width: 100%; border: 0; resize: vertical; outline: none; background: transparent;
-  font-family: inherit; font-size: 13.5px; line-height: 1.65; color: #141413;
+  width: 100%;
+  min-height: 76px;
+  border: 0;
+  resize: none;
+  outline: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 14.5px;
+  line-height: 1.7;
+  color: var(--ji-ink);
+}
+.cc-textarea::placeholder {
+  color: #8f8d85;
 }
 .cc-card-editor {
-  padding: 12px; border-radius: 12px; background: #faf9f5; border: 1px solid rgba(20, 20, 19, 0.08);
+  padding: 14px; border-radius: 8px; background: var(--ji-bg); border: 1px solid var(--ji-border);
 }
-.cc-card-editor.offer { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.cc-card-editor.offer { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .cc-card-editor.offer input,
 .cc-card-editor.offer select {
-  height: 32px; padding: 0 9px; border-radius: 7px; border: 1px solid rgba(20, 20, 19, 0.12);
-  background: #fff; font-size: 12.5px; color: #141413; outline: none;
+  height: 36px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--ji-border-strong);
+  background: #fff; font-size: 13px; color: var(--ji-ink); outline: none;
 }
-.cc-iv-preview { margin: 8px 0 0; font-size: 12px; color: #5e5d59; line-height: 1.5; }
-.cc-img-grid { display: flex; gap: 8px; flex-wrap: wrap; }
-.cc-img-box { position: relative; width: 82px; height: 82px; border-radius: 9px; overflow: hidden; border: 1px solid rgba(20, 20, 19, 0.1); }
+.cc-iv-preview { margin: 8px 0 0; font-size: 13px; color: var(--ji-text-secondary); line-height: 1.55; }
+.cc-job-picked {
+  margin-top: 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--ji-ink);
+}
+.cc-job-picked span {
+  font-family: var(--ji-font-mono);
+  color: var(--ji-accent);
+  font-weight: 600;
+}
+.cf-right { display: flex; align-items: center; gap: 10px; padding-bottom: 6px; }
+.cf-sort { display: inline-flex; padding: 2px; border-radius: 5px; background: var(--ji-surface-soft); border: 1px solid var(--ji-border); }
+.cf-sort button { border: 0; background: transparent; padding: 3px 10px; border-radius: 4px; font-size: 12px; color: var(--ji-text-secondary); cursor: pointer; }
+.cf-sort button.active { background: #ffffff; color: var(--ji-ink); font-weight: 600; }
+.job-plaza-card { cursor: pointer; transition: border-color 0.14s ease; }
+.job-plaza-card:hover { border-color: var(--ji-ink); }
+.jpc-sal { margin-left: auto; font-family: var(--ji-font-mono); font-size: 14px; font-weight: 700; color: var(--ji-accent); }
+.jpc-foot { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; color: var(--ji-text-tertiary); margin-top: 4px; }
+.cc-img-grid { display: flex; gap: 10px; flex-wrap: wrap; }
+.cc-img-box { position: relative; width: 88px; height: 88px; border-radius: 6px; overflow: hidden; border: 1px solid var(--ji-border); }
 .cc-img-box img { width: 100%; height: 100%; object-fit: cover; cursor: zoom-in; display: block; }
 .cc-img-box button {
-  position: absolute; top: 3px; right: 3px; width: 18px; height: 18px; padding: 0;
-  border: 0; border-radius: 50%; background: rgba(20, 20, 19, 0.72); color: #fff; font-size: 12px; cursor: pointer;
+  position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; padding: 0;
+  border: 0; border-radius: 4px; background: rgba(20, 20, 19, 0.78); color: #fff; font-size: 12px; cursor: pointer;
 }
-.cc-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
-.cc-tools { display: flex; align-items: center; gap: 8px; }
+.cc-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 11px 18px;
+  background: #faf9f5;
+  border-top: 1px solid var(--ji-border);
+}
+.cc-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cc-emoji-wrap {
+  height: 32px;
+  min-width: 32px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid var(--ji-border);
+  background: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 0.14s ease;
+}
+.cc-emoji-wrap:hover {
+  border-color: var(--ji-border-strong);
+}
 .cc-tool-btn {
-  height: 30px; padding: 0 10px; border: 0; border-radius: 7px; background: #f5f4ef;
-  color: #3d3d3a; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--ji-border);
+  border-radius: 6px;
+  background: #ffffff;
+  color: var(--ji-ink);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: border-color 0.14s ease, color 0.14s ease;
 }
-.cc-tool-btn:hover:not(:disabled) { background: #eae7df; }
+.cc-tool-btn:hover:not(:disabled) {
+  border-color: var(--ji-ink);
+}
+.cc-topic-pill {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--ji-border);
+  background: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: border-color 0.14s ease;
+}
+.cc-topic-pill:focus-within,
+.cc-topic-pill:hover {
+  border-color: var(--ji-border-strong);
+}
+.ctp-hash {
+  font-family: var(--ji-font-mono);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ji-accent);
+}
 .cc-topic-select {
-  height: 30px; padding: 0 8px; border-radius: 7px; border: 1px solid rgba(20, 20, 19, 0.1);
-  background: #faf9f5; font-size: 12px; color: #5e5d59; outline: none;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ji-ink);
+  outline: none;
+  cursor: pointer;
+  padding-right: 4px;
 }
 .cc-send-btn {
-  height: 34px; padding: 0 18px; border: 0; border-radius: 9px; background: #141413;
-  color: #faf9f5; font-size: 13px; font-weight: 600; cursor: pointer;
+  height: 34px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--ji-ink);
+  color: #faf9f5;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
 }
-.cc-send-btn:hover:not(:disabled) { background: #c96442; }
+.cc-send-btn:hover:not(:disabled) {
+  background: var(--ji-accent);
+}
 
 /* 筛选 */
-.cp-filters { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.cf-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
-.cf-tab {
-  padding: 5px 12px; border: 0; border-radius: 8px; background: transparent;
-  font-size: 13px; font-weight: 500; color: #7c7b74; cursor: pointer;
+.cp-filters {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--ji-border);
 }
-.cf-tab.active { background: #141413; color: #faf9f5; font-weight: 600; }
-.cf-topic-chip { font-size: 12px; font-weight: 500; color: #b85334; background: rgba(201, 100, 66, 0.09); padding: 3px 9px; border-radius: 6px; cursor: pointer; }
+.cf-tabs { display: flex; gap: 22px; flex-wrap: wrap; }
+.cf-tab {
+  position: relative;
+  padding: 6px 2px 10px;
+  border: 0;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ji-text-secondary);
+  cursor: pointer;
+  transition: color 0.14s ease;
+}
+.cf-tab:hover { color: var(--ji-ink); }
+.cf-tab.active { color: var(--ji-ink); font-weight: 600; }
+.cf-tab.active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--ji-accent);
+}
+.cf-topic-chip { font-size: 12.5px; font-weight: 600; color: var(--ji-accent-dark); background: var(--ji-accent-soft); padding: 4px 10px; border-radius: 4px; cursor: pointer; margin-bottom: 6px; }
 
-.cp-empty { padding: 38px 16px; text-align: center; font-size: 13px; color: #87867f; background: #fff; border-radius: 14px; border: 1px dashed rgba(20,20,19,0.12); }
+.cp-empty { padding: 48px 16px; text-align: center; font-size: 14px; color: var(--ji-text-tertiary); background: #fff; border-radius: 10px; border: 1px dashed var(--ji-border-strong); }
 
 /* 动态卡 */
 .cp-post-card {
-  background: #ffffff; border: 1px solid rgba(20, 20, 19, 0.085); border-radius: 14px;
-  padding: 16px 18px; display: flex; flex-direction: column; gap: 11px;
-  content-visibility: auto; contain-intrinsic-size: auto 220px;
+  background: #ffffff; border: 1px solid var(--ji-border); border-radius: 10px;
+  padding: 22px 24px; display: flex; flex-direction: column; gap: 13px;
+  content-visibility: auto; contain-intrinsic-size: auto 240px;
 }
-.cp-post-card.pinned { border-color: rgba(201, 100, 66, 0.28); background: #fffdfa; }
-.post-head { display: flex; align-items: center; gap: 10px; }
+.cp-post-card.pinned { border-color: rgba(201, 100, 66, 0.35); border-left: 3px solid var(--ji-accent); }
+.post-head { display: flex; align-items: center; gap: 11px; }
 .ph-meta { flex: 1; min-width: 0; }
-.ph-name-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.ph-name-row strong { font-size: 14px; color: #141413; }
-.ph-role { font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 4px; background: #f2f0ea; color: #5e5d59; }
-.ph-type { font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 4px; background: #f2f0ea; color: #5e5d59; }
-.ph-type.offer { background: #fdf3ed; color: #b85334; }
-.ph-type.interview { background: #eef2ff; color: #3730a3; }
-.ph-type.help { background: #ecfdf5; color: #0f766e; }
-.ph-meta small { display: block; margin-top: 2px; font-size: 11.5px; color: #87867f; }
-.ph-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.ph-name-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.ph-name-row strong { font-size: 15px; color: var(--ji-ink); }
+.ph-role { font-size: 11.5px; font-weight: 600; padding: 2px 7px; border-radius: 4px; background: var(--ji-surface-soft); color: var(--ji-text-secondary); }
+.ph-type { font-size: 11.5px; font-weight: 600; padding: 2px 7px; border-radius: 4px; background: var(--ji-surface-soft); color: var(--ji-text-secondary); }
+.ph-type.offer { background: var(--ji-accent-soft); color: var(--ji-accent-dark); }
+.ph-type.interview { background: var(--ji-surface-soft); color: var(--ji-ink); border: 1px solid var(--ji-border-strong); }
+.ph-type.help { background: var(--ji-bg); color: var(--ji-text-secondary); border: 1px solid var(--ji-border-strong); }
+.ph-meta small { display: block; margin-top: 2px; font-size: 12px; color: var(--ji-text-tertiary); }
+.ph-actions { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
 .ph-mini-btn {
-  display: inline-flex; align-items: center; gap: 3px; height: 26px; padding: 0 9px;
-  border-radius: 7px; border: 1px solid rgba(20, 20, 19, 0.12); background: #faf9f5;
-  color: #141413; font-size: 11.5px; font-weight: 500; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 11px;
+  border-radius: 6px; border: 1px solid var(--ji-border-strong); background: var(--ji-bg);
+  color: var(--ji-ink); font-size: 12.5px; font-weight: 500; cursor: pointer;
 }
-.ph-mini-btn.dark { background: #141413; color: #faf9f5; border-color: #141413; }
-.ph-state-txt { font-size: 11px; color: #87867f; }
+.ph-mini-btn.dark { background: var(--ji-ink); color: #faf9f5; border-color: var(--ji-ink); }
+.ph-state-txt { font-size: 12px; color: var(--ji-text-tertiary); }
 .ph-del-btn {
-  width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px; background: transparent;
-  color: #9b9991; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; padding: 0; border: 0; border-radius: 6px; background: transparent;
+  color: var(--ji-text-tertiary); cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
 }
 .ph-del-btn:hover { background: #fef2f2; color: #b91c1c; }
 
-.post-title { margin: 0; font-size: 15.5px; font-weight: 700; color: #141413; }
-.post-content { margin: 0; font-size: 13.5px; line-height: 1.7; color: #2b2a27; white-space: pre-wrap; word-break: break-word; }
+.post-title { margin: 0; font-size: 18px; font-weight: 600; color: var(--ji-ink); line-height: 1.35; }
+.post-content { margin: 0; font-size: 15px; line-height: 1.75; color: var(--ji-ink); white-space: pre-wrap; word-break: break-word; }
 
-/* Offer 分享卡 */
+/* 暗黑终端 Offer 分享卡 */
 .share-offer-card {
-  padding: 13px 15px; border-radius: 12px;
-  background: linear-gradient(135deg, #1b1a18 0%, #2a2420 100%); color: #faf9f5;
+  padding: 18px 20px; border-radius: 8px;
+  background: #141413; color: #faf9f5; border: 1px solid rgba(255,255,255,0.08);
 }
-.soc-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
-.soc-badge { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: #c96442; color: #fff; }
-.soc-head strong { font-size: 14.5px; }
-.soc-city { margin-left: auto; font-size: 12px; color: #d6d4cd; }
-.soc-body { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.soc-role { font-size: 13px; color: #e2e1db; }
-.soc-pkg { font-size: 16px; font-weight: 700; color: #f4b084; }
-.soc-foot { margin-top: 7px; padding-top: 7px; border-top: 1px solid rgba(255,255,255,0.1); display: flex; gap: 12px; font-size: 11.5px; color: #b7b5ad; }
+.soc-head { display: flex; align-items: center; gap: 9px; margin-bottom: 8px; }
+.soc-badge { font-family: var(--ji-font-mono); font-size: 11.5px; font-weight: 700; padding: 2px 7px; border-radius: 4px; background: var(--ji-accent); color: #fff; }
+.soc-head strong { font-size: 16px; }
+.soc-city { margin-left: auto; font-size: 13px; color: #c8c6be; }
+.soc-body { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.soc-role { font-size: 14px; color: #e2e1db; }
+.soc-pkg { font-family: var(--ji-font-mono); font-size: 24px; font-weight: 700; letter-spacing: -0.02em; color: #f4b084; font-variant-numeric: tabular-nums; }
+.soc-foot { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.1); display: flex; gap: 14px; font-size: 12.5px; color: #a8a69e; }
 
-/* 面经转发卡 */
+/* 面经转发卡（暖纸炭黑 + 陶土强调线，去除靛蓝） */
 .share-iv-card {
-  padding: 13px 15px; border-radius: 12px; background: #f8f7f2;
-  border: 1px solid rgba(20, 20, 19, 0.08); border-left: 3px solid #3730a3;
+  padding: 16px 18px; border-radius: 8px; background: var(--ji-bg);
+  border: 1px solid var(--ji-border); border-left: 3px solid var(--ji-accent);
 }
-.siv-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
-.siv-badge { font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: #eef2ff; color: #3730a3; }
-.siv-head strong { font-size: 13.5px; color: #141413; }
-.siv-diff { margin-left: auto; font-size: 11px; color: #7c7b74; }
-.siv-excerpt { margin: 0 0 8px; font-size: 12.5px; line-height: 1.6; color: #4a4945; white-space: pre-wrap; }
-.siv-link { border: 0; background: transparent; padding: 0; color: #3730a3; font-size: 12px; font-weight: 600; cursor: pointer; }
+.siv-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 7px; }
+.siv-badge { font-size: 12px; font-weight: 600; padding: 2px 7px; border-radius: 4px; background: var(--ji-ink); color: #faf9f5; }
+.siv-head strong { font-size: 15px; color: var(--ji-ink); }
+.siv-diff { margin-left: auto; font-size: 12px; color: var(--ji-text-tertiary); }
+.siv-excerpt { margin: 0 0 10px; font-size: 13.5px; line-height: 1.68; color: var(--ji-text-secondary); white-space: pre-wrap; }
+.siv-link { border: 0; background: transparent; padding: 0; color: var(--ji-accent-dark); font-size: 13px; font-weight: 600; cursor: pointer; }
 
 /* 图片宫格 */
-.post-img-grid { display: grid; gap: 6px; }
-.post-img-grid.c-1 { grid-template-columns: minmax(0, 320px); }
-.post-img-grid.c-2 { grid-template-columns: repeat(2, minmax(0, 220px)); }
-.post-img-grid.c-3, .post-img-grid.c-4 { grid-template-columns: repeat(2, minmax(0, 210px)); }
-.post-img-grid img { width: 100%; height: 170px; object-fit: cover; border-radius: 10px; border: 1px solid rgba(20,20,19,0.08); cursor: zoom-in; display: block; }
+.post-img-grid { display: grid; gap: 8px; }
+.post-img-grid.c-1 { grid-template-columns: minmax(0, 460px); }
+.post-img-grid.c-2 { grid-template-columns: repeat(2, minmax(0, 260px)); }
+.post-img-grid.c-3, .post-img-grid.c-4 { grid-template-columns: repeat(2, minmax(0, 240px)); }
+.post-img-grid img { width: 100%; height: 220px; object-fit: cover; border-radius: 8px; border: 1px solid var(--ji-border); cursor: zoom-in; display: block; }
+.post-img-grid.c-1 img { height: 248px; }
 
-.post-foot { display: flex; gap: 14px; padding-top: 8px; border-top: 1px solid rgba(20, 20, 19, 0.06); }
+.post-foot { display: flex; gap: 16px; padding-top: 10px; border-top: 1px solid var(--ji-border); }
 .pf-btn {
-  display: inline-flex; align-items: center; gap: 5px; border: 0; background: transparent;
-  padding: 4px 8px; border-radius: 7px; font-size: 12.5px; color: #5e5d59; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent;
+  padding: 5px 10px; border-radius: 6px; font-size: 13.5px; color: var(--ji-text-secondary); cursor: pointer;
 }
-.pf-btn:hover { background: #f5f4ef; color: #141413; }
-.pf-btn.liked { color: #c96442; font-weight: 600; }
+.pf-btn:hover { background: var(--ji-surface-soft); color: var(--ji-ink); }
+.pf-btn.liked { color: var(--ji-accent); font-weight: 600; }
 
 /* 评论区 */
-.post-comments { padding-top: 10px; border-top: 1px dashed rgba(20, 20, 19, 0.1); display: flex; flex-direction: column; gap: 10px; }
-.pc-empty { font-size: 12px; color: #87867f; }
-.pc-list { display: flex; flex-direction: column; gap: 8px; }
-.pc-item { display: flex; gap: 8px; align-items: flex-start; }
-.pc-body { flex: 1; background: #faf9f5; padding: 7px 11px; border-radius: 10px; }
-.pc-meta { display: flex; justify-content: space-between; font-size: 11px; color: #87867f; margin-bottom: 2px; }
-.pc-meta strong { color: #141413; }
-.pc-body p { margin: 0; font-size: 12.5px; color: #2b2a27; line-height: 1.5; }
-.pc-input-row { display: flex; align-items: center; gap: 6px; }
+.post-comments { padding-top: 12px; border-top: 1px dashed var(--ji-border-strong); display: flex; flex-direction: column; gap: 12px; }
+.pc-empty { font-size: 13px; color: var(--ji-text-tertiary); }
+.pc-list { display: flex; flex-direction: column; gap: 10px; }
+.pc-item { display: flex; gap: 10px; align-items: flex-start; }
+.pc-body { flex: 1; background: var(--ji-bg); padding: 9px 13px; border-radius: 8px; }
+.pc-meta { display: flex; justify-content: space-between; font-size: 12px; color: var(--ji-text-tertiary); margin-bottom: 3px; }
+.pc-meta strong { color: var(--ji-ink); }
+.pc-body p { margin: 0; font-size: 13.5px; color: var(--ji-ink); line-height: 1.55; }
+.pc-input-row { display: flex; align-items: center; gap: 8px; }
 .pc-input-row input {
-  flex: 1; height: 32px; padding: 0 11px; border-radius: 8px; border: 1px solid rgba(20,20,19,0.12);
-  background: #faf9f5; font-size: 12.5px; outline: none;
+  flex: 1; height: 36px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--ji-border-strong);
+  background: var(--ji-bg); font-size: 13.5px; outline: none;
 }
 .pc-input-row button {
-  height: 32px; padding: 0 13px; border: 0; border-radius: 8px; background: #141413; color: #faf9f5; font-size: 12px; font-weight: 600; cursor: pointer;
+  height: 36px; padding: 0 16px; border: 0; border-radius: 6px; background: var(--ji-ink); color: #faf9f5; font-size: 13px; font-weight: 600; cursor: pointer;
 }
 
 /* 侧栏 */
-.cp-side { display: flex; flex-direction: column; gap: 14px; position: sticky; top: 76px; }
-.side-card { background: #fff; border: 1px solid rgba(20,20,19,0.085); border-radius: 16px; padding: 16px; }
-.side-card h4 { margin: 0 0 10px; font-size: 13.5px; color: #141413; }
-.uc-row { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
-.uc-row strong { display: block; font-size: 14.5px; color: #141413; }
-.uc-row small { font-size: 11.5px; color: #87867f; }
-.uc-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 10px 0; border-top: 1px solid rgba(20,20,19,0.06); border-bottom: 1px solid rgba(20,20,19,0.06); margin-bottom: 12px; text-align: center; }
-.uc-stats strong { display: block; font-size: 18px; color: #141413; }
-.uc-stats span { font-size: 11px; color: #87867f; }
-.uc-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.uc-btn { height: 32px; border-radius: 8px; border: 1px solid rgba(20,20,19,0.12); background: #faf9f5; color: #141413; font-size: 12.5px; font-weight: 600; cursor: pointer; }
-.uc-btn.dark { background: #141413; color: #faf9f5; border-color: #141413; }
+.cp-side { display: flex; flex-direction: column; gap: 18px; position: sticky; top: 82px; }
+.side-card { background: #fff; border: 1px solid var(--ji-border); border-radius: 10px; padding: 20px 22px; }
+.side-card h4 { margin: 0 0 12px; font-size: 15px; font-weight: 600; color: var(--ji-ink); }
+.uc-row { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.uc-row strong { display: block; font-size: 16px; color: var(--ji-ink); }
+.uc-row small { font-size: 12.5px; color: var(--ji-text-tertiary); }
+.uc-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 14px 0; border-top: 1px solid var(--ji-border); border-bottom: 1px solid var(--ji-border); margin-bottom: 14px; text-align: center; }
+.uc-stats strong { display: block; font-size: 28px; font-weight: 600; letter-spacing: -0.025em; line-height: 1.1; color: var(--ji-ink); font-variant-numeric: tabular-nums; margin-bottom: 3px; }
+.uc-stats span { font-size: 12.5px; color: var(--ji-text-tertiary); }
+.uc-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.uc-btn { height: 36px; border-radius: 6px; border: 1px solid var(--ji-border-strong); background: var(--ji-bg); color: var(--ji-ink); font-size: 13px; font-weight: 600; cursor: pointer; }
+.uc-btn.dark { background: var(--ji-ink); color: #faf9f5; border-color: var(--ji-ink); }
+.uc-btn.dark:hover { background: var(--ji-accent); border-color: var(--ji-accent); }
 
-.topic-list { display: flex; flex-wrap: wrap; gap: 6px; }
-.topic-chip { padding: 4px 10px; border-radius: 7px; border: 1px solid rgba(20,20,19,0.08); background: #faf9f5; font-size: 12px; color: #5e5d59; cursor: pointer; }
-.topic-chip.active { background: #141413; color: #faf9f5; border-color: #141413; }
+.topic-list { display: flex; flex-wrap: wrap; gap: 7px; }
+.topic-chip { padding: 5px 11px; border-radius: 5px; border: 1px solid var(--ji-border); background: var(--ji-bg); font-size: 13px; color: var(--ji-text-secondary); cursor: pointer; }
+.topic-chip.active { background: var(--ji-ink); color: #faf9f5; border-color: var(--ji-ink); }
 
-.sc-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.sc-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
 .sc-head h4 { margin: 0; }
-.sc-head button { border: 0; background: transparent; color: #c96442; font-size: 11.5px; font-weight: 600; cursor: pointer; }
-.sc-empty { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #87867f; padding: 8px 0; }
+.sc-head button { border: 0; background: transparent; color: var(--ji-accent); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.sc-empty { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ji-text-tertiary); padding: 8px 0; }
 .sc-friend-row {
-  width: 100%; padding: 7px 6px; border: 0; border-radius: 9px; background: transparent;
-  display: flex; align-items: center; gap: 9px; text-align: left; cursor: pointer;
+  width: 100%; padding: 8px 8px; border: 0; border-radius: 6px; background: transparent;
+  display: flex; align-items: center; gap: 10px; text-align: left; cursor: pointer;
 }
-.sc-friend-row:hover { background: #f5f4ef; }
+.sc-friend-row:hover { background: var(--ji-surface-soft); }
 .sfr-meta { flex: 1; min-width: 0; }
-.sfr-meta strong { display: block; font-size: 12.5px; color: #141413; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sfr-meta small { font-size: 11px; color: #87867f; }
-.sfr-cta { font-size: 11px; font-weight: 600; color: #c96442; }
+.sfr-meta strong { display: block; font-size: 13.5px; color: var(--ji-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sfr-meta small { font-size: 12px; color: var(--ji-text-tertiary); }
+.sfr-cta { font-size: 12.5px; font-weight: 600; color: var(--ji-accent); }
 
-.cc-right-pub { display: flex; align-items: center; gap: 10px; }
-.cc-char-count { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11px; color: #9b9991; }
-.pc-reply-tag { font-style: normal; font-size: 11px; color: #b85334; margin-left: 6px; }
-.pc-meta-r { display: inline-flex; align-items: center; gap: 8px; }
-.pc-reply-btn { border: 0; background: transparent; padding: 0; font-size: 11px; color: #7c7b74; cursor: pointer; }
-.pc-reply-btn:hover { color: #c96442; }
+.cc-right-pub { display: flex; align-items: center; gap: 12px; }
+.cc-char-count { font-family: var(--ji-font-mono); font-size: 12px; color: var(--ji-text-tertiary); }
+.pc-reply-tag { font-style: normal; font-size: 12px; color: var(--ji-accent-dark); margin-left: 6px; }
+.pc-meta-r { display: inline-flex; align-items: center; gap: 10px; }
+.pc-reply-btn { border: 0; background: transparent; padding: 0; font-size: 12px; color: var(--ji-text-secondary); cursor: pointer; }
+.pc-reply-btn:hover { color: var(--ji-accent); }
 .pc-replying-bar {
   display: flex; align-items: center; justify-content: space-between;
-  padding: 5px 10px; border-radius: 7px; background: #fdf3ed; font-size: 11.5px; color: #9a5136;
+  padding: 6px 12px; border-radius: 6px; background: var(--ji-accent-soft); font-size: 12.5px; color: var(--ji-accent-dark);
 }
-.pc-replying-bar button { border: 0; background: transparent; color: #b85334; font-weight: 600; cursor: pointer; }
-.fwd-empty { text-align: center; padding: 20px 10px; font-size: 13px; color: #7c7b74; }
-.fwd-empty button { border: 0; background: transparent; color: #c96442; font-weight: 600; cursor: pointer; }
-.fwd-list { display: flex; flex-direction: column; gap: 6px; max-height: 300px; overflow-y: auto; }
+.pc-replying-bar button { border: 0; background: transparent; color: var(--ji-accent-dark); font-weight: 600; cursor: pointer; }
+.fwd-empty { text-align: center; padding: 22px 10px; font-size: 13.5px; color: var(--ji-text-secondary); }
+.fwd-empty button { border: 0; background: transparent; color: var(--ji-accent); font-weight: 600; cursor: pointer; }
+.fwd-list { display: flex; flex-direction: column; gap: 8px; max-height: 320px; overflow-y: auto; }
 .fwd-row {
-  width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 11px;
-  border-radius: 10px; border: 1px solid rgba(20,20,19,0.08); background: #faf9f5; cursor: pointer; text-align: left;
+  width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+  border-radius: 6px; border: 1px solid var(--ji-border); background: var(--ji-bg); cursor: pointer; text-align: left;
 }
-.fwd-row:hover { border-color: #c96442; background: #fffdfb; }
+.fwd-row:hover { border-color: var(--ji-accent); background: #ffffff; }
 .fwd-meta { flex: 1; min-width: 0; }
-.fwd-meta strong { display: block; font-size: 13px; color: #141413; }
-.fwd-meta small { font-size: 11px; color: #87867f; }
-.fwd-row span { font-size: 12px; font-weight: 600; color: #c96442; }
+.fwd-meta strong { display: block; font-size: 14px; color: var(--ji-ink); }
+.fwd-meta small { font-size: 12px; color: var(--ji-text-tertiary); }
+.fwd-row span { font-size: 13px; font-weight: 600; color: var(--ji-accent); }
 
 @media (max-width: 980px) {
   .cp-layout { grid-template-columns: 1fr; }

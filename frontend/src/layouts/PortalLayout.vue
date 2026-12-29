@@ -1,17 +1,16 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { Search, User, Setting, MagicStick, SwitchButton, ArrowRight, Bell, ArrowDown, RefreshRight, Notebook, OfficeBuilding, ChatLineSquare, ChatDotRound, Message, UserFilled } from '@element-plus/icons-vue'
+import { Search, User, Setting, MagicStick, SwitchButton, Bell, ArrowDown, RefreshRight, Notebook, OfficeBuilding, ChatLineSquare, ChatDotRound, Message, Calendar, DataLine, Compass, Coin, Monitor, Document } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { logoutApi } from '@/api/auth'
-import { getPublicNoticesApi, searchJobsApi } from '@/api/job'
+import { getPublicNoticesApi, listCompaniesApi, searchJobsApi } from '@/api/job'
 import { getCommunityUnreadApi } from '@/api/community'
-import type { JobVO } from '@/types/api'
+import type { CompanyVO, JobVO } from '@/types/api'
 import { ElMessage } from 'element-plus'
 import BrandLogo from '@/components/BrandLogo.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
 import NoticeModal, { type NoticeItem } from '@/components/NoticeModal.vue'
-import MusicPlayer from '@/components/MusicPlayer.vue'
 import TreeHoleDrawer from '@/components/TreeHoleDrawer.vue'
 
 const router = useRouter()
@@ -28,41 +27,123 @@ const cmdOpen = ref(false)
 const cmdQuery = ref('')
 const cmdLoading = ref(false)
 const cmdResults = ref<JobVO[]>([])
+const cmdCompanyResults = ref<CompanyVO[]>([])
+const cmdActiveIdx = ref(0)
+const RECENT_SEARCH_KEY = 'ji_cmd_recent_v1'
+const recentSearches = ref<string[]>((() => {
+  try {
+    const raw = localStorage.getItem(RECENT_SEARCH_KEY)
+    return raw ? (JSON.parse(raw) as string[]).slice(0, 6) : []
+  } catch {
+    return []
+  }
+})())
 let cmdTimer: number | undefined
 
-// 动态滑动下划线 + Stripe/Linear 宽幅两栏 Mega-Menu（含 160ms 悬停防误关缓冲）
+function saveRecentSearch(q: string) {
+  const clean = q.trim()
+  if (!clean) return
+  const next = [clean, ...recentSearches.value.filter((x) => x !== clean)].slice(0, 6)
+  recentSearches.value = next
+  try {
+    localStorage.setItem(RECENT_SEARCH_KEY, JSON.stringify(next))
+  } catch {
+    // ignore
+  }
+}
+
+function clearRecentSearches() {
+  recentSearches.value = []
+  try {
+    localStorage.removeItem(RECENT_SEARCH_KEY)
+  } catch {
+    // ignore
+  }
+}
+
+// 动态滑动下划线 + 暖纸建筑级分组下拉菜单（含 160ms 悬停防误关缓冲）
 const navRef = ref<HTMLElement | null>(null)
-const navDropdownOpen = ref(false)
+const openDropdownKey = ref<string | null>(null)
 const communityUnread = ref(0)
+const communityPendingFriends = ref(0)
 let unreadTimer: number | undefined
 let dropdownCloseTimer: number | undefined
 
-const companyMenuGroups = [
+interface NavSubItem {
+  label: string
+  desc: string
+  to: string
+  icon: any
+  tag?: string
+  badgeType?: 'commTotal' | 'commPending'
+}
+
+interface NavTopItem {
+  key: string
+  label: string
+  to: string
+  match: (p: string) => boolean
+  showUnreadDot?: boolean
+  menuHeading?: string
+  menuFoot?: string
+  children?: NavSubItem[]
+}
+
+const navItems: NavTopItem[] = [
+  { key: 'home', label: '求职首页', to: '/explore', match: (p: string) => p === '/explore' },
+  { key: 'jobs', label: '岗位聚合', to: '/jobs', match: (p: string) => p.startsWith('/jobs') },
   {
-    heading: '企业与情报',
-    items: [
-      { label: '企业名录', desc: '12 大行业重点招聘单位', to: '/companies', icon: OfficeBuilding },
-      { label: '面经情报', desc: '笔面试真题与复盘沉淀', to: '/interviews', icon: ChatLineSquare }
+    key: 'intel',
+    label: '企业情报',
+    to: '/companies',
+    match: (p: string) => p.startsWith('/companies') || p.startsWith('/interviews') || p === '/calendar',
+    menuHeading: '企业库 · 真题 · 校招节点',
+    menuFoot: '支持企业 AI 透视与 .ics 日历导出',
+    children: [
+      { label: '企业名录', desc: '12 大行业重点招聘单位与在招岗位抽屉', to: '/companies', icon: OfficeBuilding },
+      { label: '面经真题库', desc: '笔面试高频真题、难度评级与避坑复盘', to: '/interviews', icon: ChatLineSquare },
+      { label: '校招截止日历', desc: '网申 DDL 预警、宣讲双选与日历订阅', to: '/calendar', icon: Calendar }
     ]
   },
   {
-    heading: '职析社区 · 互动',
-    items: [
-      { label: '聊天广场', desc: '晒 Offer、转面经、图文讨论', to: '/community', icon: ChatDotRound },
-      { label: '好友私聊', desc: '一对一消息、截图粘贴与表情', to: '/community/chat', icon: Message, isUnread: true },
-      { label: '好友通讯录', desc: '搜同学、加好友与申请管理', to: '/community/friends', icon: UserFilled, isPending: true }
+    key: 'analysis',
+    label: '就业分析',
+    to: '/analysis',
+    match: (p: string) => p === '/analysis' || p === '/map' || p === '/offers',
+    menuHeading: '多维市场数据与薪酬决策',
+    menuFoot: '全库核验样本实时聚合计算',
+    children: [
+      { label: '就业趋势看板', desc: '城市薪酬对比、行业结构与技能热词', to: '/analysis', icon: DataLine },
+      { label: '全国热力地图', desc: '高德路网省市下钻与同城岗位雷达', to: '/map', icon: Compass },
+      { label: 'Offer 薪酬对比', desc: '税后年包、生活成本与净结余算账', to: '/offers', icon: Coin },
+      { label: '全屏态势大屏', desc: '独立一屏可视化监控与安全遥测终端', to: '/screen', icon: Monitor, tag: 'FULL' }
+    ]
+  },
+  {
+    key: 'community',
+    label: '职析社区',
+    to: '/community',
+    match: (p: string) => p.startsWith('/community'),
+    showUnreadDot: true,
+    menuHeading: '求职交流 · 私信 · 同学圈',
+    menuFoot: '支持截图粘贴、岗位/Offer/面经卡片互转',
+    children: [
+      { label: '动态广场', desc: '晒 Offer、转面经、岗位推荐与求职互助', to: '/community', icon: ChatDotRound },
+      { label: '消息与通讯录', desc: '一体化好友私聊、申请审批与搜同学', to: '/community/chat', icon: Message, badgeType: 'commTotal' }
+    ]
+  },
+  {
+    key: 'ai',
+    label: 'AI 工作台',
+    to: '/ai',
+    match: (p: string) => p === '/ai' || p === '/resume',
+    menuHeading: '真实数据库 RAG 与简历精修',
+    menuFoot: '零幻觉岗位引用与四维契合度诊断',
+    children: [
+      { label: 'AI 校招助手', desc: '岗位检索、企业对比、模拟面试与规划', to: '/ai', icon: MagicStick },
+      { label: '简历诊断工坊', desc: '多版本简历管理与目标 JD 技能缺口分析', to: '/resume', icon: Document }
     ]
   }
-]
-const communityPendingFriends = ref(0)
-
-const navItems = [
-  { label: '求职首页', to: '/explore', match: (p: string) => p === '/explore' },
-  { label: '岗位聚合', to: '/jobs', match: (p: string) => p.startsWith('/jobs') },
-  { label: '企业名录', to: '/companies', match: (p: string) => p.startsWith('/companies') || p.startsWith('/interviews') || p.startsWith('/community'), hasDropdown: true },
-  { label: '截止日历', to: '/calendar', match: (p: string) => p === '/calendar' },
-  { label: '就业分析', to: '/analysis', match: (p: string) => p === '/analysis' || p === '/map' || p === '/offers' },
-  { label: 'AI 助手', to: '/ai', match: (p: string) => p === '/ai' || p === '/resume' }
 ]
 
 async function fetchCommunityUnread() {
@@ -122,10 +203,10 @@ function syncActiveIndicator() {
   })
 }
 
-function onNavItemEnter(e: MouseEvent, hasDropdown?: boolean) {
+function onNavItemEnter(e: MouseEvent, itemKey?: string, hasChildren?: boolean) {
   window.clearTimeout(dropdownCloseTimer)
   isHoveringNav.value = true
-  navDropdownOpen.value = Boolean(hasDropdown)
+  openDropdownKey.value = hasChildren && itemKey ? itemKey : null
   moveLineToEl(e.currentTarget as HTMLElement)
 }
 
@@ -136,14 +217,14 @@ function keepDropdownOpen() {
 function onNavLeave() {
   isHoveringNav.value = false
   dropdownCloseTimer = window.setTimeout(() => {
-    navDropdownOpen.value = false
+    openDropdownKey.value = null
   }, 160)
   syncActiveIndicator()
 }
 
 function handleDropdownNav(to: string) {
   window.clearTimeout(dropdownCloseTimer)
-  navDropdownOpen.value = false
+  openDropdownKey.value = null
   router.push(to)
 }
 
@@ -189,13 +270,103 @@ const userInitial = computed(() => {
 })
 
 const quickLinks = [
-  { label: '就业分析 · 热力地图', hint: '平滑缩放与省份下钻 · 城市集群气泡', path: '/map' },
-  { label: 'Offer 薪酬对比器', hint: '税后年包 · 城市生活成本 · 结余横向算账', path: '/offers' },
-  { label: '简历工坊与岗位诊断', hint: '多版本简历管理 · 一键对比技能缺口', path: '/resume' },
-  { label: '面经复盘与笔试情报', hint: '绑定企业库的笔面试真题与避坑指南', path: '/interviews' },
-  { label: '截止日历与宣讲双选', hint: '网申 DDL · 宣讲双选 · .ics 导出手机日历', path: '/calendar' },
-  { label: 'AI 校招 Agent 工作台', hint: '岗位 RAG · 简历匹配 · 企业对比 · 冲刺规划', path: '/ai' }
+  { label: 'AI 校招 Agent 工作台', hint: '岗位 RAG 检索 · 简历匹配 · 企业对比 · 模拟面试', path: '/ai', tag: 'AI' },
+  { label: '简历诊断工坊', hint: '多版本简历编辑 · 一键对比目标岗位技能缺口', path: '/resume', tag: 'RESUME' },
+  { label: '全国岗位热力地图', hint: '高德真实路网 · 省市平滑下钻与城市气泡集群', path: '/map', tag: 'MAP' },
+  { label: 'Offer 薪酬对比器', hint: '税后年包 · 城市房租生活成本 · 年净结余排行', path: '/offers', tag: 'CALC' },
+  { label: '职析社区 · 消息与通讯录', hint: '晒 Offer · 面经互转 · 一体化私聊与搜同学', path: '/community/chat', tag: 'IM' },
+  { label: '校招截止日历与宣讲会', hint: '网申 DDL 倒计时 · 宣讲双选 · .ics 导出手机日历', path: '/calendar', tag: 'DDL' },
+  { label: '独立全屏态势大屏', hint: '一屏总览全国岗位密度、薪酬分位与安全遥测', path: '/screen', tag: 'SCREEN' },
+  { label: '个人求职投递看板', hint: '五列拖拽状态流转 · 复盘笔记 · 订阅自动提醒', path: '/user', tag: 'BOARD' }
 ]
+
+const filteredQuickLinks = computed(() => {
+  const q = cmdQuery.value.trim().toLowerCase()
+  if (!q) return quickLinks
+  return quickLinks.filter((item) => `${item.label} ${item.hint} ${item.tag}`.toLowerCase().includes(q))
+})
+
+interface CmdSelectable {
+  kind: 'job' | 'company' | 'action' | 'ask-ai'
+  key: string
+  run: () => void
+}
+
+const cmdFlatItems = computed<CmdSelectable[]>(() => {
+  const q = cmdQuery.value.trim()
+  if (!q) {
+    return quickLinks.map((item) => ({
+      kind: 'action',
+      key: `act:${item.path}`,
+      run: () => jumpTo(item.path)
+    }))
+  }
+  const list: CmdSelectable[] = []
+  for (const job of cmdResults.value) {
+    list.push({
+      kind: 'job',
+      key: `job:${job.id}`,
+      run: () => {
+        saveRecentSearch(q)
+        jumpTo(`/jobs/${job.id}`)
+      }
+    })
+  }
+  for (const comp of cmdCompanyResults.value) {
+    list.push({
+      kind: 'company',
+      key: `comp:${comp.id}`,
+      run: () => {
+        saveRecentSearch(q)
+        jumpTo(`/jobs?keyword=${encodeURIComponent(comp.name)}`)
+      }
+    })
+  }
+  for (const act of filteredQuickLinks.value.slice(0, 3)) {
+    list.push({
+      kind: 'action',
+      key: `act:${act.path}`,
+      run: () => jumpTo(act.path)
+    })
+  }
+  list.push({
+    kind: 'ask-ai',
+    key: `ai:${q}`,
+    run: () => {
+      saveRecentSearch(q)
+      jumpTo(`/ai?agent=JOB_RAG&autoSend=1&prompt=${encodeURIComponent(`请帮我检索并分析「${q}」相关的在招校招岗位、薪资水平与投递建议`)}`)
+    }
+  })
+  return list
+})
+
+function isCmdKeyActive(key: string): boolean {
+  return cmdFlatItems.value[cmdActiveIdx.value]?.key === key
+}
+
+function onCmdInputKeydown(e: KeyboardEvent) {
+  const len = cmdFlatItems.value.length
+  if (e.key === 'ArrowDown') {
+    e.preventDefault()
+    if (len > 0) cmdActiveIdx.value = (cmdActiveIdx.value + 1) % len
+    return
+  }
+  if (e.key === 'ArrowUp') {
+    e.preventDefault()
+    if (len > 0) cmdActiveIdx.value = (cmdActiveIdx.value - 1 + len) % len
+    return
+  }
+  if (e.key === 'Enter') {
+    e.preventDefault()
+    const hit = cmdFlatItems.value[cmdActiveIdx.value]
+    if (hit) {
+      hit.run()
+    } else if (cmdQuery.value.trim()) {
+      saveRecentSearch(cmdQuery.value.trim())
+      jumpTo(`/jobs?keyword=${encodeURIComponent(cmdQuery.value.trim())}`)
+    }
+  }
+}
 
 // 未登录首屏顶栏：纯文字城市遥控导航（无胶囊外框）+ 滑动底线 + 重播开场动画入口
 const remoteCities = ['全国', '北京', '上海', '深圳', '杭州', '成都']
@@ -329,8 +500,8 @@ function handleVisibilityChange() {
 }
 
 function handleKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && navDropdownOpen.value) {
-    navDropdownOpen.value = false
+  if (e.key === 'Escape' && openDropdownKey.value) {
+    openDropdownKey.value = null
     return
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -340,27 +511,35 @@ function handleKeydown(e: KeyboardEvent) {
       return
     }
     cmdOpen.value = !cmdOpen.value
+    cmdActiveIdx.value = 0
   }
 }
 
 watch(cmdQuery, (val) => {
   window.clearTimeout(cmdTimer)
+  cmdActiveIdx.value = 0
   const q = val.trim()
   if (!q || !authStore.isAuthenticated) {
     cmdResults.value = []
+    cmdCompanyResults.value = []
     return
   }
   cmdTimer = window.setTimeout(async () => {
     cmdLoading.value = true
     try {
-      const res = await searchJobsApi({ keyword: q, page: 1, size: 6 })
-      cmdResults.value = res.records
+      const [jobRes, compRes] = await Promise.all([
+        searchJobsApi({ keyword: q, page: 1, size: 5 }),
+        listCompaniesApi({ keyword: q, page: 1, size: 3 })
+      ])
+      cmdResults.value = jobRes.records || []
+      cmdCompanyResults.value = compRes.records || []
     } catch {
       cmdResults.value = []
+      cmdCompanyResults.value = []
     } finally {
       cmdLoading.value = false
     }
-  }, 220)
+  }, 200)
 })
 
 function jumpTo(path: string) {
@@ -430,7 +609,7 @@ async function handleLogout() {
           </router-link>
         </div>
 
-        <!-- 中区：方案 B — 6 个整齐 4 字一级导航 + 纯净滑动底线（无悬浮灰框） -->
+        <!-- 中区：六大清晰职能支柱 + 纯净滑动底线 + 暖纸建筑级分组下拉菜单 -->
         <nav
           v-if="authStore.isAuthenticated"
           ref="navRef"
@@ -440,22 +619,22 @@ async function handleLogout() {
         >
           <div
             v-for="item in navItems"
-            :key="item.to"
+            :key="item.key"
             class="nav-item-wrap"
-            @mouseenter="onNavItemEnter($event, item.hasDropdown)"
+            @mouseenter="onNavItemEnter($event, item.key, Boolean(item.children?.length))"
           >
             <router-link
               :to="item.to"
               class="nav-item"
               :class="{ active: item.match(route.path) }"
-              @click="item.hasDropdown ? (navDropdownOpen = false) : undefined"
+              @click="openDropdownKey = null"
             >
               <span>{{ item.label }}</span>
-              <el-icon v-if="item.hasDropdown" class="nav-caret" :class="{ open: navDropdownOpen }">
+              <el-icon v-if="item.children?.length" class="nav-caret" :class="{ open: openDropdownKey === item.key }">
                 <ArrowDown />
               </el-icon>
               <i
-                v-if="item.hasDropdown && (communityUnread + communityPendingFriends) > 0"
+                v-if="item.showUnreadDot && (communityUnread + communityPendingFriends) > 0"
                 class="nav-unread-dot"
                 aria-label="有未读消息"
               />
@@ -463,49 +642,47 @@ async function handleLogout() {
 
             <Transition name="ji-nav-drop">
               <div
-                v-if="item.hasDropdown && navDropdownOpen"
-                class="nav-mega-panel"
+                v-if="item.children?.length && openDropdownKey === item.key"
+                class="nav-popover-menu"
                 role="menu"
                 @mouseenter="keepDropdownOpen"
               >
-                <div class="nmp-cols">
-                  <div v-for="grp in companyMenuGroups" :key="grp.heading" class="nmp-group">
-                    <div class="nmp-heading">{{ grp.heading }}</div>
-                    <button
-                      v-for="sub in grp.items"
-                      :key="sub.to"
-                      type="button"
-                      class="nmp-item"
-                      :class="{ active: route.path === sub.to }"
-                      role="menuitem"
-                      @click="handleDropdownNav(sub.to)"
-                    >
-                      <span class="nmp-ico">
-                        <el-icon><component :is="sub.icon" /></el-icon>
-                      </span>
-                      <div class="nmp-text">
-                        <strong>
-                          <span>{{ sub.label }}</span>
-                          <em v-if="sub.isUnread && communityUnread > 0" class="nmp-count">{{ communityUnread }}</em>
-                          <em v-if="sub.isPending && communityPendingFriends > 0" class="nmp-count">{{ communityPendingFriends }}</em>
-                        </strong>
-                        <small>{{ sub.desc }}</small>
-                      </div>
-                    </button>
-                  </div>
+                <div v-if="item.menuHeading" class="npm-head">
+                  <span>{{ item.menuHeading }}</span>
                 </div>
 
-                <button type="button" class="nmp-spotlight" @click="handleDropdownNav('/community')">
-                  <div class="nmps-top">
-                    <span class="nmps-kicker">COMMUNITY · LIVE</span>
-                    <span v-if="communityUnread + communityPendingFriends > 0" class="nmps-badge">
-                      {{ communityUnread + communityPendingFriends }} 待查看
+                <div class="npm-list">
+                  <button
+                    v-for="sub in item.children"
+                    :key="sub.to"
+                    type="button"
+                    class="nmp-item"
+                    :class="{ active: route.path === sub.to || (sub.to === '/community/chat' && route.path.startsWith('/community/chat')) }"
+                    role="menuitem"
+                    @click="handleDropdownNav(sub.to)"
+                  >
+                    <span class="nmp-ico">
+                      <el-icon><component :is="sub.icon" /></el-icon>
                     </span>
-                  </div>
-                  <strong>晒 Offer · 转面经 · 交朋友</strong>
-                  <p>支持直接粘贴截图、表情互动、转发卡片给好友发起一对一私聊。</p>
-                  <span class="nmps-cta">进入聊天广场 <i>→</i></span>
-                </button>
+                    <div class="nmp-text">
+                      <strong>
+                        <span>{{ sub.label }}</span>
+                        <em
+                          v-if="sub.badgeType === 'commTotal' && (communityUnread + communityPendingFriends) > 0"
+                          class="nmp-count"
+                        >
+                          {{ communityUnread + communityPendingFriends }}
+                        </em>
+                        <em v-if="sub.tag" class="nmp-tag">{{ sub.tag }}</em>
+                      </strong>
+                      <small>{{ sub.desc }}</small>
+                    </div>
+                  </button>
+                </div>
+
+                <div v-if="item.menuFoot" class="npm-foot">
+                  <span>{{ item.menuFoot }}</span>
+                </div>
               </div>
             </Transition>
           </div>
@@ -665,7 +842,7 @@ async function handleLogout() {
     <!-- 每日一句 · 深夜树洞便签墙抽屉 -->
     <TreeHoleDrawer v-model="treeHoleOpen" />
 
-    <el-dialog v-model="cmdOpen" width="560px" :show-close="false" class="cmd-dialog" align-center>
+    <el-dialog v-model="cmdOpen" width="660px" :show-close="false" class="cmd-dialog" align-center>
       <div class="cmd-shell">
         <div class="cmd-input-row">
           <el-icon class="cmd-icon"><Search /></el-icon>
@@ -673,50 +850,129 @@ async function handleLogout() {
             v-model="cmdQuery"
             type="text"
             class="cmd-input"
-            placeholder="输入岗位、公司名、城市关键词..."
+            placeholder="搜岗位、搜名企、跳功能或直接向 AI 提问..."
             autofocus
-            @keyup.enter="cmdQuery && jumpTo(`/jobs?keyword=${encodeURIComponent(cmdQuery)}`)"
+            @keydown="onCmdInputKeydown"
           />
           <kbd class="cmd-esc" @click="cmdOpen = false">ESC</kbd>
         </div>
 
         <div class="cmd-body">
           <template v-if="cmdQuery.trim()">
-            <div class="cmd-section-title">匹配岗位 {{ cmdLoading ? '(搜索中...)' : '' }}</div>
-            <div v-if="!cmdLoading && cmdResults.length === 0" class="cmd-empty">
-              未找到直接匹配岗位，按回车前往全库检索「{{ cmdQuery }}」
-            </div>
+            <template v-if="cmdResults.length">
+              <div class="cmd-section-title">匹配在招岗位 {{ cmdLoading ? '· 检索中...' : '' }}</div>
+              <button
+                v-for="job in cmdResults"
+                :key="`job:${job.id}`"
+                type="button"
+                class="cmd-row"
+                :class="{ active: isCmdKeyActive(`job:${job.id}`) }"
+                @click="saveRecentSearch(cmdQuery); jumpTo(`/jobs/${job.id}`)"
+              >
+                <div style="min-width: 0">
+                  <strong>{{ job.title }}</strong>
+                  <small>{{ job.companyName }} · {{ job.city || '全国' }} · {{ job.recruitBatch || '校招' }}</small>
+                </div>
+                <span class="cmd-salary">{{ job.salaryRaw || '面议' }}</span>
+              </button>
+            </template>
+
+            <template v-if="cmdCompanyResults.length">
+              <div class="cmd-section-title">匹配招聘企业</div>
+              <button
+                v-for="comp in cmdCompanyResults"
+                :key="`comp:${comp.id}`"
+                type="button"
+                class="cmd-row"
+                :class="{ active: isCmdKeyActive(`comp:${comp.id}`) }"
+                @click="saveRecentSearch(cmdQuery); jumpTo(`/jobs?keyword=${encodeURIComponent(comp.name)}`)"
+              >
+                <div style="min-width: 0">
+                  <strong>{{ comp.name }}</strong>
+                  <small>{{ comp.companyType || '招聘单位' }} · {{ comp.industry || '综合行业' }} · {{ comp.city || '全国' }}</small>
+                </div>
+                <span class="cmd-tag-chip">{{ comp.activeJobCount }} 岗在招</span>
+              </button>
+            </template>
+
+            <template v-if="filteredQuickLinks.length">
+              <div class="cmd-section-title">功能直达</div>
+              <button
+                v-for="act in filteredQuickLinks.slice(0, 3)"
+                :key="`act:${act.path}`"
+                type="button"
+                class="cmd-row"
+                :class="{ active: isCmdKeyActive(`act:${act.path}`) }"
+                @click="jumpTo(act.path)"
+              >
+                <div>
+                  <strong>{{ act.label }}</strong>
+                  <small>{{ act.hint }}</small>
+                </div>
+                <span class="cmd-tag-chip muted">{{ act.tag }}</span>
+              </button>
+            </template>
+
+            <div class="cmd-section-title">AI 智能联动</div>
             <button
-              v-for="job in cmdResults"
-              :key="job.id"
               type="button"
-              class="cmd-row"
-              @click="jumpTo(`/jobs/${job.id}`)"
+              class="cmd-row ai-row"
+              :class="{ active: isCmdKeyActive(`ai:${cmdQuery.trim()}`) }"
+              @click="saveRecentSearch(cmdQuery); jumpTo(`/ai?agent=JOB_RAG&autoSend=1&prompt=${encodeURIComponent(`请帮我检索并分析「${cmdQuery.trim()}」相关的在招校招岗位、薪资水平与投递建议`)}`)"
             >
-              <div style="min-width: 0">
-                <strong>{{ job.title }}</strong>
-                <small>{{ job.companyName }} · {{ job.city || '全国' }}</small>
+              <div>
+                <strong>让 AI 校招助手深度分析「{{ cmdQuery.trim() }}」</strong>
+                <small>自动调用真实岗位库 RAG 与薪酬对比工具生成结构化建议</small>
               </div>
-              <span class="cmd-salary">{{ job.salaryRaw || '面议' }}</span>
+              <span class="cmd-salary">AI 检索 →</span>
             </button>
+
+            <div v-if="!cmdLoading && !cmdResults.length && !cmdCompanyResults.length" class="cmd-empty">
+              未找到直接匹配条目，按回车可在岗位全库搜索「{{ cmdQuery }}」或点击上方交由 AI 分析
+            </div>
           </template>
 
           <template v-else>
-            <div class="cmd-section-title">快捷功能直达</div>
+            <div v-if="recentSearches.length" class="cmd-recent-block">
+              <div class="cmd-section-head">
+                <span class="cmd-section-title">最近检索</span>
+                <button type="button" class="cmd-clear-btn" @click="clearRecentSearches">清空</button>
+              </div>
+              <div class="cmd-recent-chips">
+                <button
+                  v-for="r in recentSearches"
+                  :key="r"
+                  type="button"
+                  class="cmd-recent-chip"
+                  @click="cmdQuery = r"
+                >
+                  {{ r }}
+                </button>
+              </div>
+            </div>
+
+            <div class="cmd-section-title">全局工作台快捷直达</div>
             <button
               v-for="item in quickLinks"
               :key="item.path"
               type="button"
               class="cmd-row"
+              :class="{ active: isCmdKeyActive(`act:${item.path}`) }"
               @click="jumpTo(item.path)"
             >
               <div>
                 <strong>{{ item.label }}</strong>
                 <small>{{ item.hint }}</small>
               </div>
-              <el-icon class="cmd-arrow"><ArrowRight /></el-icon>
+              <span class="cmd-tag-chip muted">{{ item.tag }}</span>
             </button>
           </template>
+        </div>
+
+        <div class="cmd-foot">
+          <span><kbd>↑</kbd> <kbd>↓</kbd> 选择</span>
+          <span><kbd>↵</kbd> 打开</span>
+          <span><kbd>ESC</kbd> 关闭</span>
         </div>
       </div>
     </el-dialog>
@@ -761,9 +1017,6 @@ async function handleLogout() {
         </div>
       </div>
     </footer>
-
-    <!-- 前台右下角悬浮温柔背景音乐播放器 -->
-    <MusicPlayer />
   </div>
 </template>
 
@@ -805,13 +1058,14 @@ async function handleLogout() {
 }
 .header-grid {
   width: 100%;
-  max-width: 100%;
-  height: 58px;
-  padding: 0 28px;
+  max-width: 1500px;
+  margin: 0 auto;
+  height: 64px;
+  padding: 0 36px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
+  gap: 24px;
 }
 .header-left {
   display: flex;
@@ -821,23 +1075,24 @@ async function handleLogout() {
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   white-space: nowrap;
   flex-shrink: 0;
 }
 .brand-name {
-  font-size: 15.5px;
-  font-weight: 700;
+  font-family: var(--ji-font-serif);
+  font-size: 17px;
+  font-weight: 600;
   color: var(--ji-ink);
-  letter-spacing: -0.025em;
+  letter-spacing: -0.02em;
 }
 .brand-sep {
   width: 1px;
-  height: 13px;
+  height: 14px;
   background: rgba(20, 20, 19, 0.18);
 }
 .brand-cn {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--ji-text-secondary);
   letter-spacing: 0.02em;
@@ -845,11 +1100,11 @@ async function handleLogout() {
 
 .nav-links {
   position: relative;
-  height: 58px;
+  height: 64px;
   display: flex;
   align-items: stretch;
   justify-content: center;
-  gap: 10px;
+  gap: 12px;
   flex: 1;
   min-width: 0;
 }
@@ -857,8 +1112,8 @@ async function handleLogout() {
   position: absolute;
   left: 0;
   bottom: 0;
-  height: 2.5px;
-  border-radius: 2px 2px 0 0;
+  height: 2px;
+  border-radius: 1px 1px 0 0;
   background: var(--ji-ink);
   pointer-events: none;
   z-index: 2;
@@ -874,7 +1129,7 @@ async function handleLogout() {
   display: inline-flex;
   align-items: center;
   padding: 0 12px;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   color: var(--ji-text-secondary);
   white-space: nowrap;
@@ -894,8 +1149,8 @@ async function handleLogout() {
   align-items: stretch;
 }
 .nav-caret {
-  margin-left: 3px;
-  font-size: 10.5px;
+  margin-left: 4px;
+  font-size: 11px;
   color: var(--ji-text-tertiary);
   transition: transform 0.2s ease;
 }
@@ -904,7 +1159,7 @@ async function handleLogout() {
 }
 .nav-unread-dot {
   position: absolute;
-  top: 15px;
+  top: 17px;
   right: 3px;
   width: 6px;
   height: 6px;
@@ -912,29 +1167,21 @@ async function handleLogout() {
   background: #c96442;
   box-shadow: 0 0 0 2px #faf9f5;
 }
-.nav-mega-panel {
+.nav-popover-menu {
   position: absolute;
-  top: 56px;
+  top: 62px;
   left: 50%;
   transform: translateX(-50%);
-  width: 660px;
-  padding: 14px;
-  border-radius: 20px;
-  background: rgba(255, 253, 249, 0.96);
-  backdrop-filter: blur(24px) saturate(160%);
-  -webkit-backdrop-filter: blur(24px) saturate(160%);
-  border: 1px solid rgba(20, 20, 19, 0.1);
-  box-shadow:
-    0 28px 64px -20px rgba(20, 20, 19, 0.24),
-    0 6px 18px -6px rgba(20, 20, 19, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  display: grid;
-  grid-template-columns: minmax(0, 1.55fr) 196px;
-  gap: 14px;
+  width: 348px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid rgba(20, 20, 19, 0.13);
+  box-shadow: 0 18px 42px -16px rgba(20, 20, 19, 0.18), 0 2px 6px rgba(20, 20, 19, 0.04);
+  overflow: hidden;
   z-index: 260;
 }
-/* 透明安全桥接区，防止鼠标从按钮斜移向面板时提前触发 mouseleave */
-.nav-mega-panel::before {
+/* 透明安全桥接区 */
+.nav-popover-menu::before {
   content: '';
   position: absolute;
   left: 0;
@@ -942,47 +1189,54 @@ async function handleLogout() {
   top: -12px;
   height: 12px;
 }
-.nmp-cols {
-  display: grid;
-  grid-template-columns: 1fr 1.15fr;
-  gap: 10px;
+.npm-head {
+  padding: 11px 16px 9px;
+  background: #FAF9F5;
+  border-bottom: 1px solid rgba(20, 20, 19, 0.07);
+  font-family: var(--ji-font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: var(--ji-text-tertiary);
 }
-.nmp-group {
+.npm-list {
+  padding: 8px;
   display: flex;
   flex-direction: column;
   gap: 3px;
 }
-.nmp-heading {
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: #9b9991;
-  padding: 4px 10px 6px;
+.npm-foot {
+  padding: 9px 16px;
+  background: #FAF9F5;
+  border-top: 1px solid rgba(20, 20, 19, 0.07);
+  font-size: 12px;
+  color: var(--ji-text-tertiary);
 }
 .nmp-item {
   width: 100%;
-  padding: 9px 10px;
-  border: 0;
-  border-radius: 11px;
+  padding: 10px 11px;
+  border: 1px solid transparent;
+  border-radius: 7px;
   background: transparent;
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: 12px;
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.15s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 .nmp-item:hover,
 .nmp-item.active {
-  background: #f3f1ea;
+  background: #FAF8F3;
+  border-color: rgba(20, 20, 19, 0.08);
 }
 .nmp-ico {
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  background: #faf9f5;
-  border: 1px solid rgba(20, 20, 19, 0.08);
-  color: #3d3d3a;
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  background: #FAF9F5;
+  border: 1px solid rgba(20, 20, 19, 0.1);
+  color: var(--ji-ink);
   font-size: 15px;
   flex-shrink: 0;
   display: inline-flex;
@@ -992,9 +1246,9 @@ async function handleLogout() {
 }
 .nmp-item:hover .nmp-ico,
 .nmp-item.active .nmp-ico {
-  background: #141413;
-  border-color: #141413;
-  color: #faf9f5;
+  background: var(--ji-ink);
+  border-color: var(--ji-ink);
+  color: #FAF9F5;
 }
 .nmp-text {
   min-width: 0;
@@ -1003,103 +1257,44 @@ async function handleLogout() {
 .nmp-text strong {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 13px;
+  gap: 7px;
+  font-size: 13.5px;
   font-weight: 600;
-  color: #141413;
-  line-height: 1.3;
+  color: var(--ji-ink);
+  line-height: 1.35;
 }
 .nmp-text small {
   display: block;
-  margin-top: 2px;
-  font-size: 11px;
-  line-height: 1.4;
-  color: #87867f;
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ji-text-secondary);
 }
 .nmp-count {
   font-style: normal;
-  min-width: 16px;
-  height: 16px;
+  font-family: var(--ji-font-mono);
+  font-variant-numeric: tabular-nums;
+  min-width: 18px;
+  height: 18px;
   padding: 0 5px;
-  border-radius: 999px;
-  background: #c96442;
+  border-radius: 4px;
+  background: var(--ji-accent);
   color: #fff;
-  font-size: 10px;
+  font-size: 11.5px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
-.nmp-spotlight {
-  position: relative;
-  overflow: hidden;
-  border: 0;
-  border-radius: 14px;
-  padding: 15px 14px;
-  background:
-    radial-gradient(circle at 90% 10%, rgba(201, 100, 66, 0.34) 0%, transparent 62%),
-    linear-gradient(155deg, #1b1a18 0%, #141413 100%);
-  color: #faf9f5;
-  text-align: left;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  transition: transform 0.16s ease, box-shadow 0.16s ease;
-}
-.nmp-spotlight:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 12px 26px -10px rgba(20, 20, 19, 0.42);
-}
-.nmps-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-.nmps-kicker {
-  font-family: ui-monospace, SFMono-Regular, monospace;
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  color: #f4b084;
-}
-.nmps-badge {
-  font-size: 10px;
-  font-weight: 600;
-  color: #faf9f5;
-  background: #c96442;
-  padding: 1px 6px;
-  border-radius: 999px;
-}
-.nmp-spotlight strong {
-  font-size: 13.5px;
-  font-weight: 700;
-  line-height: 1.35;
-  color: #ffffff;
-}
-.nmp-spotlight p {
-  margin: 0;
-  font-size: 11px;
-  line-height: 1.55;
-  color: #b7b5ad;
-}
-.nmps-cta {
-  margin-top: auto;
-  padding-top: 8px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #f4b084;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.nmps-cta i {
+.nmp-tag {
   font-style: normal;
-  transition: transform 0.15s ease;
-}
-.nmp-spotlight:hover .nmps-cta i {
-  transform: translateX(3px);
+  font-family: var(--ji-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #F2F0EA;
+  color: var(--ji-text-secondary);
 }
 .ji-nav-drop-enter-active {
   transition: opacity 0.16s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
@@ -1145,7 +1340,7 @@ async function handleLogout() {
   border: 0;
   background: transparent;
   font-family: inherit;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   color: var(--ji-text-secondary);
   cursor: pointer;
@@ -1157,7 +1352,7 @@ async function handleLogout() {
   color: #c96442;
 }
 .grd-replay-ico {
-  font-size: 13.5px;
+  font-size: 14px;
   transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .guest-replay-link:hover .grd-replay-ico {
@@ -1175,33 +1370,32 @@ async function handleLogout() {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 32px;
-  padding: 0 8px 0 11px;
-  border-radius: 8px;
-  border: 1px solid rgba(20, 20, 19, 0.1);
-  background: rgba(255, 255, 255, 0.85);
-  color: var(--ji-text-tertiary);
-  font-size: 12.5px;
+  height: 36px;
+  padding: 0 9px 0 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(20, 20, 19, 0.12);
+  background: #ffffff;
+  color: var(--ji-text-secondary);
+  font-size: 13.5px;
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
   transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 }
 .cmd-trigger:hover {
-  border-color: rgba(20, 20, 19, 0.24);
-  background: #ffffff;
+  border-color: rgba(20, 20, 19, 0.28);
   color: var(--ji-ink);
 }
 .cmd-ico {
-  font-size: 13.5px;
+  font-size: 14px;
 }
 .cmd-label {
   padding-right: 6px;
 }
 .cmd-trigger kbd {
-  font-family: ui-monospace, SFMono-Regular, monospace;
-  font-size: 10.5px;
-  padding: 1px 5px;
+  font-family: var(--ji-font-mono);
+  font-size: 11px;
+  padding: 2px 6px;
   border-radius: 4px;
   background: var(--ji-surface-soft);
   color: var(--ji-text-secondary);
@@ -1209,16 +1403,16 @@ async function handleLogout() {
 
 .icon-action-btn {
   position: relative;
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
   border: 0;
   background: transparent;
   color: var(--ji-text-secondary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 16px;
+  font-size: 17px;
   cursor: pointer;
   flex-shrink: 0;
   transition: background-color 0.15s ease, color 0.15s ease;
@@ -1229,8 +1423,8 @@ async function handleLogout() {
 }
 .notice-dot {
   position: absolute;
-  top: 7px;
-  right: 7px;
+  top: 8px;
+  right: 8px;
   width: 6px;
   height: 6px;
   border-radius: 50%;
@@ -1242,10 +1436,11 @@ async function handleLogout() {
   border: 0;
   background: transparent;
   color: var(--ji-text-secondary);
-  font-size: 12.5px;
+  font-size: 13.5px;
   font-weight: 500;
-  padding: 6px 8px;
-  border-radius: 7px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 6px;
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
@@ -1256,13 +1451,13 @@ async function handleLogout() {
 }
 
 .ghost-btn {
-  height: 32px;
-  padding: 0 13px;
-  border-radius: 8px;
-  border: 1px solid rgba(20, 20, 19, 0.12);
+  height: 36px;
+  padding: 0 15px;
+  border-radius: 6px;
+  border: 1px solid rgba(20, 20, 19, 0.16);
   background: transparent;
   color: var(--ji-ink);
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
@@ -1272,13 +1467,13 @@ async function handleLogout() {
   background: var(--ji-surface-soft);
 }
 .solid-btn {
-  height: 32px;
-  padding: 0 14px;
-  border-radius: 8px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 6px;
   border: 0;
   background: var(--ji-ink);
   color: #faf9f5;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
@@ -1292,43 +1487,31 @@ async function handleLogout() {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 32px;
-  padding: 0 6px 0 3px;
-  border-radius: 999px;
-  border: 0;
+  height: 36px;
+  padding: 0 10px 0 6px;
+  border-radius: 6px;
+  border: 1px solid transparent;
   background: transparent;
   color: var(--ji-ink);
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: background-color 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 .account-trigger:hover {
   background: var(--ji-surface-soft);
-}
-.avatar-circle {
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: #141413;
-  color: #faf9f5;
-  font-size: 11.5px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
+  border-color: var(--ji-border);
 }
 .account-name {
-  max-width: 108px;
+  max-width: 112px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .acc-caret {
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--ji-text-tertiary);
 }
 
@@ -1343,27 +1526,14 @@ async function handleLogout() {
   align-items: center;
   gap: 12px;
   padding: 12px;
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--ji-bg);
-}
-.pop-avatar {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  background: var(--ji-ink);
-  color: #faf9f5;
-  font-size: 15px;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
 }
 .pop-meta {
   min-width: 0;
 }
 .pop-name {
-  font-size: 14px;
+  font-size: 14.5px;
   font-weight: 600;
   color: var(--ji-ink);
   overflow: hidden;
@@ -1371,16 +1541,16 @@ async function handleLogout() {
   white-space: nowrap;
 }
 .pop-sub {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--ji-text-secondary);
-  margin: 2px 0 5px;
+  margin: 2px 0 6px;
 }
 .pop-badge {
   display: inline-block;
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 600;
-  padding: 1px 8px;
-  border-radius: 5px;
+  padding: 2px 8px;
+  border-radius: 4px;
   background: var(--ji-surface-soft);
   color: var(--ji-ink);
 }
@@ -1394,14 +1564,14 @@ async function handleLogout() {
 }
 .pop-item {
   width: 100%;
-  padding: 8px 10px;
+  padding: 9px 10px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 6px;
   background: transparent;
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 13px;
+  font-size: 13.5px;
   color: var(--ji-ink);
   cursor: pointer;
   text-align: left;
@@ -1417,79 +1587,63 @@ async function handleLogout() {
   background: #fef2f2;
 }
 
-/* 公告抽屉 */
-.notice-empty {
-  padding: 36px 0;
-  text-align: center;
-  color: var(--ji-text-secondary);
-  font-size: 13.5px;
-}
-.notice-drawer-list {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.nd-item {
-  padding: 16px 18px;
-  border-radius: 12px;
-  background: #faf9f5;
-  border: 1px solid rgba(20, 20, 19, 0.08);
-}
-.nd-meta {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 8px;
-  font-size: 11.5px;
-  color: var(--ji-text-tertiary);
-}
-.nd-tag {
-  font-weight: 600;
-  color: #c96442;
-}
-.nd-item h3 {
-  margin: 0 0 6px;
-  font-size: 14.5px;
-  font-weight: 600;
-  color: var(--ji-ink);
-  line-height: 1.45;
-}
-.nd-item p {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.7;
-  color: var(--ji-text-secondary);
-  white-space: pre-line;
-}
-
-:deep(.cmd-dialog) { border-radius: 14px; overflow: hidden; padding: 0; }
+:deep(.cmd-dialog) { border-radius: 10px; overflow: hidden; padding: 0; }
 :deep(.cmd-dialog .el-dialog__header) { display: none; }
 :deep(.cmd-dialog .el-dialog__body) { padding: 0; }
 .cmd-shell { background: var(--ji-surface); }
-.cmd-input-row { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--ji-border); }
-.cmd-icon { color: var(--ji-text-secondary); font-size: 16px; }
-.cmd-input { flex: 1; border: 0; outline: none; font-size: 14px; color: var(--ji-ink); background: transparent; }
-.cmd-esc { font-size: 10px; padding: 2px 6px; border-radius: 4px; border: 1px solid var(--ji-border); color: var(--ji-text-tertiary); cursor: pointer; }
-.cmd-body { padding: 10px; max-height: 360px; overflow-y: auto; }
-.cmd-section-title { font-size: 11px; font-weight: 600; color: var(--ji-text-tertiary); padding: 6px 10px; }
-.cmd-empty { padding: 18px 10px; font-size: 13px; color: var(--ji-text-secondary); text-align: center; }
-.cmd-row { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 0; background: transparent; border-radius: 8px; text-align: left; cursor: pointer; }
-.cmd-row:hover { background: var(--ji-surface-soft); }
-.cmd-row strong { display: block; font-size: 13.5px; color: var(--ji-ink); margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cmd-row small { font-size: 12px; color: var(--ji-text-secondary); }
-.cmd-salary { font-size: 12px; font-weight: 600; color: #c96442; white-space: nowrap; }
+.cmd-input-row { display: flex; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--ji-border); }
+.cmd-icon { color: var(--ji-text-secondary); font-size: 17px; }
+.cmd-input { flex: 1; border: 0; outline: none; font-size: 15.5px; color: var(--ji-ink); background: transparent; }
+.cmd-esc { font-family: var(--ji-font-mono); font-size: 11px; padding: 3px 7px; border-radius: 4px; border: 1px solid var(--ji-border); color: var(--ji-text-tertiary); cursor: pointer; }
+.cmd-body { padding: 12px; max-height: 430px; overflow-y: auto; }
+.cmd-section-head { display: flex; align-items: center; justify-content: space-between; padding-right: 12px; }
+.cmd-section-title { font-family: var(--ji-font-mono); font-size: 12px; font-weight: 600; color: var(--ji-text-tertiary); padding: 8px 12px 6px; }
+.cmd-clear-btn { border: 0; background: transparent; font-size: 12px; color: var(--ji-text-tertiary); cursor: pointer; }
+.cmd-clear-btn:hover { color: var(--ji-accent); }
+.cmd-recent-block { margin-bottom: 8px; }
+.cmd-recent-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 8px; }
+.cmd-recent-chip {
+  padding: 5px 11px; border-radius: 5px; border: 1px solid var(--ji-border); background: #FAF9F5;
+  font-size: 12.5px; color: var(--ji-ink); cursor: pointer;
+}
+.cmd-recent-chip:hover { border-color: var(--ji-ink); background: var(--ji-surface-soft); }
+.cmd-empty { padding: 18px 12px; font-size: 13px; color: var(--ji-text-secondary); text-align: center; }
+.cmd-row { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid transparent; background: transparent; border-radius: 6px; text-align: left; cursor: pointer; }
+.cmd-row:hover,
+.cmd-row.active { background: #FAF8F3; border-color: rgba(20, 20, 19, 0.1); }
+.cmd-row.ai-row { background: #FBF6F1; border-color: rgba(201, 100, 66, 0.18); margin-top: 2px; }
+.cmd-row.ai-row:hover,
+.cmd-row.ai-row.active { border-color: var(--ji-accent); }
+.cmd-row strong { display: block; font-size: 14px; color: var(--ji-ink); margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmd-row small { font-size: 12.5px; color: var(--ji-text-secondary); }
+.cmd-salary { font-family: var(--ji-font-mono); font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 600; color: #c96442; white-space: nowrap; }
+.cmd-tag-chip {
+  font-family: var(--ji-font-mono); font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 4px;
+  background: #FBF2EC; color: #B85334; white-space: nowrap;
+}
+.cmd-tag-chip.muted { background: var(--ji-surface-soft); color: var(--ji-text-secondary); }
 .cmd-arrow { color: var(--ji-text-tertiary); }
+.cmd-foot {
+  display: flex; align-items: center; gap: 16px; padding: 10px 20px;
+  background: #FAF9F5; border-top: 1px solid var(--ji-border); font-size: 12px; color: var(--ji-text-tertiary);
+}
+.cmd-foot kbd {
+  font-family: var(--ji-font-mono); font-size: 11px; padding: 1px 5px; border-radius: 3px;
+  border: 1px solid var(--ji-border-strong); background: #ffffff; color: var(--ji-ink); margin-right: 3px;
+}
 
 .portal-main { flex: 1; }
 
 .portal-footer {
   background: #f5f4ef;
-  border-top: 1px solid rgba(20, 20, 19, 0.08);
-  padding: 16px 88px 16px 28px;
+  border-top: 1px solid var(--ji-border);
+  padding: 22px 96px 22px 36px;
   margin-top: 0;
 }
 .footer-bar {
   width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1500,28 +1654,28 @@ async function handleLogout() {
 .fb-right {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 16px;
   flex-wrap: wrap;
 }
 .fb-brand {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  font-size: 13px;
+  gap: 8px;
+  font-size: 13.5px;
   color: var(--ji-ink);
   font-weight: 600;
 }
 .fb-sep {
   width: 1px;
-  height: 12px;
+  height: 13px;
   background: rgba(20, 20, 19, 0.16);
 }
 .fb-inline-links {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 16px;
   flex-wrap: wrap;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--ji-text-secondary);
 }
 .fb-inline-links a:hover {
@@ -1532,7 +1686,7 @@ async function handleLogout() {
   background: transparent;
   padding: 0;
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--ji-text-secondary);
   cursor: pointer;
 }
@@ -1542,8 +1696,8 @@ async function handleLogout() {
 .fb-gh {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 12px;
+  gap: 6px;
+  font-size: 13px;
   color: var(--ji-text-secondary);
   transition: color 0.15s ease;
 }
@@ -1551,7 +1705,7 @@ async function handleLogout() {
   color: var(--ji-ink);
 }
 .fb-copy {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--ji-text-tertiary);
 }
 
@@ -1570,9 +1724,9 @@ async function handleLogout() {
 <style>
 .ji-account-popover {
   background: #ffffff !important;
-  border-radius: 14px !important;
+  border-radius: 10px !important;
   padding: 8px !important;
-  border: 1px solid rgba(20, 20, 19, 0.1) !important;
-  box-shadow: 0 12px 32px rgba(20, 20, 19, 0.09) !important;
+  border: 1px solid rgba(20, 20, 19, 0.12) !important;
+  box-shadow: 0 12px 32px rgba(20, 20, 19, 0.1) !important;
 }
 </style>

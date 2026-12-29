@@ -167,7 +167,7 @@ watch(
 <template>
   <el-dialog
     v-model="open"
-    width="680px"
+    width="820px"
     class="company-ai-dialog"
     destroy-on-close
     @close="stopStream"
@@ -217,7 +217,7 @@ watch(
       <div v-if="trace" class="cam-trace">
         <button type="button" class="cam-sub-toggle" @click="traceOpen = !traceOpen">
           <el-icon><ArrowDown v-if="traceOpen" /><ArrowRight v-else /></el-icon>
-          <el-icon style="color: #0f766e"><Cpu /></el-icon>
+          <el-icon style="color: #f4b084"><Cpu /></el-icon>
           <span>已调用 {{ trace.toolSteps?.length || trace.steps.length }} 项工具 · {{ trace.modelName }}</span>
         </button>
         <div v-if="traceOpen" class="cam-trace-body">
@@ -280,82 +280,90 @@ watch(
 </template>
 
 <style scoped>
-.cam-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-right: 20px; }
+.cam-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding-right: 24px; }
 .cam-mono {
-  width: 40px; height: 40px; border-radius: 10px; border: 1px solid transparent;
-  font-size: 16px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  width: 44px; height: 44px; border-radius: 8px; border: 1px solid transparent;
+  font-size: 17px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
 }
-.cam-head-copy { flex: 1; min-width: 160px; }
-.cam-head-copy h3 { margin: 0 0 2px; font-size: 16px; color: #141413; }
-.cam-head-copy p { margin: 0; font-size: 12px; color: #5e5d59; }
-.cam-ext-links { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cam-head-copy { flex: 1; min-width: 180px; }
+.cam-head-copy h3 { margin: 0 0 3px; font-family: var(--ji-font-serif); font-size: 20px; font-weight: 600; color: var(--ji-ink); }
+.cam-head-copy p { margin: 0; font-size: 13px; color: var(--ji-text-secondary); }
+.cam-ext-links { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .cam-ext {
-  display: inline-flex; align-items: center; gap: 3px; padding: 4px 10px; border-radius: 999px;
-  border: 1px solid rgba(20, 20, 19, 0.12); background: #faf9f5; color: #5e5d59; font-size: 11.5px; font-weight: 600;
+  display: inline-flex; align-items: center; gap: 4px; padding: 5px 11px; border-radius: 5px;
+  border: 1px solid var(--ji-border-strong); background: var(--ji-bg); color: var(--ji-text-secondary); font-size: 12.5px; font-weight: 600;
 }
-.cam-ext:hover { border-color: #141413; color: #141413; }
-.cam-ext.primary { background: #eef7f5; border-color: rgba(15, 118, 110, 0.25); color: #0f766e; }
+.cam-ext:hover { border-color: var(--ji-ink); color: var(--ji-ink); }
+.cam-ext.primary { background: var(--ji-ink); border-color: var(--ji-ink); color: #faf9f5; }
+.cam-ext.primary:hover { background: var(--ji-accent); border-color: var(--ji-accent); }
 
-.cam-presets { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 14px; }
+/* 通栏细线下划线预设切换（去胶囊） */
+.cam-presets { display: flex; flex-wrap: wrap; gap: 20px; border-bottom: 1px solid var(--ji-border); margin-bottom: 18px; }
 .cam-preset-btn {
-  display: inline-flex; align-items: center; gap: 4px; padding: 5px 12px; border-radius: 999px;
-  border: 1px solid rgba(20, 20, 19, 0.1); background: #faf9f5; color: #5e5d59; font-size: 12px; font-weight: 500; cursor: pointer;
+  position: relative;
+  display: inline-flex; align-items: center; gap: 5px; padding: 8px 2px 11px; border: 0;
+  background: transparent; color: var(--ji-text-secondary); font-size: 13.5px; font-weight: 500; cursor: pointer;
 }
-.cam-preset-btn:hover { border-color: #c96442; color: #c96442; }
-.cam-preset-btn.active { background: #141413; border-color: #141413; color: #faf9f5; }
+.cam-preset-btn:hover { color: var(--ji-ink); }
+.cam-preset-btn.active { color: var(--ji-ink); font-weight: 600; }
+.cam-preset-btn.active::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--ji-ink);
+}
 
-.cam-body { max-height: 54vh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 4px; }
-.cam-trace, .cam-thinking { border: 1px solid rgba(20, 20, 19, 0.08); border-radius: 10px; overflow: hidden; background: #fff; }
+.cam-body { max-height: 64vh; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding-right: 4px; }
+/* 高对比暗黑终端检索轨迹 */
+.cam-trace { border: 1px solid #141413; border-radius: 8px; overflow: hidden; background: #141413; color: #faf9f5; }
+.cam-thinking { border: 1px solid var(--ji-border); border-radius: 8px; overflow: hidden; background: #ffffff; }
 .cam-sub-toggle {
-  width: 100%; padding: 6px 11px; border: 0; background: #faf9f5; color: #5e5d59;
-  font-size: 11.5px; font-weight: 500; display: flex; align-items: center; gap: 5px; cursor: pointer;
+  width: 100%; padding: 9px 14px; border: 0; background: #1e1d1b; color: #faf9f5;
+  font-family: var(--ji-font-mono); font-size: 12.5px; font-weight: 500; display: flex; align-items: center; gap: 7px; cursor: pointer;
 }
-.cam-sub-toggle.warn { background: #fdf7f3; color: #9a5136; }
-.cam-trace-body { padding: 7px 11px; display: flex; flex-direction: column; gap: 5px; }
-.cam-ts-row { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 11.5px; }
-.cts-l { display: inline-flex; align-items: center; gap: 4px; color: #0f766e; font-weight: 600; }
-.cts-d { flex: 1; color: #5e5d59; }
-.cts-m { color: #87867f; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11px; }
-.cam-think-body { padding: 9px 12px; font-size: 12px; line-height: 1.6; color: #6c6a63; white-space: pre-wrap; max-height: 160px; overflow-y: auto; }
+.cam-sub-toggle.warn { background: var(--ji-accent-soft); color: var(--ji-accent-dark); font-family: var(--ji-font-sans); }
+.cam-trace-body { padding: 10px 14px; display: flex; flex-direction: column; gap: 7px; }
+.cam-ts-row { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 12.5px; }
+.cts-l { display: inline-flex; align-items: center; gap: 5px; color: #f4b084; font-weight: 600; }
+.cts-d { flex: 1; color: #c8c6be; }
+.cts-m { color: #f4b084; font-family: var(--ji-font-mono); font-size: 12px; }
+.cam-think-body { padding: 12px 14px; font-size: 13px; line-height: 1.65; color: var(--ji-text-secondary); white-space: pre-wrap; max-height: 180px; overflow-y: auto; }
 
-.cam-prose { font-size: 13.5px; line-height: 1.7; color: #141413; }
-.cam-prose :deep(.md-h) { margin: 12px 0 5px; font-size: 14px; font-weight: 700; }
-.cam-prose :deep(.md-p) { margin: 5px 0; }
-.cam-prose :deep(.md-ul), .cam-prose :deep(.md-ol) { margin: 5px 0; padding-left: 18px; }
-.cam-prose :deep(li) { margin: 3px 0; }
-.cam-prose :deep(code) { padding: 1px 5px; border-radius: 4px; background: #f2f0ea; color: #b85334; font-size: 12px; }
-.cam-prose :deep(.md-table-wrap) { margin: 8px 0; overflow-x: auto; border: 1px solid rgba(20,20,19,0.1); border-radius: 8px; }
-.cam-prose :deep(.md-table) { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-.cam-prose :deep(.md-table th), .cam-prose :deep(.md-table td) { padding: 7px 10px; border-bottom: 1px solid rgba(20,20,19,0.06); text-align: left; }
-.cam-prose :deep(.md-table th) { background: #faf9f5; font-weight: 600; }
+.cam-prose { font-size: 14.5px; line-height: 1.8; color: var(--ji-ink); }
+.cam-prose :deep(.md-h) { margin: 14px 0 6px; font-size: 16px; font-weight: 600; }
+.cam-prose :deep(.md-p) { margin: 6px 0; }
+.cam-prose :deep(.md-ul), .cam-prose :deep(.md-ol) { margin: 6px 0; padding-left: 20px; }
+.cam-prose :deep(li) { margin: 4px 0; }
+.cam-prose :deep(code) { padding: 2px 6px; border-radius: 4px; background: var(--ji-surface-soft); color: var(--ji-accent-dark); font-family: var(--ji-font-mono); font-size: 12.5px; }
+.cam-prose :deep(.md-table-wrap) { margin: 10px 0; overflow-x: auto; border: 1px solid var(--ji-border); border-radius: 8px; }
+.cam-prose :deep(.md-table) { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.cam-prose :deep(.md-table th), .cam-prose :deep(.md-table td) { padding: 10px 14px; border-bottom: 1px solid var(--ji-border); text-align: left; }
+.cam-prose :deep(.md-table th) { background: var(--ji-bg); font-weight: 600; }
 
-.cam-loading { display: inline-flex; align-items: center; gap: 6px; padding: 24px 0; font-size: 13px; color: #87867f; }
-.cam-loading i { width: 6px; height: 6px; border-radius: 50%; background: #c96442; animation: camPulse 1.2s ease-in-out infinite; }
+.cam-loading { display: inline-flex; align-items: center; gap: 7px; padding: 28px 0; font-size: 14px; color: var(--ji-text-tertiary); }
+.cam-loading i { width: 6px; height: 6px; border-radius: 50%; background: var(--ji-accent); animation: camPulse 1.2s ease-in-out infinite; }
 .cam-loading i:nth-child(2) { animation-delay: 0.2s; }
 .cam-loading i:nth-child(3) { animation-delay: 0.4s; }
 @keyframes camPulse { 0%, 80%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
 
-.cam-refs { padding-top: 10px; border-top: 1px solid rgba(20,20,19,0.08); }
-.cam-refs-title { font-size: 11.5px; font-weight: 600; color: #87867f; margin-bottom: 6px; }
-.cam-refs-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.cam-refs { padding-top: 14px; border-top: 1px solid var(--ji-border); }
+.cam-refs-title { font-size: 12.5px; font-weight: 600; color: var(--ji-text-tertiary); margin-bottom: 8px; }
+.cam-refs-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .cam-ref-item {
-  padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(20,20,19,0.08); background: #faf9f5;
-  text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 2px;
+  padding: 10px 13px; border-radius: 6px; border: 1px solid var(--ji-border); background: var(--ji-bg);
+  text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 3px;
 }
-.cam-ref-item:hover { border-color: #c96442; background: #fff; }
-.cam-ref-item strong { font-size: 12px; color: #141413; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cam-ref-item span { font-size: 11px; color: #c96442; font-weight: 500; }
+.cam-ref-item:hover { border-color: var(--ji-accent); background: #fff; }
+.cam-ref-item strong { font-size: 13.5px; color: var(--ji-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cam-ref-item span { font-family: var(--ji-font-mono); font-size: 12px; color: var(--ji-accent); font-weight: 600; }
 
-.cam-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.cam-disclaimer { font-size: 11px; color: #87867f; }
-.cam-foot-btns { display: flex; align-items: center; gap: 7px; }
+.cam-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.cam-disclaimer { font-size: 12px; color: var(--ji-text-tertiary); }
+.cam-foot-btns { display: flex; align-items: center; gap: 8px; }
 .cam-btn {
-  display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px; border-radius: 8px;
-  border: 1px solid rgba(20,20,19,0.12); background: #faf9f5; color: #141413; font-size: 12px; font-weight: 500; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 14px; border-radius: 6px;
+  border: 1px solid var(--ji-border-strong); background: var(--ji-bg); color: var(--ji-ink); font-size: 13px; font-weight: 500; cursor: pointer;
 }
 .cam-btn.danger { color: #b91c1c; border-color: rgba(185,28,28,0.28); background: #fef2f2; }
-.cam-btn.primary { background: #141413; border-color: #141413; color: #faf9f5; }
-.cam-btn.primary:hover { background: #c96442; border-color: #c96442; }
+.cam-btn.primary { background: var(--ji-ink); border-color: var(--ji-ink); color: #faf9f5; }
+.cam-btn.primary:hover { background: var(--ji-accent); border-color: var(--ji-accent); }
 
 @media (max-width: 640px) {
   .cam-refs-grid { grid-template-columns: 1fr; }

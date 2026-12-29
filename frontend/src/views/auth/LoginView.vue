@@ -91,10 +91,10 @@ async function handleLogin() {
 </script>
 
 <template>
-  <div class="g-auth-page">
-    <div class="g-auth-wrapper">
-      <div class="g-auth-card">
-        <!-- 三只趴在边框偷看的互动小动物（三花猫 / 柴犬 / 长耳兔） -->
+  <div class="auth-page">
+    <div class="auth-shell">
+      <div class="auth-card">
+        <!-- 炭墨陶土互动小猫（趴在右栏表单顶边） -->
         <AuthMascot
           :typing="textFocused"
           :shy="passwordFocused"
@@ -103,29 +103,60 @@ async function handleLogin() {
           mode="login"
         />
 
-        <!-- 左侧：品牌导语与快速演示 -->
-        <div class="g-left-col">
-          <div style="display:flex;align-items:center;gap:10px;">
-            <BrandLogo :size="30" :show-badge="false" />
-            <span style="font-size:13px;font-weight:600;color:#5e5d59;letter-spacing:0.04em;">JOBINSIGHT · 职析</span>
-          </div>
-          <h1 class="g-title">登录 JobInsight</h1>
-          <p class="g-subtitle">使用您的职析账号继续访问校招岗位聚合、全国热力地图与 AI 匹配工作台</p>
+        <!-- 左侧：深炭黑编辑风品牌画报栏 -->
+        <aside class="auth-aside">
+          <div class="aside-top">
+            <div class="aside-brand">
+              <BrandLogo :size="28" :show-badge="false" />
+              <span class="aside-brand-text">JOBINSIGHT · 职析</span>
+            </div>
 
-          <div class="g-demo-area">
-            <div class="g-demo-label">快速体验演示账号</div>
-            <div class="g-demo-chips">
-              <button type="button" class="g-chip" @click="fillDemo('student', 'Student@2026!')">应届生</button>
-              <button type="button" class="g-chip" @click="fillDemo('promoter', 'Promoter@2026!')">推广员</button>
-              <button type="button" class="g-chip" @click="fillDemo('admin', 'Admin@2026!')">管理员</button>
+            <h1 class="aside-title">
+              让校招决策<br />
+              <span>回归真实数据</span>
+            </h1>
+            <p class="aside-desc">
+              聚合多源飞书校招主库、省市热力地图与多专职 AI Agent，一站式追踪理想 Offer。
+            </p>
+
+            <div class="aside-pillars">
+              <div class="pillar-item">
+                <span class="pillar-idx">01</span>
+                <span>万条核验岗位 · 清晰标注来源与日期</span>
+              </div>
+              <div class="pillar-item">
+                <span class="pillar-idx">02</span>
+                <span>全国省市热力下钻 · 周边机会雷达</span>
+              </div>
+              <div class="pillar-item">
+                <span class="pillar-idx">03</span>
+                <span>简历匹配诊断与 Offer 税后净结余对比</span>
+              </div>
             </div>
           </div>
-        </div>
 
-        <!-- 右侧：极简输入框与胶囊按钮 -->
-        <div class="g-right-col">
-          <form class="g-form" @submit.prevent="handleLogin">
-            <div class="g-field">
+          <div class="aside-demo">
+            <div class="aside-demo-label">快速体验演示账号</div>
+            <div class="aside-demo-chips">
+              <button type="button" class="demo-chip" @click="fillDemo('student', 'Student@2026!')">应届生</button>
+              <button type="button" class="demo-chip" @click="fillDemo('promoter', 'Promoter@2026!')">推广员</button>
+              <button type="button" class="demo-chip" @click="fillDemo('admin', 'Admin@2026!')">管理员</button>
+            </div>
+          </div>
+        </aside>
+
+        <!-- 右侧：纯白极简表单工作区 -->
+        <section class="auth-main">
+          <div class="main-head">
+            <div>
+              <span class="main-kicker">SIGN IN</span>
+              <h2 class="main-title">欢迎回来</h2>
+            </div>
+            <router-link to="/register" class="switch-link">创建新账号 →</router-link>
+          </div>
+
+          <form class="auth-form" @submit.prevent="handleLogin">
+            <div class="f-group">
               <label for="login-username">用户名</label>
               <el-input
                 id="login-username"
@@ -138,7 +169,7 @@ async function handleLogin() {
               />
             </div>
 
-            <div class="g-field">
+            <div class="f-group">
               <label for="login-password">密码</label>
               <el-input
                 id="login-password"
@@ -173,40 +204,37 @@ async function handleLogin() {
               @blur="textFocused = false"
             />
 
-            <div class="g-agree-row" :class="{ shake: agreeShake }">
-              <el-checkbox v-model="agreed" class="g-agree-checkbox">
-                <span class="g-agree-text">我已阅读并同意</span>
+            <div class="agree-row" :class="{ shake: agreeShake }">
+              <el-checkbox v-model="agreed" class="agree-checkbox">
+                <span class="agree-text">我已阅读并同意</span>
               </el-checkbox>
-              <button type="button" class="g-agree-link" @click="openLegal('terms')">《服务条款》</button>
-              <span class="g-agree-text">和</span>
-              <button type="button" class="g-agree-link" @click="openLegal('privacy')">《隐私权政策》</button>
+              <button type="button" class="agree-link" @click="openLegal('terms')">《服务条款》</button>
+              <span class="agree-text">和</span>
+              <button type="button" class="agree-link" @click="openLegal('privacy')">《隐私权政策》</button>
             </div>
 
-            <div class="g-actions">
-              <router-link to="/register" class="g-text-link">创建账号</router-link>
-              <el-button
-                type="primary"
-                class="g-next-btn"
-                :loading="loading"
-                native-type="submit"
-                @mouseenter="submitHovered = true"
-                @mouseleave="submitHovered = false"
-                @focus="submitHovered = true"
-                @blur="submitHovered = false"
-              >
-                下一步
-              </el-button>
-            </div>
+            <el-button
+              type="primary"
+              class="submit-btn"
+              :loading="loading"
+              native-type="submit"
+              @mouseenter="submitHovered = true"
+              @mouseleave="submitHovered = false"
+              @focus="submitHovered = true"
+              @blur="submitHovered = false"
+            >
+              登录工作台 →
+            </el-button>
           </form>
-        </div>
+        </section>
       </div>
 
-      <div class="g-bottom-bar">
+      <div class="auth-foot">
         <span>简体中文 · JobInsight 2026</span>
-        <div class="g-bottom-links">
-          <button type="button" class="g-legal-btn" @click="openLegal('about')">关于平台</button>
-          <button type="button" class="g-legal-btn" @click="openLegal('privacy')">隐私权政策</button>
-          <button type="button" class="g-legal-btn" @click="openLegal('terms')">服务条款</button>
+        <div class="auth-foot-links">
+          <button type="button" class="foot-link" @click="openLegal('about')">关于平台</button>
+          <button type="button" class="foot-link" @click="openLegal('privacy')">隐私权政策</button>
+          <button type="button" class="foot-link" @click="openLegal('terms')">服务条款</button>
         </div>
       </div>
     </div>
@@ -216,143 +244,306 @@ async function handleLogin() {
 </template>
 
 <style scoped>
-.g-auth-page {
-  min-height: calc(100vh - 59px);
-  background: #f6f4ef;
+.auth-page {
+  height: calc(100vh - 64px);
+  overflow: hidden;
+  background:
+    radial-gradient(60% 50% at 15% 15%, rgba(201, 100, 66, 0.05) 0%, transparent 65%),
+    var(--ji-bg);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 76px 20px 32px;
+  padding: 52px 24px 16px;
 }
-.g-auth-wrapper {
+
+.auth-shell {
   width: 100%;
-  max-width: 920px;
+  max-width: 1020px;
 }
-.g-auth-card {
+
+.auth-card {
   position: relative;
-  background: #fcfbf8;
-  border-radius: 28px;
-  border: 1px solid rgba(28, 25, 23, 0.08);
-  padding: 48px 48px 44px;
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 56px;
-  align-items: center;
-  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03), 0 18px 40px rgba(15, 23, 42, 0.05);
+  grid-template-columns: 0.92fr 1.08fr;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid rgba(20, 20, 19, 0.11);
+  box-shadow: 0 24px 60px -28px rgba(20, 20, 19, 0.16);
 }
-.g-left-col {
+
+/* 左侧炭黑画报栏 */
+.auth-aside {
+  position: relative;
+  padding: 34px 36px 30px;
+  border-radius: 13px 0 0 13px;
+  background:
+    radial-gradient(circle at 85% 12%, rgba(201, 100, 66, 0.22) 0%, transparent 48%),
+    #141413;
+  color: #faf9f5;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  justify-content: space-between;
+  gap: 22px;
+  overflow: hidden;
 }
-.g-title {
-  margin: 20px 0 10px;
-  font-size: 32px;
-  font-weight: 500;
-  letter-spacing: -0.02em;
-  color: #1f1f1f;
+
+.aside-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 20px;
 }
-.g-subtitle {
-  margin: 0;
-  font-size: 15px;
-  line-height: 1.65;
-  color: #444746;
-}
-.g-demo-area {
-  margin-top: 32px;
-  padding-top: 20px;
-  border-top: 1px solid #eef2f6;
-  width: 100%;
-}
-.g-demo-label {
+.aside-brand-text {
+  font-family: var(--ji-font-mono);
   font-size: 12px;
-  color: #5f6368;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: #c7c5bd;
+}
+
+.aside-title {
+  margin: 0 0 12px;
+  font-family: var(--ji-font-serif);
+  font-size: 32px;
+  line-height: 1.15;
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  color: #faf9f5;
+}
+.aside-title span {
+  color: #e69d7a;
+}
+
+.aside-desc {
+  margin: 0 0 20px;
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: #a8a69e;
+}
+
+.aside-pillars {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid rgba(250, 249, 245, 0.1);
+}
+.pillar-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid rgba(250, 249, 245, 0.08);
+  font-size: 12.5px;
+  color: #d6d4cd;
+}
+.pillar-idx {
+  font-family: var(--ji-font-mono);
+  font-size: 11px;
+  color: #c96442;
+  font-weight: 600;
+}
+
+.aside-demo {
+  padding-top: 6px;
+}
+.aside-demo-label {
+  font-family: var(--ji-font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.05em;
+  color: #8f8d85;
   margin-bottom: 10px;
 }
-.g-demo-chips {
+.aside-demo-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
-.g-chip {
-  padding: 5px 11px;
-  border-radius: 7px;
-  border: 1px solid rgba(20, 20, 19, 0.12);
-  background: #ffffff;
-  color: #3d3d3a;
-  font-size: 12px;
+.demo-chip {
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 6px;
+  border: 1px solid rgba(250, 249, 245, 0.16);
+  background: rgba(250, 249, 245, 0.05);
+  color: #e6e4dc;
+  font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
-.g-chip:hover {
-  background: #141413;
-  border-color: #141413;
+.demo-chip:hover {
+  background: rgba(201, 100, 66, 0.2);
+  border-color: rgba(201, 100, 66, 0.6);
   color: #faf9f5;
 }
-.g-form {
+
+/* 右侧表单工作区 */
+.auth-main {
+  padding: 34px 42px 32px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  justify-content: center;
 }
-.g-field label {
+
+.main-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.main-kicker {
+  display: block;
+  font-family: var(--ji-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--ji-accent);
+  margin-bottom: 3px;
+}
+.main-title {
+  margin: 0;
+  font-family: var(--ji-font-serif);
+  font-size: 26px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  color: var(--ji-ink);
+}
+.switch-link {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ji-text-secondary);
+  transition: color 0.14s ease;
+}
+.switch-link:hover {
+  color: var(--ji-accent);
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.f-group label {
   display: block;
   font-size: 13px;
   font-weight: 500;
-  color: #444746;
-  margin-bottom: 7px;
+  color: var(--ji-text-secondary);
+  margin-bottom: 5px;
 }
-:deep(.g-field .el-input__wrapper) {
-  height: 48px;
-  border-radius: 10px !important;
-  box-shadow: 0 0 0 1px rgba(20, 20, 19, 0.18) inset;
+:deep(.f-group .el-input__wrapper) {
+  height: 40px;
+  border-radius: 8px !important;
+  box-shadow: 0 0 0 1px rgba(20, 20, 19, 0.16) inset;
 }
-:deep(.g-field .el-input__wrapper.is-focus) {
+:deep(.f-group .el-input__wrapper.is-focus) {
   box-shadow: 0 0 0 1.5px #141413 inset !important;
 }
-.g-hint {
-  font-size: 12.5px;
-  color: #5f6368;
-  line-height: 1.5;
+
+.pwd-eye-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ji-text-secondary);
+  font-size: 16px;
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease;
 }
-.g-agree-row {
+.pwd-eye-btn:hover {
+  color: var(--ji-ink);
+  background: var(--ji-surface-soft);
+}
+
+.agree-row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 2px;
   font-size: 12.5px;
-  color: #5f6368;
-  line-height: 1.4;
+  color: var(--ji-text-secondary);
+  line-height: 1.45;
+  margin-top: 2px;
 }
-.g-agree-row.shake {
+.agree-row.shake {
   animation: jiAgreeShake 0.36s ease;
 }
-.g-agree-checkbox {
+.agree-checkbox {
   height: auto;
   margin-right: 0;
 }
-:deep(.g-agree-checkbox .el-checkbox__label) {
+:deep(.agree-checkbox .el-checkbox__label) {
   padding-left: 7px;
   font-size: 12.5px;
-  color: #5f6368;
+  color: var(--ji-text-secondary);
 }
-.g-agree-text {
+.agree-text {
   font-size: 12.5px;
-  color: #5f6368;
+  color: var(--ji-text-secondary);
 }
-.g-agree-link {
+.agree-link {
   padding: 0 2px;
   border: 0;
   background: transparent;
-  color: #c96442;
+  color: var(--ji-accent);
   font-size: 12.5px;
-  font-weight: 500;
+  font-weight: 600;
   font-family: inherit;
   cursor: pointer;
 }
-.g-agree-link:hover {
+.agree-link:hover {
   text-decoration: underline;
 }
+
+.submit-btn {
+  width: 100%;
+  height: 42px;
+  margin-top: 2px;
+  border-radius: 8px;
+  background: #141413;
+  border-color: #141413;
+  color: #faf9f5;
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.submit-btn:hover {
+  background: #c96442;
+  border-color: #c96442;
+}
+
+.auth-foot {
+  margin-top: 12px;
+  padding: 0 6px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12.5px;
+  color: var(--ji-text-tertiary);
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.auth-foot-links {
+  display: flex;
+  gap: 18px;
+}
+.foot-link {
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--ji-text-secondary);
+  font-size: 12.5px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: color 0.14s ease;
+}
+.foot-link:hover {
+  color: var(--ji-ink);
+}
+
 @keyframes jiAgreeShake {
   0%, 100% { transform: translateX(0); }
   22% { transform: translateX(-5px); }
@@ -360,96 +551,27 @@ async function handleLogin() {
   66% { transform: translateX(-3px); }
   88% { transform: translateX(3px); }
 }
-.pwd-eye-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: #5f6368;
-  font-size: 16px;
-  cursor: pointer;
-  transition: color 0.15s ease, background-color 0.15s ease;
-}
-.pwd-eye-btn:hover {
-  color: #1f1f1f;
-  background: rgba(28, 25, 23, 0.06);
-}
-.g-actions {
-  margin-top: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.g-text-link {
-  font-size: 13.5px;
-  font-weight: 600;
-  color: #5e5d59;
-  padding: 7px 10px;
-  margin-left: -10px;
-  border-radius: 8px;
-  transition: background-color 0.15s ease, color 0.15s ease;
-}
-.g-text-link:hover {
-  color: #141413;
-  background: rgba(20, 20, 19, 0.055);
-}
-.g-next-btn {
-  height: 42px;
-  padding: 0 26px;
-  border-radius: 10px;
-  background: #141413;
-  border-color: #141413;
-  color: #faf9f5;
-  font-size: 14px;
-  font-weight: 600;
-}
-.g-next-btn:hover {
-  background: #c96442;
-  border-color: #c96442;
-}
-.g-bottom-bar {
-  margin-top: 18px;
-  padding: 0 16px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 12px;
-  color: #444746;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-.g-bottom-links {
-  display: flex;
-  gap: 20px;
-}
-.g-legal-btn {
-  padding: 2px 6px;
-  margin: -2px -6px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: #444746;
-  font-size: 12px;
-  font-family: inherit;
-  cursor: pointer;
-  transition: color 0.15s ease, background-color 0.15s ease;
-}
-.g-legal-btn:hover {
-  color: #141413;
-  background: rgba(20, 20, 19, 0.05);
-}
-@media (max-width: 780px) {
-  .g-auth-page {
-    padding: 112px 16px 32px;
+
+@media (max-width: 820px) {
+  .auth-page {
+    height: auto;
+    min-height: calc(100vh - 64px);
+    overflow-y: auto;
+    padding: 84px 16px 28px;
   }
-  .g-auth-card {
+  .auth-card {
     grid-template-columns: 1fr;
-    padding: 36px 24px 28px;
-    gap: 28px;
+  }
+  .auth-aside {
+    border-radius: 13px 13px 0 0;
+    padding: 28px 24px;
+    gap: 20px;
+  }
+  .aside-pillars {
+    display: none;
+  }
+  .auth-main {
+    padding: 28px 24px 26px;
   }
 }
 </style>

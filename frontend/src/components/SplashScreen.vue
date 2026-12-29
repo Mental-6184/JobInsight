@@ -327,15 +327,15 @@ onUnmounted(() => {
     >
       <defs>
         <linearGradient id="ji-arch-line-a" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#60A5FA" stop-opacity="0" />
-          <stop offset="35%" stop-color="#60A5FA" stop-opacity="0.32" />
+          <stop offset="0%" stop-color="#F4B084" stop-opacity="0" />
+          <stop offset="35%" stop-color="#F4B084" stop-opacity="0.32" />
           <stop offset="70%" stop-color="#FAF9F5" stop-opacity="0.18" />
           <stop offset="100%" stop-color="#C96442" stop-opacity="0" />
         </linearGradient>
         <linearGradient id="ji-arch-line-b" x1="100%" y1="0%" x2="0%" y2="100%">
           <stop offset="0%" stop-color="#C96442" stop-opacity="0" />
           <stop offset="48%" stop-color="#F4B084" stop-opacity="0.28" />
-          <stop offset="100%" stop-color="#60A5FA" stop-opacity="0" />
+          <stop offset="100%" stop-color="#D49A6A" stop-opacity="0" />
         </linearGradient>
       </defs>
 
@@ -539,10 +539,9 @@ onUnmounted(() => {
   flex: 1 0 20%;
   height: 100%;
   overflow: hidden;
-  background: #050a14;
+  background: #111110;
   transform: translate3d(0, 0, 0);
   will-change: transform;
-  /* 轻微重叠 1px 消除缩放下的亚像素白缝 */
   margin-right: -1px;
   transition: transform 0.78s cubic-bezier(0.76, 0, 0.24, 1);
   transition-delay: calc(var(--panel-i) * 55ms + 90ms);
@@ -552,7 +551,6 @@ onUnmounted(() => {
   transform: translate3d(0, -101%, 0);
 }
 
-/* 每一片内都承载同尺寸 100vw 极光画卷，按列索引左偏，闭合时浑然一体，打开时如五道光幕直冲天际 */
 .panel-aurora-canvas {
   position: absolute;
   top: 0;
@@ -565,10 +563,10 @@ onUnmounted(() => {
 .pa-base {
   position: absolute;
   inset: 0;
-  background: linear-gradient(155deg, #040812 0%, #091326 48%, #07101f 100%);
+  background: linear-gradient(155deg, #111110 0%, #191714 52%, #131210 100%);
 }
 
-/* 数学预模糊的大面积极光光幕（零实时 blur 开销，60/120fps 丝滑流动） */
+/* Anthropic 炭黑 × 暖陶土极光光幕（全量清除冷科技蓝） */
 .pa-sweep {
   position: absolute;
   inset: -25%;
@@ -579,27 +577,27 @@ onUnmounted(() => {
 
 .pa-sweep--blue {
   background:
-    radial-gradient(ellipse 68% 42% at 24% 26%, rgba(37, 99, 235, 0.62) 0%, rgba(56, 189, 248, 0.2) 38%, transparent 70%),
-    linear-gradient(118deg, transparent 22%, rgba(37, 99, 235, 0.34) 44%, rgba(96, 165, 250, 0.22) 52%, transparent 68%);
+    radial-gradient(ellipse 68% 42% at 24% 26%, rgba(201, 100, 66, 0.42) 0%, rgba(244, 176, 132, 0.16) 38%, transparent 70%),
+    linear-gradient(118deg, transparent 22%, rgba(201, 100, 66, 0.22) 44%, rgba(244, 176, 132, 0.14) 52%, transparent 68%);
   animation: jiSweepBlue 11s ease-in-out infinite alternate;
 }
 
 .pa-sweep--terracotta {
   background:
-    radial-gradient(ellipse 60% 44% at 80% 72%, rgba(201, 100, 66, 0.56) 0%, rgba(244, 176, 132, 0.2) 36%, transparent 68%),
-    linear-gradient(124deg, transparent 32%, rgba(201, 100, 66, 0.28) 58%, rgba(244, 176, 132, 0.16) 66%, transparent 78%);
+    radial-gradient(ellipse 60% 44% at 80% 72%, rgba(201, 100, 66, 0.48) 0%, rgba(244, 176, 132, 0.2) 36%, transparent 68%),
+    linear-gradient(124deg, transparent 32%, rgba(201, 100, 66, 0.24) 58%, rgba(244, 176, 132, 0.14) 66%, transparent 78%);
   animation: jiSweepTerra 13s ease-in-out infinite alternate;
 }
 
 .pa-sweep--ice {
   background:
-    radial-gradient(ellipse 52% 28% at 54% 46%, rgba(147, 197, 253, 0.24) 0%, rgba(250, 249, 245, 0.08) 42%, transparent 72%);
+    radial-gradient(ellipse 52% 28% at 54% 46%, rgba(250, 249, 245, 0.14) 0%, rgba(244, 176, 132, 0.08) 42%, transparent 72%);
   animation: jiSweepIce 9s ease-in-out infinite alternate-reverse;
 }
 
 .pa-sweep--teal {
   background:
-    radial-gradient(ellipse 46% 36% at 68% 18%, rgba(15, 118, 110, 0.44) 0%, rgba(45, 212, 191, 0.12) 40%, transparent 70%);
+    radial-gradient(ellipse 46% 36% at 68% 18%, rgba(168, 78, 48, 0.34) 0%, rgba(212, 154, 106, 0.14) 40%, transparent 70%);
   animation: jiSweepTerra 15s ease-in-out infinite alternate-reverse;
 }
 
@@ -631,7 +629,7 @@ onUnmounted(() => {
   right: 0;
   bottom: 0;
   height: 1.5px;
-  background: linear-gradient(90deg, rgba(96, 165, 250, 0.55), rgba(250, 249, 245, 0.85), rgba(201, 100, 66, 0.72));
+  background: linear-gradient(90deg, rgba(244, 176, 132, 0.55), rgba(250, 249, 245, 0.85), rgba(201, 100, 66, 0.72));
   opacity: 0;
   transition: opacity 0.24s ease;
 }
@@ -720,20 +718,20 @@ onUnmounted(() => {
 }
 
 .sc-meta {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.16em;
-  color: rgba(250, 249, 245, 0.88);
+  color: rgba(250, 249, 245, 0.9);
 }
 
 .sc-meta.muted {
   font-weight: 500;
-  color: rgba(250, 249, 245, 0.44);
+  color: rgba(250, 249, 245, 0.52);
 }
 
 .sc-meta-sep {
-  color: rgba(250, 249, 245, 0.24);
-  font-size: 11px;
+  color: rgba(250, 249, 245, 0.28);
+  font-size: 12px;
 }
 
 .sc-skip-btn {
@@ -741,23 +739,23 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 15px;
-  border-radius: 999px;
-  border: 1px solid rgba(250, 249, 245, 0.18);
-  background: rgba(7, 13, 25, 0.35);
+  padding: 8px 14px;
+  border-radius: 6px;
+  border: 1px solid rgba(250, 249, 245, 0.2);
+  background: rgba(20, 20, 19, 0.56);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  color: rgba(250, 249, 245, 0.78);
-  font-size: 12px;
+  color: rgba(250, 249, 245, 0.84);
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease;
 }
 
 .sc-skip-btn:hover {
-  border-color: rgba(250, 249, 245, 0.44);
+  border-color: rgba(244, 176, 132, 0.55);
   color: #faf9f5;
-  background: rgba(20, 32, 56, 0.6);
+  background: rgba(201, 100, 66, 0.28);
 }
 
 .sc-skip-btn kbd {
@@ -900,9 +898,9 @@ onUnmounted(() => {
     112deg,
     #faf9f5 0%,
     #faf9f5 32%,
-    #93c5fd 48%,
+    #f4b084 48%,
     #ffffff 55%,
-    #f4b084 68%,
+    #c96442 68%,
     #faf9f5 84%
   );
   background-size: 280% 100%;
@@ -929,9 +927,9 @@ onUnmounted(() => {
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(96, 165, 250, 0.45) 24%,
-    rgba(250, 249, 245, 0.38) 50%,
-    rgba(201, 100, 66, 0.52) 76%,
+    rgba(244, 176, 132, 0.48) 24%,
+    rgba(250, 249, 245, 0.4) 50%,
+    rgba(201, 100, 66, 0.56) 76%,
     transparent 100%
   );
   transform: scaleX(0);
@@ -1052,27 +1050,27 @@ onUnmounted(() => {
 
 .sc-phase-en {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11px;
-  letter-spacing: 0.18em;
-  color: rgba(147, 197, 253, 0.88);
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  color: rgba(244, 176, 132, 0.9);
 }
 
 .sc-phase-cn {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 14px;
+  font-size: 14.5px;
   font-weight: 500;
   letter-spacing: 0.04em;
-  color: rgba(250, 249, 245, 0.88);
+  color: rgba(250, 249, 245, 0.9);
 }
 
 .sc-phase-pulse {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #60a5fa;
-  box-shadow: 0 0 10px rgba(96, 165, 250, 0.85);
+  background: #f4b084;
+  box-shadow: 0 0 10px rgba(244, 176, 132, 0.85);
 }
 
 .sc-phase-pulse.ready {
@@ -1082,9 +1080,9 @@ onUnmounted(() => {
 
 .sc-coords {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 10.5px;
-  letter-spacing: 0.14em;
-  color: rgba(250, 249, 245, 0.36);
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  color: rgba(250, 249, 245, 0.56);
 }
 
 /* 贴底整屏 100vw 进度细线 + 流光彗星头 */
@@ -1107,7 +1105,7 @@ onUnmounted(() => {
   width: 100%;
   height: 100%;
   transform-origin: left center;
-  background: linear-gradient(90deg, #2563eb 0%, #60a5fa 42%, #faf9f5 76%, #c96442 100%);
+  background: linear-gradient(90deg, #8c351b 0%, #c96442 42%, #f4b084 76%, #faf9f5 100%);
   will-change: transform;
 }
 
@@ -1117,7 +1115,7 @@ onUnmounted(() => {
   width: 64px;
   height: 8px;
   transform: translate(-100%, -50%);
-  border-radius: 999px;
+  border-radius: 4px;
   background: radial-gradient(ellipse at 100% 50%, rgba(255, 255, 255, 0.95) 0%, rgba(244, 176, 132, 0.5) 45%, transparent 100%);
   filter: blur(2px);
   pointer-events: none;

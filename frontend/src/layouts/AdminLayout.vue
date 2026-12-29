@@ -29,19 +29,39 @@ const roleDisplay = computed(() => {
   return roles.join(', ')
 })
 
-const navItems = computed(() => {
-  const items = [
-    { path: '/admin', label: '概览看板', icon: DataAnalysis, visible: true },
-    { path: '/admin/jobs', label: '岗位管理', icon: Briefcase, visible: true },
-    { path: '/admin/sync', label: '数据同步', icon: Refresh, visible: true },
-    { path: '/admin/interviews', label: '面经管理', icon: ChatLineSquare, visible: authStore.isOperator },
-    { path: '/admin/content', label: '公告敏感词', icon: Bell, visible: authStore.isOperator },
-    { path: '/admin/music', label: '背景音乐', icon: Headset, visible: authStore.isOperator },
-    { path: '/admin/users', label: '用户权限', icon: User, visible: authStore.isAdmin },
-    { path: '/admin/ai', label: 'AI 配置', icon: MagicStick, visible: authStore.isAdmin },
-    { path: '/admin/audit', label: '审计参数', icon: Lock, visible: authStore.isAdmin }
-  ]
-  return items.filter((i) => i.visible)
+const navGroups = computed(() => [
+  {
+    title: '数据与岗位',
+    items: [
+      { path: '/admin', label: '概览看板', icon: DataAnalysis, visible: true },
+      { path: '/admin/jobs', label: '岗位管理', icon: Briefcase, visible: true },
+      { path: '/admin/sync', label: '数据同步', icon: Refresh, visible: true }
+    ].filter((i) => i.visible)
+  },
+  {
+    title: '内容与运营',
+    items: [
+      { path: '/admin/interviews', label: '面经管理', icon: ChatLineSquare, visible: authStore.isOperator },
+      { path: '/admin/content', label: '公告敏感词', icon: Bell, visible: authStore.isOperator },
+      { path: '/admin/music', label: '背景音乐', icon: Headset, visible: authStore.isOperator }
+    ].filter((i) => i.visible)
+  },
+  {
+    title: '系统与权限',
+    items: [
+      { path: '/admin/users', label: '用户权限', icon: User, visible: authStore.isAdmin },
+      { path: '/admin/ai', label: 'AI 配置', icon: MagicStick, visible: authStore.isAdmin },
+      { path: '/admin/audit', label: '审计参数', icon: Lock, visible: authStore.isAdmin }
+    ].filter((i) => i.visible)
+  }
+].filter((g) => g.items.length > 0))
+
+const currentSectionLabel = computed(() => {
+  for (const g of navGroups.value) {
+    const hit = g.items.find((i) => i.path === route.path)
+    if (hit) return hit.label
+  }
+  return '控制台'
 })
 </script>
 
@@ -49,7 +69,7 @@ const navItems = computed(() => {
   <div class="admin-shell">
     <aside class="admin-aside">
       <div class="aside-brand" @click="router.push('/explore')">
-        <BrandLogo :size="30" :show-badge="false" />
+        <BrandLogo :size="32" :show-badge="false" />
         <div class="ab-text">
           <div class="brand-title">职析控制台</div>
           <div class="brand-sub">{{ roleDisplay }}</div>
@@ -57,17 +77,20 @@ const navItems = computed(() => {
       </div>
 
       <nav class="aside-nav">
-        <button
-          v-for="item in navItems"
-          :key="item.path"
-          type="button"
-          class="aside-link"
-          :class="{ active: route.path === item.path }"
-          @click="router.push(item.path)"
-        >
-          <el-icon class="al-icon"><component :is="item.icon" /></el-icon>
-          <span>{{ item.label }}</span>
-        </button>
+        <div v-for="group in navGroups" :key="group.title" class="nav-group">
+          <div class="nav-group-title">{{ group.title }}</div>
+          <button
+            v-for="item in group.items"
+            :key="item.path"
+            type="button"
+            class="aside-link"
+            :class="{ active: route.path === item.path }"
+            @click="router.push(item.path)"
+          >
+            <el-icon class="al-icon"><component :is="item.icon" /></el-icon>
+            <span>{{ item.label }}</span>
+          </button>
+        </div>
       </nav>
 
       <div class="aside-foot">
@@ -81,22 +104,24 @@ const navItems = computed(() => {
     <div class="admin-body">
       <header class="admin-header">
         <div class="header-left">
-          <span class="hl-muted">控制台</span>
+          <span class="hl-muted">职析控制台</span>
           <span class="hl-sep">/</span>
-          <strong>{{ authStore.user?.nickname || authStore.user?.username }}</strong>
-          <span class="role-pill">{{ roleDisplay }}</span>
+          <strong class="hl-current">{{ currentSectionLabel }}</strong>
         </div>
-        <div class="header-actions">
-          <el-button @click="router.push('/explore')">前台门户</el-button>
+        <div class="header-right">
+          <span class="operator-name">{{ authStore.user?.nickname || authStore.user?.username }}</span>
+          <span class="role-badge">{{ roleDisplay }}</span>
         </div>
       </header>
 
       <main class="admin-main">
-        <router-view v-slot="{ Component }">
-          <transition name="ji-page" mode="out-in">
-            <component :is="Component" />
-          </transition>
-        </router-view>
+        <div class="admin-main-inner">
+          <router-view v-slot="{ Component }">
+            <transition name="ji-page" mode="out-in">
+              <component :is="Component" />
+            </transition>
+          </router-view>
+        </div>
       </main>
     </div>
   </div>
@@ -112,20 +137,20 @@ const navItems = computed(() => {
   position: sticky;
   top: 0;
   height: 100vh;
-  width: 204px;
+  width: 236px;
   flex-shrink: 0;
   background: var(--ji-surface);
   border-right: 1px solid var(--ji-border);
-  padding: 16px 12px;
+  padding: 20px 14px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 18px;
 }
 .aside-brand {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 6px 10px 14px;
+  gap: 11px;
+  padding: 4px 10px 16px;
   border-bottom: 1px solid var(--ji-border);
   cursor: pointer;
 }
@@ -133,21 +158,35 @@ const navItems = computed(() => {
   min-width: 0;
 }
 .brand-title {
-  font-weight: 700;
-  font-size: 14.5px;
+  font-family: var(--ji-font-serif);
+  font-weight: 600;
+  font-size: 16.5px;
+  letter-spacing: -0.02em;
   color: var(--ji-ink);
 }
 .brand-sub {
-  font-size: 11px;
-  color: var(--ji-text-secondary);
-  margin-top: 1px;
+  font-size: 12px;
+  color: var(--ji-text-tertiary);
+  margin-top: 2px;
 }
 .aside-nav {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 16px;
   flex: 1;
   overflow-y: auto;
+}
+.nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.nav-group-title {
+  padding: 0 12px 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--ji-text-tertiary);
 }
 .aside-link {
   position: relative;
@@ -155,12 +194,12 @@ const navItems = computed(() => {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 9px 12px;
+  padding: 10px 12px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 6px;
   background: transparent;
   color: var(--ji-text-secondary);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   cursor: pointer;
   text-align: left;
@@ -184,33 +223,35 @@ const navItems = computed(() => {
   bottom: 8px;
   width: 2.5px;
   border-radius: 0 2px 2px 0;
-  background: #c96442;
+  background: var(--ji-accent);
 }
 .al-icon {
-  font-size: 15px;
+  font-size: 16px;
   flex-shrink: 0;
 }
 .aside-foot {
-  padding-top: 10px;
+  padding-top: 12px;
   border-top: 1px solid var(--ji-border);
 }
 .back-portal-btn {
   width: 100%;
-  height: 34px;
-  border-radius: 8px;
-  border: 1px solid var(--ji-border);
+  height: 38px;
+  border-radius: 6px;
+  border: 1px solid var(--ji-border-strong);
   background: var(--ji-bg);
   color: var(--ji-ink);
-  font-size: 12.5px;
+  font-size: 13.5px;
   font-weight: 500;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 7px;
   cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 .back-portal-btn:hover {
   background: var(--ji-ink);
+  border-color: var(--ji-ink);
   color: #faf9f5;
 }
 
@@ -224,21 +265,21 @@ const navItems = computed(() => {
   position: sticky;
   top: 0;
   z-index: 20;
-  height: 58px;
-  padding: 0 28px;
+  height: 64px;
+  padding: 0 40px;
   background: rgba(250, 249, 245, 0.94);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--ji-border);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 16px;
 }
 .header-left {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 13px;
+  gap: 10px;
+  font-size: 14px;
   color: var(--ji-ink);
   white-space: nowrap;
 }
@@ -246,23 +287,39 @@ const navItems = computed(() => {
 .hl-sep {
   color: var(--ji-text-tertiary);
 }
-.role-pill {
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: var(--ji-surface-soft);
-  color: var(--ji-text-secondary);
-  font-size: 11px;
+.hl-current {
   font-weight: 600;
+  color: var(--ji-ink);
 }
-.header-actions {
+.header-right {
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: 10px;
   flex-shrink: 0;
 }
+.operator-name {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ji-ink);
+}
+.role-badge {
+  padding: 3px 9px;
+  border-radius: 4px;
+  background: var(--ji-surface);
+  border: 1px solid var(--ji-border-strong);
+  color: var(--ji-text-secondary);
+  font-family: var(--ji-font-mono);
+  font-size: 12px;
+  font-weight: 600;
+}
 .admin-main {
-  padding: 24px 28px 48px;
+  padding: 32px 40px 64px;
   min-width: 0;
   max-width: 100%;
   overflow-x: hidden;
+}
+.admin-main-inner {
+  max-width: 1440px;
+  margin: 0 auto;
 }
 </style>

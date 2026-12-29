@@ -121,11 +121,11 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="ji-container map-page">
+  <div class="ji-container--wide map-page">
     <SectionSubTabs :items="analysisTabs" />
     <div class="map-header">
       <div>
-        <span class="eyebrow">GEOGRAPHY</span>
+        <span class="eyebrow">GEOGRAPHY INTELLIGENCE</span>
         <h1>全国岗位热力地图</h1>
         <p class="sub">悬浮右侧榜单高亮对应省份 · 点击任意省份平滑下钻省内城市集群</p>
       </div>
@@ -134,13 +134,13 @@ onMounted(() => {
           v-model="filters.keyword"
           placeholder="搜索岗位 / 企业 / 城市"
           clearable
-          style="width: 186px"
+          style="width: 204px"
           @keyup.enter="loadNational"
         />
-        <el-select v-model="filters.companyType" placeholder="企业性质" clearable style="width: 118px" @change="loadNational">
+        <el-select v-model="filters.companyType" placeholder="企业性质" clearable style="width: 126px" @change="loadNational">
           <el-option v-for="t in companyTypeOptions" :key="t" :label="t" :value="t" />
         </el-select>
-        <el-select v-model="filters.recruitBatch" placeholder="校招批次" clearable style="width: 118px" @change="loadNational">
+        <el-select v-model="filters.recruitBatch" placeholder="校招批次" clearable style="width: 126px" @change="loadNational">
           <el-option v-for="b in batchOptions" :key="b" :label="b" :value="b" />
         </el-select>
         <el-button type="primary" @click="loadNational">刷新热力</el-button>
@@ -148,22 +148,31 @@ onMounted(() => {
       </div>
     </div>
 
-    <div v-if="nationalData" class="kpi-line">
-      <span>在招总计 <strong>{{ nationalData.totalMatchedJobs.toLocaleString() }}</strong> 岗</span>
-      <i class="k-dot" />
-      <span>已落图 <strong>{{ mappedJobsTotal.toLocaleString() }}</strong> 岗</span>
-      <template v-if="unmappedJobsTotal > 0">
-        <i class="k-dot" />
-        <span>全国/远程 <strong>{{ unmappedJobsTotal.toLocaleString() }}</strong> 岗</span>
-      </template>
-      <i class="k-dot" />
-      <span>活跃企业 <strong>{{ activeCompaniesTotal.toLocaleString() }}</strong> 家次</span>
-      <i class="k-dot" />
-      <span>覆盖省份 <strong>{{ nationalData.provinceStats.length }}</strong> · 城市 <strong>{{ nationalData.cityStats.length }}</strong></span>
-      <template v-if="selectedProvince">
-        <i class="k-dot" />
-        <span class="k-active">下钻：<strong>{{ selectedProvince }} · {{ drillData?.totalMatchedJobs ?? 0 }} 岗</strong></span>
-      </template>
+    <div v-if="nationalData" class="kpi-strip">
+      <div class="ks-cell">
+        <span>在招岗位总计</span>
+        <strong>{{ nationalData.totalMatchedJobs.toLocaleString() }}</strong>
+      </div>
+      <div class="ks-cell">
+        <span>已落图岗位</span>
+        <strong>{{ mappedJobsTotal.toLocaleString() }}</strong>
+      </div>
+      <div class="ks-cell">
+        <span>活跃招聘单位</span>
+        <strong>{{ activeCompaniesTotal.toLocaleString() }}</strong>
+      </div>
+      <div class="ks-cell">
+        <span>覆盖省份 / 城市</span>
+        <strong>{{ nationalData.provinceStats.length }} <em>省 · {{ nationalData.cityStats.length }} 城</em></strong>
+      </div>
+      <div v-if="selectedProvince" class="ks-cell active">
+        <span>当前下钻 · {{ selectedProvince }}</span>
+        <strong>{{ (drillData?.totalMatchedJobs ?? 0).toLocaleString() }} <em>岗</em></strong>
+      </div>
+      <div v-else class="ks-cell">
+        <span>全国 / 远程不限</span>
+        <strong>{{ unmappedJobsTotal.toLocaleString() }}</strong>
+      </div>
     </div>
 
     <el-skeleton v-if="loading" :rows="10" animated />
@@ -278,37 +287,40 @@ onMounted(() => {
   height: 100%;
   display: flex;
   flex-direction: column;
-  padding-top: 16px;
-  padding-bottom: 16px;
+  padding-top: 20px;
+  padding-bottom: 20px;
   overflow: hidden;
 }
 .map-header {
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
-  gap: 14px;
+  gap: 16px;
   flex-wrap: wrap;
-  margin-bottom: 10px;
+  margin-bottom: 14px;
   flex-shrink: 0;
 }
 .eyebrow {
   display: block;
-  font-size: 10.5px;
+  font-family: var(--ji-font-mono);
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.12em;
-  color: #c96442;
-  margin-bottom: 3px;
+  color: var(--ji-accent);
+  margin-bottom: 4px;
 }
 .map-header h1 {
-  margin: 0 0 2px;
-  font-size: 22px;
-  font-weight: 700;
+  margin: 0 0 4px;
+  font-family: var(--ji-font-serif);
+  font-size: 30px;
+  font-weight: 500;
   letter-spacing: -0.025em;
   color: var(--ji-ink);
+  line-height: 1.15;
 }
 .sub {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--ji-text-secondary);
 }
 .filter-bar {
@@ -317,38 +329,60 @@ onMounted(() => {
   gap: 8px;
   flex-wrap: wrap;
 }
-.kpi-line {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding-bottom: 12px;
-  margin-bottom: 12px;
-  border-bottom: 1px solid rgba(20, 20, 19, 0.08);
-  font-size: 12.5px;
-  color: var(--ji-text-secondary);
+
+/* 5 列细线地理 KPI 矩阵 */
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  background: #ffffff;
+  border: 1px solid var(--ji-border);
+  border-radius: 10px;
+  overflow: hidden;
+  margin-bottom: 14px;
   flex-shrink: 0;
 }
-.kpi-line strong {
+.ks-cell {
+  padding: 12px 18px;
+  border-right: 1px solid var(--ji-border);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.ks-cell:last-child { border-right: 0; }
+.ks-cell.active {
+  background: var(--ji-accent-soft);
+  border-left: 3px solid var(--ji-accent);
+}
+.ks-cell span {
+  font-size: 12px;
+  color: var(--ji-text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ks-cell strong {
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
   color: var(--ji-ink);
   font-variant-numeric: tabular-nums;
 }
-.k-dot {
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: rgba(20, 20, 19, 0.25);
-}
-.k-active strong {
-  color: #c96442;
+.ks-cell.active strong { color: var(--ji-accent); }
+.ks-cell em {
+  font-style: normal;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ji-text-secondary);
 }
 
 .map-workspace {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 336px;
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr) 396px;
+  gap: 18px;
   align-items: stretch;
 }
 .map-main {
@@ -361,15 +395,15 @@ onMounted(() => {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border-radius: 14px;
+  border-radius: 10px;
   background: #ffffff;
-  border: 1px solid rgba(20, 20, 19, 0.08);
+  border: 1px solid var(--ji-border);
   overflow: hidden;
   min-width: 0;
 }
 .panel-head {
-  padding: 14px 16px;
-  border-bottom: 1px solid rgba(20, 20, 19, 0.07);
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--ji-border);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -377,48 +411,49 @@ onMounted(() => {
 }
 .panel-head strong {
   display: block;
-  font-size: 14px;
+  font-size: 15.5px;
   font-weight: 600;
   color: var(--ji-ink);
 }
 .panel-head small {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--ji-text-tertiary);
 }
 .panel-count {
-  font-size: 11.5px;
+  font-family: var(--ji-font-mono);
+  font-size: 12.5px;
   color: var(--ji-text-secondary);
   font-variant-numeric: tabular-nums;
 }
 .back-text-btn {
   border: 0;
   background: transparent;
-  color: #c96442;
-  font-size: 12px;
+  color: var(--ji-accent);
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
 .city-chips {
-  padding: 10px 12px;
-  border-bottom: 1px solid rgba(20, 20, 19, 0.07);
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--ji-border);
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  max-height: 92px;
+  max-height: 104px;
   overflow-y: auto;
 }
 .city-chip {
-  padding: 3px 9px;
-  border-radius: 6px;
-  border: 1px solid rgba(20, 20, 19, 0.1);
-  background: #faf9f5;
+  padding: 4px 10px;
+  border-radius: 4px;
+  border: 1px solid var(--ji-border-strong);
+  background: var(--ji-bg);
   color: var(--ji-text-secondary);
-  font-size: 11.5px;
+  font-size: 12.5px;
   cursor: pointer;
 }
 .city-chip.active {
-  background: #141413;
-  border-color: #141413;
+  background: var(--ji-ink);
+  border-color: var(--ji-ink);
   color: #faf9f5;
 }
 .panel-body {
@@ -431,10 +466,10 @@ onMounted(() => {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 10px 16px;
+  gap: 12px;
+  padding: 13px 20px;
   border: 0;
-  border-bottom: 1px solid rgba(20, 20, 19, 0.05);
+  border-bottom: 1px solid rgba(20, 20, 19, 0.06);
   background: transparent;
   cursor: pointer;
   text-align: left;
@@ -444,18 +479,19 @@ onMounted(() => {
   border-bottom: 0;
 }
 .rank-row:hover {
-  background: #faf9f5;
+  background: var(--ji-bg);
 }
 .rank-idx {
-  width: 22px;
-  font-size: 11px;
+  width: 24px;
+  font-family: var(--ji-font-mono);
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--ji-text-tertiary);
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }
 .rank-idx.top {
-  color: #c96442;
+  color: var(--ji-accent);
 }
 .rank-info {
   flex: 1;
@@ -465,56 +501,57 @@ onMounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 5px;
+  margin-bottom: 6px;
 }
 .rank-top strong {
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 14px;
+  font-weight: 600;
   color: var(--ji-ink);
 }
 .rank-val {
-  font-size: 12px;
+  font-family: var(--ji-font-mono);
+  font-size: 14px;
   font-weight: 600;
   color: var(--ji-ink);
   font-variant-numeric: tabular-nums;
 }
 .rank-bar {
-  height: 4px;
+  height: 5px;
   border-radius: 2px;
-  background: #f2f0ea;
+  background: var(--ji-surface-soft);
   overflow: hidden;
-  margin-bottom: 4px;
+  margin-bottom: 5px;
 }
 .rank-bar i {
   display: block;
   height: 100%;
   border-radius: 2px;
-  background: #c96442;
+  background: var(--ji-accent);
 }
 .rank-sub {
   display: flex;
   justify-content: space-between;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ji-text-tertiary);
 }
 .job-mini-card {
-  padding: 12px 16px;
+  padding: 14px 20px;
   border-bottom: 1px solid rgba(20, 20, 19, 0.06);
   cursor: pointer;
   transition: background-color 0.14s ease;
 }
 .job-mini-card:hover {
-  background: #faf9f5;
+  background: var(--ji-bg);
 }
 .jmc-top {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  margin-bottom: 3px;
+  margin-bottom: 4px;
 }
 .jmc-comp {
-  font-size: 12.5px;
+  font-size: 13.5px;
   font-weight: 600;
   color: var(--ji-ink);
   white-space: nowrap;
@@ -522,9 +559,10 @@ onMounted(() => {
   text-overflow: ellipsis;
 }
 .jmc-sal {
-  font-size: 11.5px;
+  font-family: var(--ji-font-mono);
+  font-size: 13px;
   font-weight: 600;
-  color: #c96442;
+  color: var(--ji-accent);
   white-space: nowrap;
 }
 .jmc-sal.muted {
@@ -532,9 +570,9 @@ onMounted(() => {
   font-weight: 500;
 }
 .jmc-title {
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--ji-text-secondary);
-  margin-bottom: 6px;
+  margin-bottom: 7px;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -544,7 +582,7 @@ onMounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 11px;
+  font-size: 12px;
 }
 .jmc-meta {
   color: var(--ji-text-tertiary);
@@ -552,10 +590,14 @@ onMounted(() => {
 .jmc-apply {
   border: 0;
   background: transparent;
-  color: #c96442;
-  font-size: 11.5px;
+  color: var(--ji-accent);
+  font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
+}
+@media (max-width: 1080px) {
+  .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ks-cell { border-bottom: 1px solid var(--ji-border); }
 }
 @media (max-width: 1024px) {
   .map-page {
@@ -566,10 +608,10 @@ onMounted(() => {
     grid-template-columns: 1fr;
   }
   .map-main {
-    height: 480px;
+    height: 520px;
   }
   .side-panel {
-    height: 440px;
+    height: 460px;
   }
 }
 </style>

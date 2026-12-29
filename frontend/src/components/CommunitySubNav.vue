@@ -29,21 +29,38 @@ onUnmounted(() => {
 
 <template>
   <div class="ji-comm-subbar">
-    <div class="ji-comm-subbar-inner">
+    <div class="ji-comm-subbar-inner constrained">
       <nav class="jcs-nav" aria-label="职析社区导航">
         <router-link to="/community" class="jcs-link" :class="{ active: route.path === '/community' }">
-          聊天广场
+          <span>动态广场</span>
         </router-link>
-        <router-link to="/community/chat" class="jcs-link" :class="{ active: route.path === '/community/chat' }">
-          好友私聊
-          <em v-if="unreadMessages > 0" class="jcs-count">{{ unreadMessages > 99 ? '99+' : unreadMessages }}</em>
-        </router-link>
-        <router-link to="/community/friends" class="jcs-link" :class="{ active: route.path === '/community/friends' }">
-          好友通讯录
-          <em v-if="pendingFriends > 0" class="jcs-count">{{ pendingFriends > 99 ? '99+' : pendingFriends }}</em>
+        <router-link
+          to="/community/chat"
+          class="jcs-link"
+          :class="{ active: route.path.startsWith('/community/chat') }"
+        >
+          <span>消息与通讯录</span>
+          <em v-if="unreadMessages + pendingFriends > 0" class="jcs-count">
+            {{ unreadMessages + pendingFriends > 99 ? '99+' : unreadMessages + pendingFriends }}
+          </em>
         </router-link>
       </nav>
-      <span class="jcs-hint">职析社区 · 支持表情 / 粘贴截图 / Offer 与面经转发</span>
+      <div class="jcs-right">
+        <router-link
+          v-if="route.path === '/community'"
+          :to="{ path: '/community/chat', query: { tab: pendingFriends > 0 ? 'contacts' : 'discover' } }"
+          class="jcs-quick-btn"
+        >
+          {{ pendingFriends > 0 ? `处理好友申请 (${pendingFriends}) →` : '找同学 / 发起私聊 →' }}
+        </router-link>
+        <router-link
+          v-else
+          to="/community"
+          class="jcs-quick-btn"
+        >
+          返回动态广场 →
+        </router-link>
+      </div>
     </div>
   </div>
 </template>
@@ -52,43 +69,45 @@ onUnmounted(() => {
 .ji-comm-subbar {
   position: relative;
   z-index: 120;
-  height: 46px;
+  height: 52px;
   width: 100%;
-  background: rgba(246, 244, 238, 0.96);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border-bottom: 1px solid rgba(20, 20, 19, 0.08);
+  background: var(--ji-bg);
+  border-bottom: 1px solid var(--ji-border);
   flex-shrink: 0;
 }
 .ji-comm-subbar-inner {
   height: 100%;
-  padding: 0 28px;
+  padding: 0 36px;
   display: flex;
   align-items: stretch;
   justify-content: space-between;
   gap: 16px;
 }
+.ji-comm-subbar-inner.constrained {
+  max-width: 1380px;
+  margin: 0 auto;
+}
 .jcs-nav {
   display: flex;
   align-items: stretch;
-  gap: 24px;
+  gap: 28px;
 }
 .jcs-link {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 13px;
+  gap: 7px;
+  font-size: 14px;
   font-weight: 500;
-  color: #7c7b74;
+  color: var(--ji-text-secondary);
   white-space: nowrap;
   transition: color 0.15s ease;
 }
 .jcs-link:hover {
-  color: #141413;
+  color: var(--ji-ink);
 }
 .jcs-link.active {
-  color: #141413;
+  color: var(--ji-ink);
   font-weight: 600;
 }
 .jcs-link.active::after {
@@ -96,32 +115,48 @@ onUnmounted(() => {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 0;
+  bottom: -1px;
   height: 2px;
-  background: #141413;
+  background: var(--ji-accent);
 }
 .jcs-count {
   font-style: normal;
-  min-width: 16px;
-  height: 16px;
+  font-family: var(--ji-font-mono);
+  font-variant-numeric: tabular-nums;
+  min-width: 18px;
+  height: 18px;
   padding: 0 5px;
-  border-radius: 999px;
-  background: #c96442;
+  border-radius: 4px;
+  background: var(--ji-accent);
   color: #fff;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
-.jcs-hint {
+.jcs-right {
   display: inline-flex;
   align-items: center;
-  font-size: 11.5px;
-  color: #9b9991;
-  white-space: nowrap;
+  gap: 12px;
 }
-@media (max-width: 720px) {
-  .jcs-hint { display: none; }
+.jcs-quick-btn {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ji-text-secondary);
+  padding: 5px 11px;
+  border-radius: 5px;
+  border: 1px solid var(--ji-border);
+  background: #ffffff;
+  white-space: nowrap;
+  transition: border-color 0.14s ease, color 0.14s ease;
+}
+.jcs-quick-btn:hover {
+  border-color: var(--ji-ink);
+  color: var(--ji-ink);
+}
+@media (max-width: 768px) {
+  .ji-comm-subbar-inner { padding: 0 20px; }
+  .jcs-right { display: none; }
 }
 </style>

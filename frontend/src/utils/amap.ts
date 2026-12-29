@@ -87,12 +87,12 @@ function escapeHtml(text: string): string {
 function getPinPalette(pt: MapPoint): { fill: string; ring: string } {
   const name = pt.companyName || ''
   if (/银行|集团|中国|国|宝信|十月|南方财经|太保/.test(name)) {
-    return { fill: '#2563eb', ring: 'rgba(37, 99, 235, 0.24)' }
+    return { fill: '#141413', ring: 'rgba(20, 20, 19, 0.22)' }
   }
   if (/医院|大学|研究所|研究院|教育|中学|学校|中心|事业单位/.test(name)) {
-    return { fill: '#f59e0b', ring: 'rgba(245, 158, 11, 0.24)' }
+    return { fill: '#D49A6A', ring: 'rgba(212, 154, 106, 0.28)' }
   }
-  return { fill: '#10b981', ring: 'rgba(16, 185, 129, 0.24)' }
+  return { fill: '#C96442', ring: 'rgba(201, 100, 66, 0.24)' }
 }
 
 function buildInfoWindowHtml(pt: MapPoint, detail?: JobDetailVO | null): string {
@@ -104,20 +104,20 @@ function buildInfoWindowHtml(pt: MapPoint, detail?: JobDetailVO | null): string 
   const safeHref = targetUrl && /^https?:\/\//i.test(targetUrl) ? escapeHtml(targetUrl) : ''
 
   return `
-    <div style="min-width:240px;max-width:300px;padding:6px 4px;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
-        <span style="font-size:11px;font-weight:600;color:#2563eb;background:#eff6ff;padding:2px 8px;border-radius:999px;">${city}</span>
-        <span style="font-size:12px;font-weight:600;color:#dc2626;">${salary}</span>
+    <div style="min-width:250px;max-width:310px;padding:8px 6px;font-family:'Inter',-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+        <span style="font-size:12px;font-weight:600;color:#B85334;background:#FBF2EC;padding:2px 8px;border-radius:4px;">${city}</span>
+        <span style="font-size:13px;font-weight:700;color:#C96442;font-variant-numeric:tabular-nums;">${salary}</span>
       </div>
-      <div style="font-size:14px;font-weight:700;color:#0f172a;margin-bottom:4px;line-height:1.35;">${company}</div>
-      <div style="font-size:12px;color:#475569;margin-bottom:10px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${title}</div>
-      <div style="display:flex;align-items:center;gap:8px;border-top:1px solid #e2e8f0;padding-top:8px;">
+      <div style="font-size:14.5px;font-weight:700;color:#141413;margin-bottom:4px;line-height:1.35;">${company}</div>
+      <div style="font-size:12.5px;color:#575651;margin-bottom:12px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${title}</div>
+      <div style="display:flex;align-items:center;gap:8px;border-top:1px solid rgba(20,20,19,0.1);padding-top:10px;">
         ${
           safeHref
-            ? `<a href="${safeHref}" target="_blank" rel="noopener noreferrer" style="flex:1;text-align:center;padding:6px 10px;border-radius:7px;background:#0f172a;color:#ffffff;font-size:12px;font-weight:600;text-decoration:none;">直达招聘链接 ↗</a>`
+            ? `<a href="${safeHref}" target="_blank" rel="noopener noreferrer" style="flex:1;text-align:center;padding:7px 12px;border-radius:5px;background:#141413;color:#FAF9F5;font-size:12.5px;font-weight:600;text-decoration:none;">直达招聘链接 ↗</a>`
             : ''
         }
-        <a href="/jobs/${pt.id}" style="padding:6px 10px;border-radius:7px;background:#f1f5f9;color:#0f172a;font-size:12px;font-weight:500;text-decoration:none;">岗位详情</a>
+        <a href="/jobs/${pt.id}" style="padding:7px 12px;border-radius:5px;background:#F2F0EA;color:#141413;font-size:12.5px;font-weight:500;text-decoration:none;">岗位详情</a>
       </div>
     </div>
   `
@@ -172,8 +172,8 @@ export async function renderJobMarkersOnMap(
       <div class="ji-pin-wrap" style="position:relative;display:flex;align-items:center;justify-content:center;width:24px;height:24px;cursor:pointer;"
            onmouseenter="this.querySelector('.ji-pin-dot').style.transform='scale(1.35)';this.querySelector('.ji-pin-tip').style.opacity='1';this.querySelector('.ji-pin-tip').style.transform='translate(-50%,-4px)';"
            onmouseleave="this.querySelector('.ji-pin-dot').style.transform='scale(1)';this.querySelector('.ji-pin-tip').style.opacity='0';this.querySelector('.ji-pin-tip').style.transform='translate(-50%,0px)';">
-        <span class="ji-pin-dot" style="width:13px;height:13px;border-radius:50%;background:${palette.fill};border:2.5px solid #ffffff;box-shadow:0 0 0 5px ${palette.ring}, 0 3px 8px rgba(15,23,42,0.28);transition:transform 0.18s ease;"></span>
-        <span class="ji-pin-tip" style="pointer-events:none;position:absolute;bottom:26px;left:50%;transform:translate(-50%,0px);opacity:0;transition:opacity 0.18s ease, transform 0.18s ease;white-space:nowrap;padding:3px 8px;border-radius:6px;background:rgba(15,23,42,0.92);color:#ffffff;font-size:11px;font-weight:600;box-shadow:0 6px 16px rgba(15,23,42,0.25);">${companyShort}</span>
+        <span class="ji-pin-dot" style="width:13px;height:13px;border-radius:50%;background:${palette.fill};border:2.5px solid #ffffff;box-shadow:0 0 0 5px ${palette.ring}, 0 3px 8px rgba(20,20,19,0.28);transition:transform 0.18s ease;"></span>
+        <span class="ji-pin-tip" style="pointer-events:none;position:absolute;bottom:26px;left:50%;transform:translate(-50%,0px);opacity:0;transition:opacity 0.18s ease, transform 0.18s ease;white-space:nowrap;padding:4px 9px;border-radius:4px;background:rgba(20,20,19,0.94);color:#FAF9F5;font-size:12px;font-weight:600;box-shadow:0 6px 16px rgba(20,20,19,0.28);">${companyShort}</span>
       </div>
     `
     const marker = new AMap.Marker({

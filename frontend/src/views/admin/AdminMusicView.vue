@@ -392,20 +392,20 @@ onUnmounted(() => {
       <div class="am-kpi"><span>前台启用中</span><strong>{{ stats.enabled }}</strong></div>
     </div>
 
-    <div class="am-toolbar">
-      <button
-        v-for="tab in [{ key: 'ALL', label: '全部' }, ...categoryOptions.map((c) => ({ key: c.value, label: c.label }))]"
-        :key="tab.key"
-        type="button"
-        class="am-tab"
-        :class="{ active: activeCategory === tab.key }"
-        @click="activeCategory = tab.key as any"
-      >
-        {{ tab.label }}
-      </button>
-    </div>
+    <div class="am-table-card">
+      <div class="am-toolbar">
+        <button
+          v-for="tab in [{ key: 'ALL', label: '全部' }, ...categoryOptions.map((c) => ({ key: c.value, label: c.label }))]"
+          :key="tab.key"
+          type="button"
+          class="am-tab"
+          :class="{ active: activeCategory === tab.key }"
+          @click="activeCategory = tab.key as any"
+        >
+          {{ tab.label }}
+        </button>
+      </div>
 
-    <el-card class="am-table-card">
       <el-table v-loading="loading" :data="filteredTracks" stripe>
         <el-table-column prop="sortOrder" label="排序" width="72" align="center" />
         <el-table-column label="曲目 / 歌手" min-width="200">
@@ -484,7 +484,7 @@ onUnmounted(() => {
           </template>
         </el-table-column>
       </el-table>
-    </el-card>
+    </div>
 
     <audio
       ref="previewAudioRef"
@@ -550,73 +550,118 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.admin-music-page { display: flex; flex-direction: column; gap: 16px; }
-.am-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
-.am-head-btns { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.am-head h2 { margin: 0 0 6px; font-size: 22px; color: var(--ji-ink); }
-.am-head p { margin: 0; font-size: 13px; color: var(--ji-text-secondary); max-width: 720px; line-height: 1.6; }
+.admin-music-page { display: flex; flex-direction: column; gap: 20px; }
+.am-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--ji-border);
+}
+.am-head-btns { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.am-head h2 {
+  margin: 0 0 6px;
+  font-family: var(--ji-font-serif);
+  font-size: 28px;
+  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--ji-ink);
+}
+.am-head p { margin: 0; font-size: 13.5px; color: var(--ji-text-secondary); max-width: 760px; line-height: 1.6; }
 
-.am-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.am-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .am-kpi {
-  padding: 14px 18px; border-radius: 14px; background: var(--ji-surface); border: 1px solid var(--ji-border);
-  display: flex; flex-direction: column; gap: 4px;
+  padding: 20px 22px; border-radius: 10px; background: var(--ji-surface); border: 1px solid var(--ji-border);
+  display: flex; flex-direction: column; gap: 6px;
 }
-.am-kpi span { font-size: 12px; color: var(--ji-text-tertiary); }
-.am-kpi strong { font-size: 24px; color: var(--ji-ink); font-variant-numeric: tabular-nums; }
-.am-kpi strong.ok { color: #0f766e; }
-.am-kpi strong.warn { color: #c96442; }
+.am-kpi span { font-size: 13px; color: var(--ji-text-secondary); }
+.am-kpi strong { font-size: 34px; line-height: 1.08; font-weight: 700; letter-spacing: -0.02em; color: var(--ji-ink); font-variant-numeric: tabular-nums; }
+.am-kpi strong.ok { color: #2B6B56; }
+.am-kpi strong.warn { color: var(--ji-accent); }
 
-.am-toolbar { display: flex; gap: 6px; flex-wrap: wrap; }
+.am-table-card {
+  background: var(--ji-surface);
+  border: 1px solid var(--ji-border);
+  border-radius: 10px;
+  padding: 0 24px 20px;
+}
+.am-toolbar {
+  display: flex;
+  gap: 24px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--ji-border);
+  margin-bottom: 14px;
+}
 .am-tab {
-  padding: 6px 14px; border-radius: 999px; border: 1px solid var(--ji-border);
-  background: var(--ji-surface); color: var(--ji-text-secondary); font-size: 12.5px; cursor: pointer;
+  position: relative;
+  padding: 14px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--ji-text-secondary);
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 0.14s ease;
 }
-.am-tab.active { background: var(--ji-ink); color: #faf9f5; border-color: var(--ji-ink); font-weight: 600; }
+.am-tab:hover { color: var(--ji-ink); }
+.am-tab.active { color: var(--ji-ink); font-weight: 600; }
+.am-tab.active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--ji-ink);
+}
 
-.am-title-cell { display: flex; flex-direction: column; gap: 2px; }
-.am-title-cell strong { font-size: 13.5px; color: var(--ji-ink); }
-.am-title-cell small { font-size: 11.5px; color: var(--ji-text-tertiary); }
+.am-title-cell { display: flex; flex-direction: column; gap: 3px; }
+.am-title-cell strong { font-size: 14px; color: var(--ji-ink); }
+.am-title-cell small { font-size: 12.5px; color: var(--ji-text-tertiary); }
 .am-player {
   display: flex;
   align-items: center;
   gap: 10px;
-  max-width: 260px;
-  padding: 4px 8px 4px 4px;
-  border-radius: 8px;
+  max-width: 280px;
+  padding: 5px 10px 5px 5px;
+  border-radius: 6px;
   background: transparent;
   transition: background-color 0.16s ease;
 }
 .am-player:hover,
 .am-player.active {
-  background: #f5f4ef;
+  background: var(--ji-surface-soft);
 }
 .amp-btn {
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 50%;
-  background: #141413;
-  color: #faf9f5;
-  font-size: 13px;
+  border-radius: 6px;
+  background: var(--ji-ink);
+  color: var(--ji-bg);
+  font-size: 14px;
   cursor: pointer;
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background-color 0.15s ease, transform 0.12s ease;
+  transition: background-color 0.15s ease;
 }
 .amp-btn:hover {
-  transform: scale(1.06);
+  background: var(--ji-accent);
 }
 .amp-btn.playing {
-  background: #c96442;
+  background: var(--ji-accent);
 }
 .amp-bar-wrap {
   position: relative;
   flex: 1;
-  min-width: 68px;
-  height: 14px;
+  min-width: 72px;
+  height: 16px;
   display: flex;
   align-items: center;
 }
@@ -624,12 +669,12 @@ onUnmounted(() => {
   position: relative;
   z-index: 2;
   width: 100%;
-  height: 3px;
+  height: 4px;
   margin: 0;
   padding: 0;
   appearance: none;
   background: rgba(20, 20, 19, 0.12);
-  border-radius: 999px;
+  border-radius: 2px;
   outline: none;
   cursor: pointer;
 }
@@ -638,10 +683,10 @@ onUnmounted(() => {
 }
 .amp-range::-webkit-slider-thumb {
   appearance: none;
-  width: 9px;
-  height: 9px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
-  background: #c96442;
+  background: var(--ji-accent);
   border: 1.5px solid #ffffff;
   box-shadow: 0 1px 3px rgba(20, 20, 19, 0.25);
 }
@@ -652,26 +697,27 @@ onUnmounted(() => {
   position: absolute;
   left: 0;
   top: 50%;
-  height: 3px;
+  height: 4px;
   transform: translateY(-50%);
-  border-radius: 999px;
-  background: #c96442;
+  border-radius: 2px;
+  background: var(--ji-accent);
   pointer-events: none;
   z-index: 1;
 }
 .amp-time {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11px;
-  color: #7c7b74;
+  font-family: var(--ji-font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ji-text-tertiary);
   white-space: nowrap;
   flex-shrink: 0;
 }
 .am-pending-pill {
-  font-size: 11.5px; padding: 3px 10px; border-radius: 999px;
-  background: #fdf3ed; color: #b85334; border: 1px solid rgba(201, 100, 66, 0.22);
+  font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 4px;
+  background: #FBF2EC; color: #B85334; border: 1px solid rgba(201, 100, 66, 0.24);
 }
 .dlg-upload-row { display: flex; flex-direction: column; gap: 6px; }
-.dlg-upload-row small { color: var(--ji-text-tertiary); }
-.dlg-upload-row small.ok { color: #0f766e; font-weight: 500; }
+.dlg-upload-row small { font-size: 12.5px; color: var(--ji-text-tertiary); }
+.dlg-upload-row small.ok { color: #2B6B56; font-weight: 500; }
 @media (max-width: 780px) { .am-kpis { grid-template-columns: repeat(2, 1fr); } }
 </style>

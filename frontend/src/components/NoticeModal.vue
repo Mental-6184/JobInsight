@@ -127,7 +127,7 @@ function noticeTypeClass(type?: string): string {
   <el-dialog
     v-model="visible"
     :title="title || '平台公告与校招提醒'"
-    width="600px"
+    width="700px"
     align-center
     append-to-body
     class="ji-notice-modal"
@@ -169,77 +169,78 @@ function noticeTypeClass(type?: string): string {
 
 <style scoped>
 .nm-empty {
-  padding: 40px 0;
+  padding: 44px 0;
   text-align: center;
   color: var(--ji-text-secondary);
-  font-size: 13.5px;
+  font-size: 14px;
 }
 .nm-list {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  max-height: 68vh;
+  gap: 16px;
+  max-height: 70vh;
   overflow-y: auto;
   padding-right: 4px;
 }
 .nm-card {
-  padding: 18px 20px;
-  border-radius: 14px;
+  padding: 22px 24px;
+  border-radius: 10px;
   background: #ffffff;
-  border: 1px solid rgba(20, 20, 19, 0.1);
+  border: 1px solid var(--ji-border);
 }
 .nm-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
-/* 顶层公告类型徽章：深炭黑 / 深赤红 / 深松绿高对比实体徽章，与正文小标题彻底区分 */
+/* 顶层公告类型徽章：深炭黑 / 深赤红 / 深松青高对比实体徽章 */
 .nm-badge {
   display: inline-flex;
   align-items: center;
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 600;
   letter-spacing: 0.03em;
   padding: 3px 9px;
-  border-radius: 6px;
+  border-radius: 4px;
   background: #141413;
-  color: #faf9f5;
+  color: #FAF9F5;
 }
 .nm-badge.info {
   background: #141413;
-  color: #faf9f5;
+  color: #FAF9F5;
 }
 .nm-badge.warn {
-  background: #b91c1c;
+  background: #B91C1C;
   color: #ffffff;
 }
 .nm-badge.update {
-  background: #0f766e;
+  background: #2B6B56;
   color: #ffffff;
 }
 .nm-time {
-  font-size: 11.5px;
+  font-size: 12.5px;
   color: var(--ji-text-tertiary);
   font-variant-numeric: tabular-nums;
 }
 .nm-title {
-  margin: 0 0 12px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid rgba(20, 20, 19, 0.08);
-  font-size: 16.5px;
-  font-weight: 700;
-  color: #141413;
-  line-height: 1.45;
+  margin: 0 0 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--ji-border);
+  font-family: var(--ji-font-serif);
+  font-size: 19px;
+  font-weight: 600;
+  color: var(--ji-ink);
+  line-height: 1.4;
 }
 .nm-body {
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  font-size: 13.5px;
-  line-height: 1.75;
-  color: #3f3e3b;
+  gap: 10px;
+  font-size: 14.5px;
+  line-height: 1.8;
+  color: var(--ji-text-secondary);
   word-break: break-word;
 }
 .nm-line {
@@ -249,38 +250,38 @@ function noticeTypeClass(type?: string): string {
 .nm-spacer {
   height: 4px;
 }
-/* 正文内【小标题】：冷靛蓝竖线分节 + 柔和浅蓝底，与顶部深色主徽章形成清晰色相与层级区分 */
+/* 正文内【小标题】：暖陶土竖线分节 + 暖纸浅底 */
 .nm-section {
   display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: 6px;
-  padding: 11px 14px;
-  border-radius: 0 10px 10px 0;
-  border-left: 3px solid #2563eb;
-  background: #f4f7fc;
+  padding: 14px 16px;
+  border-radius: 0 8px 8px 0;
+  border-left: 3px solid #C96442;
+  background: #FAF6F0;
 }
 .nm-sec-chip {
   display: inline-flex;
   align-self: flex-start;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
-  color: #1d4ed8;
+  color: #B85334;
   letter-spacing: 0.02em;
 }
 .nm-sec-text {
-  color: #2c2b29;
-  font-size: 13px;
+  color: var(--ji-ink);
+  font-size: 14.5px;
   white-space: pre-wrap;
-  line-height: 1.75;
+  line-height: 1.8;
 }
 .nm-link {
-  color: #2563eb;
+  color: #C96442;
   text-decoration: underline;
-  text-underline-offset: 2px;
+  text-underline-offset: 3px;
   word-break: break-all;
 }
 .nm-link:hover {
-  color: #1d4ed8;
+  color: #B85334;
 }
 </style>
