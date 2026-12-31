@@ -482,24 +482,43 @@ function onFullscreenChange() {
   window.setTimeout(() => charts.forEach((c) => c.resize()), 120)
 }
 
+let resizeRafId = 0
+
 function handleResize() {
-  charts.forEach((c) => c.resize())
+  if (resizeRafId) return
+  resizeRafId = window.requestAnimationFrame(() => {
+    resizeRafId = 0
+    charts.forEach((c) => c.resize())
+  })
+}
+
+function handleVisibilityChange() {
+  if (!document.hidden) {
+    updateClock()
+  }
 }
 
 onMounted(() => {
   updateClock()
-  clockTimer = window.setInterval(updateClock, 1000)
-  refreshTimer = window.setInterval(loadData, 120_000)
+  clockTimer = window.setInterval(() => {
+    if (!document.hidden) updateClock()
+  }, 1000)
+  refreshTimer = window.setInterval(() => {
+    if (!document.hidden) loadData()
+  }, 120_000)
   window.addEventListener('resize', handleResize)
   document.addEventListener('fullscreenchange', onFullscreenChange)
+  document.addEventListener('visibilitychange', handleVisibilityChange)
   loadData()
 })
 
 onUnmounted(() => {
+  if (resizeRafId) window.cancelAnimationFrame(resizeRafId)
   window.clearInterval(clockTimer)
   window.clearInterval(refreshTimer)
   window.removeEventListener('resize', handleResize)
   document.removeEventListener('fullscreenchange', onFullscreenChange)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
   disposeCharts()
 })
 </script>

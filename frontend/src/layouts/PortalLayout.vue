@@ -524,16 +524,22 @@ function openCmdPalette() {
   cmdOpen.value = true
 }
 
+let scrollRafId = 0
+
 function handleScroll() {
-  const y = window.scrollY
-  const scrolled = y > 8
-  if (isScrolled.value !== scrolled) {
-    isScrolled.value = scrolled
-  }
-  const backTop = y > 420
-  if (showBackTop.value !== backTop) {
-    showBackTop.value = backTop
-  }
+  if (scrollRafId) return
+  scrollRafId = window.requestAnimationFrame(() => {
+    scrollRafId = 0
+    const y = window.scrollY
+    const scrolled = y > 8
+    if (isScrolled.value !== scrolled) {
+      isScrolled.value = scrolled
+    }
+    const backTop = y > 420
+    if (showBackTop.value !== backTop) {
+      showBackTop.value = backTop
+    }
+  })
 }
 
 function scrollToTop() {
@@ -626,6 +632,7 @@ onMounted(() => {
 onUnmounted(() => {
   if (unreadTimer) window.clearInterval(unreadTimer)
   if (noticeRefreshTimer) window.clearInterval(noticeRefreshTimer)
+  if (scrollRafId) window.cancelAnimationFrame(scrollRafId)
   unsubNotices?.()
   window.clearTimeout(dropdownCloseTimer)
   document.documentElement.classList.remove('ji-no-scroll')

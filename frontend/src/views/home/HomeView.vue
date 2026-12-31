@@ -480,9 +480,8 @@ onMounted(async () => {
   window.dispatchEvent(new Event('ji-music-query-state'))
   void fetchMusicRanking()
   noticeTimer = window.setInterval(() => {
-    if (notices.value.length > 1) {
-      activeNoticeIdx.value = (activeNoticeIdx.value + 1) % notices.value.length
-    }
+    if (document.hidden || notices.value.length <= 1) return
+    activeNoticeIdx.value = (activeNoticeIdx.value + 1) % notices.value.length
   }, 5000)
 
   refreshIpLocation(false)
@@ -2143,7 +2142,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 4px;
   cursor: pointer;
-  transition: all 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 .jf-mini-btn:hover {
   background: var(--ji-ink);
@@ -2310,7 +2309,7 @@ onUnmounted(() => {
   font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 .skill-pill em {
   font-style: normal;

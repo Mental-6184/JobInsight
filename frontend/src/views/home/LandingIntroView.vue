@@ -124,7 +124,11 @@ let hubLayer: L.LayerGroup | null = null
 let arcLayer: L.LayerGroup | null = null
 let rotateTimer = 0
 let demoTimer = 0
+let resizeRafId = 0
+let heroInView = true
+let reelInView = true
 let revealObserver: IntersectionObserver | null = null
+let visibilityObserver: IntersectionObserver | null = null
 
 interface CityDossierItem {
   city: string
@@ -485,7 +489,11 @@ function scrollToTop() {
 }
 
 function handleResize() {
-  bgMap?.invalidateSize({ animate: false })
+  if (resizeRafId) return
+  resizeRafId = window.requestAnimationFrame(() => {
+    resizeRafId = 0
+    bgMap?.invalidateSize({ animate: false })
+  })
 }
 
 const timelineSteps = [
@@ -578,9 +586,26 @@ onMounted(async () => {
     syncActiveCompanyOnMap(false)
   })
 
-  // 右侧轨迹仪平滑进度条驱动（悬停暂停）
+  // 监听 Hero 与产品演播厅是否在视口内，离屏自动暂停 90ms 进度定时器
+  const heroEl = document.querySelector('.hero-stage')
+  const reelEl = document.querySelector('.video-theatre')
+  if (typeof IntersectionObserver !== 'undefined' && (heroEl || reelEl)) {
+    visibilityObserver = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.target === heroEl) heroInView = entry.isIntersecting
+          if (entry.target === reelEl) reelInView = entry.isIntersecting
+        })
+      },
+      { threshold: 0 }
+    )
+    if (heroEl) visibilityObserver.observe(heroEl)
+    if (reelEl) visibilityObserver.observe(reelEl)
+  }
+
+  // 右侧轨迹仪平滑进度条驱动（悬停、离屏或后台标签页自动暂停）
   rotateTimer = window.setInterval(() => {
-    if (radarPaused.value) return
+    if (radarPaused.value || document.hidden || !heroInView) return
     radarProgress.value += 2.2
     if (radarProgress.value >= 100) {
       radarProgress.value = 0
@@ -597,9 +622,9 @@ onMounted(async () => {
     }
   }, 90)
 
-  // 产品演播室进度条驱动（支持 1x / 1.5x 倍速）
+  // 产品演播室进度条驱动（支持 1x / 1.5x 倍速，离屏或后台自动暂停）
   demoTimer = window.setInterval(() => {
-    if (!demoPlaying.value) return
+    if (!demoPlaying.value || document.hidden || !reelInView) return
     demoProgress.value += 1.8 * demoSpeed.value
     if (demoProgress.value >= 100) {
       demoProgress.value = 0
@@ -611,9 +636,11 @@ onMounted(async () => {
 onUnmounted(() => {
   window.removeEventListener('resize', handleResize)
   window.removeEventListener('ji-hero-city-select', handleHeaderCitySelect)
+  if (resizeRafId) window.cancelAnimationFrame(resizeRafId)
   window.clearInterval(rotateTimer)
   window.clearInterval(demoTimer)
   revealObserver?.disconnect()
+  visibilityObserver?.disconnect()
   bgMap?.remove()
   bgMap = null
 })
@@ -786,7 +813,7 @@ onUnmounted(() => {
     </section>
 
     <!-- 板块 1：交互式产品视频演播室（动态模拟真实操作画面） -->
-    <section class="ji-container section-space ji-reveal">
+    <section class="ji-container section-space reel-section ji-reveal">
       <div class="section-center">
         <span class="sec-eyebrow">INTERACTIVE PRODUCT REEL</span>
         <h2>平台实景功能动态演播</h2>
@@ -1685,6 +1712,8 @@ onUnmounted(() => {
 
 /* 实景模拟演播室 */
 .section-space { padding-top: 104px; }
+/* 紧跟紧凑型 IP 定位条之后，收窄留白避免视觉断层 */
+.reel-section { padding-top: 48px; }
 .section-center { text-align: center; max-width: 720px; margin: 0 auto 44px; }
 .sec-eyebrow { display: inline-block; font-family: var(--ji-font-mono); font-size: 12px; font-weight: 600; letter-spacing: 0.14em; color: var(--ji-accent); margin-bottom: 12px; }
 .section-center h2 { margin: 0 0 14px; font-family: var(--ji-font-serif); font-size: 40px; font-weight: 500; letter-spacing: -0.025em; line-height: 1.15; color: var(--ji-ink); }

@@ -25,6 +25,7 @@ const cityRef = ref<HTMLElement | null>(null)
 const qualityRef = ref<HTMLElement | null>(null)
 const charts: echarts.ECharts[] = []
 let resizeObserver: ResizeObserver | null = null
+let resizeRafId = 0
 
 const geoRate = computed(() => {
   const o = dashboard.value?.overview
@@ -58,7 +59,11 @@ function initChart(el: HTMLElement | null, option: echarts.EChartsOption) {
 }
 
 function handleResize() {
-  charts.forEach((c) => c.resize())
+  if (resizeRafId) return
+  resizeRafId = window.requestAnimationFrame(() => {
+    resizeRafId = 0
+    charts.forEach((c) => c.resize())
+  })
 }
 
 function renderCharts() {
@@ -231,6 +236,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   window.removeEventListener('resize', handleResize)
+  if (resizeRafId) window.cancelAnimationFrame(resizeRafId)
   resizeObserver?.disconnect()
   disposeCharts()
 })

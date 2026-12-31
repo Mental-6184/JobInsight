@@ -18,6 +18,7 @@ const regChartRef = ref<HTMLElement | null>(null)
 const realtimeChartRef = ref<HTMLElement | null>(null)
 const charts: echarts.ECharts[] = []
 let resizeObserver: ResizeObserver | null = null
+let resizeRafId = 0
 let timer: number | undefined
 
 const server = computed(() => data.value?.server)
@@ -322,7 +323,11 @@ function toggleAutoRefresh() {
 }
 
 function handleResize() {
-  charts.forEach((c) => c.resize())
+  if (resizeRafId) return
+  resizeRafId = window.requestAnimationFrame(() => {
+    resizeRafId = 0
+    charts.forEach((c) => c.resize())
+  })
 }
 
 watch(days, () => {
@@ -340,6 +345,7 @@ onMounted(async () => {
 onUnmounted(() => {
   stopPolling()
   window.removeEventListener('resize', handleResize)
+  if (resizeRafId) window.cancelAnimationFrame(resizeRafId)
   resizeObserver?.disconnect()
   disposeCharts()
 })

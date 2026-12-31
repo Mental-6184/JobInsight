@@ -1,7 +1,13 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import * as echarts from '@/utils/echarts'
-import { JI_CHART_COLORS, warmTooltip, warmAxisLabel, warmSplitLine } from '@/utils/echartsTheme'
+import {
+  JI_CHART_COLORS,
+  JI_CHART_PALETTE,
+  warmAxisLabel,
+  warmSplitLine,
+  warmTooltip
+} from '@/utils/echartsTheme'
 import { Plus, Refresh } from '@element-plus/icons-vue'
 import {
   adminCreateAiModelApi,
@@ -16,12 +22,21 @@ import {
 import type { AiAgentPolicyItem, AiModelConfigItem, AiUsageStatsVO } from '@/types/api'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
+type AiTab = 'usage' | 'models' | 'agents'
+
+const pageRootRef = ref<HTMLElement | null>(null)
+const activeTab = ref<AiTab>('usage')
 const loading = ref(true)
 const usageLoading = ref(false)
 const usageDays = ref<7 | 14 | 30>(7)
 const usageStats = ref<AiUsageStatsVO | null>(null)
+
 const trendChartEl = ref<HTMLElement | null>(null)
+const mixChartEl = ref<HTMLElement | null>(null)
 let trendChart: echarts.ECharts | null = null
+let mixChart: echarts.ECharts | null = null
+let resizeObserver: ResizeObserver | null = null
+let resizeRafId = 0
 
 const models = ref<AiModelConfigItem[]>([])
 const agents = ref<AiAgentPolicyItem[]>([])
@@ -39,11 +54,38 @@ const roleOptions = [
   { label: '系统管理员', value: 'ROLE_ADMIN' }
 ]
 
-const providerPresets: Record<string, { baseUrl: string; modelId: string; maxTokens: number; temp: number; thinking: number }> = {
-  ZHIPU_GLM: { baseUrl: 'https://open.bigmodel.cn/api/paas/v4', modelId: 'GLM-4-Flash-250414', maxTokens: 16384, temp: 0.6, thinking: 1 },
-  DEEPSEEK: { baseUrl: 'https://api.deepseek.com/v1', modelId: 'deepseek-chat', maxTokens: 8192, temp: 0.3, thinking: 0 },
-  QWEN: { baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', modelId: 'qwen-max', maxTokens: 8192, temp: 0.3, thinking: 0 },
-  OPENAI_COMPAT: { baseUrl: 'https://api.openai.com/v1', modelId: 'gpt-4o-mini', maxTokens: 4096, temp: 0.3, thinking: 0 }
+const providerPresets: Record<
+  string,
+  { baseUrl: string; modelId: string; maxTokens: number; temp: number; thinking: number }
+> = {
+  ZHIPU_GLM: {
+    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    modelId: 'GLM-4-Flash-250414',
+    maxTokens: 16384,
+    temp: 0.6,
+    thinking: 1
+  },
+  DEEPSEEK: {
+    baseUrl: 'https://api.deepseek.com/v1',
+    modelId: 'deepseek-chat',
+    maxTokens: 8192,
+    temp: 0.3,
+    thinking: 0
+  },
+  QWEN: {
+    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    modelId: 'qwen-max',
+    maxTokens: 8192,
+    temp: 0.3,
+    thinking: 0
+  },
+  OPENAI_COMPAT: {
+    baseUrl: 'https://api.openai.com/v1',
+    modelId: 'gpt-4o-mini',
+    maxTokens: 4096,
+    temp: 0.3,
+    thinking: 0
+  }
 }
 
 const modelForm = reactive({
@@ -77,6 +119,38 @@ const agentEditState = reactive<
   >
 >({})
 
+const promptRatio = computed(() => {
+  const s = usageStats.value?.summary
+  if (!s) return 0
+  const total = Math.max(1, (s.totalPromptTokens || 0) + (s.totalCompletionTokens || 0))
+  return Math.min(100, Math.round(((s.totalPromptTokens || 0) / total) * 1000) / 10)
+})
+
+const enabledModelCount = computed(() => models.value.filter((m) => m.enabled === 1).length)
+const defaultModelName = computed(
+  () => models.value.find((m) => m.isDefault === 1)?.name || '未设置默认'
+)
+const enabledAgentCount = computed(() => agents.value.filter((a) => a.enabled === 1).length)
+
+const successRateBarClass = computed(() => {
+  const rate = usageStats.value?.summary.successRate ?? 0
+  if (rate >= 85) return 'emerald'
+  if (rate >= 60) return 'sand'
+  return 'terracotta'
+})
+
+const todayReqRatio = computed(() => {
+  const s = usageStats.value?.summary
+  if (!s || !s.totalRequests) return 0
+  return Math.min(100, Math.max(s.todayRequests ? 8 : 0, Math.round((s.todayRequests / s.totalRequests) * 100)))
+})
+
+const todayTokenRatio = computed(() => {
+  const s = usageStats.value?.summary
+  if (!s || !s.totalTokens) return 0
+  return Math.min(100, Math.max(s.todayTokens ? 8 : 0, Math.round((s.todayTokens / s.totalTokens) * 100)))
+})
+
 function formatTokens(n?: number | null): string {
   const v = Number(n || 0)
   if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(2)}M`
@@ -104,72 +178,144 @@ function statusLabel(status: string): string {
   return status
 }
 
-function renderTrendChart() {
-  if (!trendChartEl.value || !usageStats.value) return
-  if (!trendChart) {
-    trendChart = echarts.init(trendChartEl.value)
-  }
-  const rows = usageStats.value.dailyTrend || []
-  const dates = rows.map((r) => r.date.slice(5))
-  const reqs = rows.map((r) => r.requests)
-  const toks = rows.map((r) => r.totalTokens)
+function disposeCharts() {
+  trendChart?.dispose()
+  mixChart?.dispose()
+  trendChart = null
+  mixChart = null
+}
 
-  trendChart.setOption({
-    grid: { left: 52, right: 60, top: 34, bottom: 28 },
-    tooltip: warmTooltip('axis'),
-    legend: {
-      right: 0,
-      top: 0,
-      itemWidth: 10,
-      itemHeight: 10,
-      textStyle: { color: '#575651', fontSize: 12.5 }
-    },
-    xAxis: {
-      type: 'category',
-      data: dates,
-      axisLine: { lineStyle: { color: JI_CHART_COLORS.axisLine } },
-      axisLabel: warmAxisLabel()
-    },
-    yAxis: [
-      {
-        type: 'value',
-        name: '请求(次)',
-        nameTextStyle: { color: '#7A7870', fontSize: 12 },
-        splitLine: warmSplitLine(),
-        axisLabel: warmAxisLabel()
+function renderCharts() {
+  if (activeTab.value !== 'usage' || !usageStats.value) return
+
+  // 1. 每日请求与 Token 消耗趋势（对齐概览/监控规范：图例居顶无重叠，精致窄柱 + 平滑面积曲线）
+  if (trendChartEl.value) {
+    if (!trendChart) {
+      trendChart = echarts.init(trendChartEl.value)
+    }
+    const rows = usageStats.value.dailyTrend || []
+    trendChart.setOption({
+      tooltip: warmTooltip('axis'),
+      legend: {
+        top: 0,
+        right: 4,
+        itemWidth: 10,
+        itemHeight: 8,
+        itemGap: 14,
+        textStyle: { color: '#575651', fontSize: 11.5 }
       },
-      {
-        type: 'value',
-        name: 'Tokens',
-        nameTextStyle: { color: '#7A7870', fontSize: 12 },
-        splitLine: { show: false },
-        axisLabel: warmAxisLabel({
-          formatter: (v: number) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${v}`)
-        })
-      }
-    ],
-    series: [
-      {
-        name: '请求次数',
-        type: 'bar',
-        yAxisIndex: 0,
-        barMaxWidth: 28,
-        itemStyle: { color: JI_CHART_COLORS.ink, borderRadius: [4, 4, 0, 0] },
-        data: reqs
+      grid: { top: 28, left: 8, right: 10, bottom: 4, containLabel: true },
+      xAxis: {
+        type: 'category',
+        data: rows.map((r) => String(r.date || '').slice(5)),
+        axisLine: { lineStyle: { color: JI_CHART_COLORS.axisLine } },
+        axisLabel: warmAxisLabel({ fontSize: 11 })
       },
-      {
-        name: 'Token 消耗',
-        type: 'line',
-        yAxisIndex: 1,
-        smooth: true,
-        symbol: 'circle',
-        symbolSize: 6,
-        itemStyle: { color: JI_CHART_COLORS.accent },
-        lineStyle: { color: JI_CHART_COLORS.accent, width: 2.4 },
-        areaStyle: { color: 'rgba(201,100,66,0.12)' },
-        data: toks
-      }
-    ]
+      yAxis: [
+        {
+          type: 'value',
+          minInterval: 1,
+          splitNumber: 4,
+          splitLine: warmSplitLine(),
+          axisLabel: warmAxisLabel({ fontSize: 11 })
+        },
+        {
+          type: 'value',
+          splitNumber: 4,
+          splitLine: { show: false },
+          axisLabel: warmAxisLabel({
+            fontSize: 11,
+            color: '#7a7870',
+            formatter: (v: number) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${v}`)
+          })
+        }
+      ],
+      series: [
+        {
+          name: '请求次数',
+          type: 'bar',
+          yAxisIndex: 0,
+          barMaxWidth: 14,
+          itemStyle: { color: JI_CHART_COLORS.ink, borderRadius: [3, 3, 0, 0] },
+          data: rows.map((r) => Number(r.requests || 0))
+        },
+        {
+          name: 'Token 消耗',
+          type: 'line',
+          yAxisIndex: 1,
+          smooth: true,
+          symbol: 'circle',
+          symbolSize: 5,
+          itemStyle: { color: JI_CHART_COLORS.accent },
+          lineStyle: { color: JI_CHART_COLORS.accent, width: 2.2 },
+          areaStyle: {
+            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+              { offset: 0, color: 'rgba(201,100,66,0.18)' },
+              { offset: 1, color: 'rgba(201,100,66,0.01)' }
+            ])
+          },
+          data: rows.map((r) => Number(r.totalTokens || 0))
+        }
+      ]
+    })
+  }
+
+  // 2. 按 Agent Token 消耗占比（左环右图例，与概览看板完全统一）
+  if (mixChartEl.value) {
+    if (!mixChart) {
+      mixChart = echarts.init(mixChartEl.value)
+    }
+    const agentRows = (usageStats.value.byAgent || []).slice(0, 6)
+    const mixData = agentRows.length
+      ? agentRows.map((a) => ({ name: a.agentCode, value: Number(a.totalTokens || 0) }))
+      : [
+          { name: 'Prompt 输入', value: Number(usageStats.value.summary.totalPromptTokens || 0) },
+          { name: 'Completion 输出', value: Number(usageStats.value.summary.totalCompletionTokens || 0) }
+        ]
+    const total = Math.max(1, mixData.reduce((s, x) => s + x.value, 0))
+    const valMap = new Map(mixData.map((x) => [x.name, x.value]))
+
+    mixChart.setOption({
+      tooltip: {
+        ...warmTooltip('item'),
+        formatter: (p: any) => `${p.name}: ${formatTokens(p.value)} Tokens (${p.percent}%)`
+      },
+      legend: {
+        orient: 'vertical',
+        right: 6,
+        top: 'middle',
+        itemWidth: 10,
+        itemHeight: 10,
+        itemGap: 10,
+        textStyle: { color: '#575651', fontSize: 11.5 },
+        formatter: (name: string) => {
+          const short = name.length > 13 ? `${name.slice(0, 12)}…` : name
+          const pct = (((valMap.get(name) || 0) / total) * 100).toFixed(1)
+          return `${short}  ${pct}%`
+        }
+      },
+      color: JI_CHART_PALETTE,
+      series: [
+        {
+          type: 'pie',
+          radius: ['50%', '78%'],
+          center: ['31%', '50%'],
+          avoidLabelOverlap: false,
+          itemStyle: { borderRadius: 3, borderColor: '#ffffff', borderWidth: 2 },
+          label: { show: false },
+          data: mixData
+        }
+      ]
+    })
+  }
+}
+
+function handleResize() {
+  if (resizeRafId) return
+  resizeRafId = window.requestAnimationFrame(() => {
+    resizeRafId = 0
+    trendChart?.resize()
+    mixChart?.resize()
   })
 }
 
@@ -177,8 +323,9 @@ async function loadUsage() {
   usageLoading.value = true
   try {
     usageStats.value = await adminGetAiUsageApi(usageDays.value)
+    usageLoading.value = false
     await nextTick()
-    renderTrendChart()
+    renderCharts()
   } catch {
     usageStats.value = null
   } finally {
@@ -330,128 +477,228 @@ async function saveAgentPolicy(agent: AiAgentPolicyItem) {
   }
 }
 
-function handleResize() {
-  trendChart?.resize()
-}
-
 watch(usageDays, loadUsage)
 
+watch(activeTab, async (tab) => {
+  if (tab === 'usage') {
+    await nextTick()
+    disposeCharts()
+    renderCharts()
+  } else {
+    disposeCharts()
+  }
+})
+
 onMounted(() => {
-  loadAll()
   window.addEventListener('resize', handleResize)
+  resizeObserver = new ResizeObserver(() => handleResize())
+  if (pageRootRef.value) resizeObserver.observe(pageRootRef.value)
+  loadAll()
 })
 
 onUnmounted(() => {
   window.removeEventListener('resize', handleResize)
-  trendChart?.dispose()
-  trendChart = null
+  if (resizeRafId) window.cancelAnimationFrame(resizeRafId)
+  resizeObserver?.disconnect()
+  disposeCharts()
 })
 </script>
 
 <template>
-  <div class="ai-admin-page">
-    <div class="ai-page-head">
-      <div>
-        <h2>AI 算力监控与 Agent 授权中心</h2>
-        <p>统一观测大模型请求频次与 Token 消耗，配置模型路由、深度思考参数及各专职 Agent 数据库授权</p>
+  <div ref="pageRootRef" class="adm-ai">
+    <!-- 顶部单行紧凑工具条（与概览看板保持完全一致的排版颗粒度） -->
+    <div class="dash-top-row">
+      <div class="dt-heading">
+        <h2>AI 算力与权限中心</h2>
+        <span class="dt-sub">观测调用频次与 Token 消耗，配置模型路由与 Agent 数据库授权</span>
+      </div>
+
+      <div class="dash-top-actions">
+        <div class="seg-group" role="tablist" aria-label="AI 控制台视图切换">
+          <button
+            type="button"
+            class="seg-btn"
+            :class="{ active: activeTab === 'usage' }"
+            @click="activeTab = 'usage'"
+          >
+            用量监控
+          </button>
+          <button
+            type="button"
+            class="seg-btn"
+            :class="{ active: activeTab === 'models' }"
+            @click="activeTab = 'models'"
+          >
+            模型路由<em>{{ models.length }}</em>
+          </button>
+          <button
+            type="button"
+            class="seg-btn"
+            :class="{ active: activeTab === 'agents' }"
+            @click="activeTab = 'agents'"
+          >
+            Agent 授权<em>{{ agents.length }}</em>
+          </button>
+        </div>
+
+        <span class="dt-sep" aria-hidden="true" />
+
+        <div v-if="activeTab === 'usage'" class="seg-group" role="group" aria-label="统计周期">
+          <button
+            v-for="d in ([7, 14, 30] as const)"
+            :key="d"
+            type="button"
+            class="seg-btn"
+            :class="{ active: usageDays === d }"
+            @click="usageDays = d"
+          >
+            {{ d }} 天
+          </button>
+        </div>
+
+        <button type="button" class="dt-btn" :disabled="usageLoading || loading" @click="activeTab === 'usage' ? loadUsage() : loadAll()">
+          <el-icon><Refresh /></el-icon><span>刷新</span>
+        </button>
+        <button type="button" class="dt-btn primary" @click="openCreateModel">
+          <el-icon><Plus /></el-icon><span>接入模型</span>
+        </button>
       </div>
     </div>
 
-    <!-- 0. AI 请求次数与 Token 用量统计 -->
-    <div class="admin-panel" v-loading="usageLoading">
-      <div class="panel-head">
-        <div>
-          <h3>AI 请求次数与 Token 使用统计</h3>
-          <p>实时记录智谱 GLM 等大模型的调用频次、输入/输出 Token 消耗、平均延迟与异常降级情况</p>
-        </div>
-        <div class="usage-toolbar">
-          <div class="range-tabs">
-            <button
-              v-for="d in ([7, 14, 30] as const)"
-              :key="d"
-              type="button"
-              class="range-btn"
-              :class="{ active: usageDays === d }"
-              @click="usageDays = d"
-            >
-              近 {{ d }} 天
-            </button>
-          </div>
-          <el-button size="small" :icon="Refresh" @click="loadUsage">刷新</el-button>
-        </div>
-      </div>
+    <!-- 页签 1：用量监控（扁平零套娃，与概览看板一致的 KPI 条 + 图表卡 + 明细表） -->
+    <template v-if="activeTab === 'usage'">
+      <el-skeleton v-if="usageLoading && !usageStats" :rows="6" animated />
 
-      <template v-if="usageStats">
-        <div class="usage-kpi-grid">
-          <div class="u-kpi">
-            <span class="u-kpi-label">周期请求次数</span>
-            <strong>{{ usageStats.summary.totalRequests.toLocaleString('zh-CN') }}</strong>
-            <small>今日新增 {{ usageStats.summary.todayRequests }} 次 · 降级 {{ usageStats.summary.fallbackRequests }}</small>
+      <template v-else-if="usageStats">
+        <div class="kpi-strip">
+          <div class="k-card">
+            <div class="k-head">
+              <span>周期请求次数</span>
+              <em>今日 +{{ usageStats.summary.todayRequests }} 次</em>
+            </div>
+            <div class="k-val-row">
+              <strong class="k-val">{{ usageStats.summary.totalRequests.toLocaleString('zh-CN') }}</strong>
+              <small>规则降级 {{ usageStats.summary.fallbackRequests }} 次</small>
+            </div>
+            <div class="k-bar"><i :style="{ width: `${todayReqRatio}%` }" class="ink" /></div>
           </div>
-          <div class="u-kpi accent">
-            <span class="u-kpi-label">累计 Token 消耗</span>
-            <strong>{{ formatTokens(usageStats.summary.totalTokens) }}</strong>
-            <small>今日 {{ formatTokens(usageStats.summary.todayTokens) }} Tokens</small>
+
+          <div class="k-card">
+            <div class="k-head">
+              <span>累计 Token 消耗</span>
+              <em>今日 {{ formatTokens(usageStats.summary.todayTokens) }}</em>
+            </div>
+            <div class="k-val-row">
+              <strong class="k-val accent">{{ formatTokens(usageStats.summary.totalTokens) }}</strong>
+              <small>含思考与输出 Token</small>
+            </div>
+            <div class="k-bar"><i :style="{ width: `${todayTokenRatio}%` }" class="terracotta" /></div>
           </div>
-          <div class="u-kpi">
-            <span class="u-kpi-label">输入 / 输出 Token</span>
-            <strong class="u-kpi-split">
-              {{ formatTokens(usageStats.summary.totalPromptTokens) }}
-              <span>/</span>
-              {{ formatTokens(usageStats.summary.totalCompletionTokens) }}
-            </strong>
-            <small>Prompt 输入 · Completion 含思考输出</small>
+
+          <div class="k-card">
+            <div class="k-head">
+              <span>输入 / 输出分布</span>
+              <em>输入占 {{ promptRatio }}%</em>
+            </div>
+            <div class="k-val-row">
+              <strong class="k-val split">
+                {{ formatTokens(usageStats.summary.totalPromptTokens) }}
+                <span>/</span>
+                {{ formatTokens(usageStats.summary.totalCompletionTokens) }}
+              </strong>
+              <small>Prompt / Output</small>
+            </div>
+            <div class="k-bar"><i :style="{ width: `${promptRatio}%` }" class="sand" /></div>
           </div>
-          <div class="u-kpi">
-            <span class="u-kpi-label">调用成功率 &amp; 平均耗时</span>
-            <strong>{{ usageStats.summary.successRate }}%</strong>
-            <small>平均响应 {{ usageStats.summary.avgLatencyMs }} ms · 失败 {{ usageStats.summary.errorRequests }}</small>
+
+          <div class="k-card">
+            <div class="k-head">
+              <span>调用成功率</span>
+              <em>失败 {{ usageStats.summary.errorRequests }} 次</em>
+            </div>
+            <div class="k-val-row">
+              <strong class="k-val">{{ usageStats.summary.successRate }}%</strong>
+              <small>均耗 {{ usageStats.summary.avgLatencyMs }} ms</small>
+            </div>
+            <div class="k-bar">
+              <i :style="{ width: `${Math.min(100, Math.max(0, usageStats.summary.successRate))}%` }" :class="successRateBarClass" />
+            </div>
           </div>
         </div>
 
-        <div class="trend-box">
-          <div class="sub-section-title">每日请求与 Token 消耗趋势</div>
-          <div ref="trendChartEl" class="trend-chart" />
+        <div class="charts-row">
+          <section class="c-panel">
+            <div class="c-head">
+              <h3>每日请求与 Token 消耗趋势</h3>
+              <span>近 {{ usageDays }} 天 · 左轴请求次数 / 右轴 Tokens</span>
+            </div>
+            <div ref="trendChartEl" class="c-box" />
+          </section>
+
+          <section class="c-panel">
+            <div class="c-head">
+              <h3>Agent Token 消耗占比</h3>
+              <span>各模块算力分配</span>
+            </div>
+            <div ref="mixChartEl" class="c-box" />
+          </section>
         </div>
 
-        <div class="breakdown-grid">
-          <div class="bd-card">
-            <div class="sub-section-title">按模型统计</div>
-            <el-table :data="usageStats.byModel" stripe empty-text="暂无调用记录">
+        <div class="breakdown-row">
+          <section class="c-panel table-panel">
+            <div class="c-head">
+              <h3>按模型统计</h3>
+              <span>{{ usageStats.byModel.length }} 个活跃模型</span>
+            </div>
+            <el-table :data="usageStats.byModel" stripe size="small" empty-text="暂无调用记录">
               <el-table-column prop="modelId" label="Model ID" min-width="140" show-overflow-tooltip />
-              <el-table-column prop="requests" label="请求次数" width="92" align="right" />
-              <el-table-column label="总 Tokens" width="104" align="right">
-                <template #default="{ row }">{{ formatTokens(row.totalTokens) }}</template>
+              <el-table-column prop="requests" label="请求" width="76" align="right" />
+              <el-table-column label="总 Tokens" width="96" align="right">
+                <template #default="{ row }">
+                  <span class="mono-num">{{ formatTokens(row.totalTokens) }}</span>
+                </template>
               </el-table-column>
               <el-table-column label="均耗" width="84" align="right">
-                <template #default="{ row }">{{ row.avgLatencyMs }}ms</template>
+                <template #default="{ row }">
+                  <span class="mono-num">{{ row.avgLatencyMs }}ms</span>
+                </template>
               </el-table-column>
             </el-table>
-          </div>
+          </section>
 
-          <div class="bd-card">
-            <div class="sub-section-title">按 Agent 模块统计</div>
-            <el-table :data="usageStats.byAgent" stripe empty-text="暂无调用记录">
+          <section class="c-panel table-panel">
+            <div class="c-head">
+              <h3>按 Agent 模块统计</h3>
+              <span>{{ usageStats.byAgent.length }} 个已触发模块</span>
+            </div>
+            <el-table :data="usageStats.byAgent" stripe size="small" empty-text="暂无调用记录">
               <el-table-column prop="agentCode" label="Agent" min-width="130" show-overflow-tooltip />
-              <el-table-column prop="requests" label="请求次数" width="92" align="right" />
-              <el-table-column label="总 Tokens" width="104" align="right">
-                <template #default="{ row }">{{ formatTokens(row.totalTokens) }}</template>
+              <el-table-column prop="requests" label="请求" width="76" align="right" />
+              <el-table-column label="总 Tokens" width="96" align="right">
+                <template #default="{ row }">
+                  <span class="mono-num">{{ formatTokens(row.totalTokens) }}</span>
+                </template>
               </el-table-column>
               <el-table-column label="均耗" width="84" align="right">
-                <template #default="{ row }">{{ row.avgLatencyMs }}ms</template>
+                <template #default="{ row }">
+                  <span class="mono-num">{{ row.avgLatencyMs }}ms</span>
+                </template>
               </el-table-column>
             </el-table>
-          </div>
+          </section>
         </div>
 
-        <div v-if="usageStats.recentLogs.length" class="recent-logs-box">
-          <div class="sub-section-title">最近调用明细（最新 20 条）</div>
+        <section v-if="usageStats.recentLogs.length" class="c-panel table-panel">
+          <div class="c-head">
+            <h3>最近调用明细</h3>
+            <span>最新 {{ usageStats.recentLogs.length }} 条</span>
+          </div>
           <div class="table-scroll-wrap">
-            <el-table :data="usageStats.recentLogs" stripe style="width: 100%">
+            <el-table :data="usageStats.recentLogs" stripe size="small" style="width: 100%">
               <el-table-column prop="createdAt" label="时间" width="152" />
-              <el-table-column prop="agentCode" label="Agent" width="132" show-overflow-tooltip />
+              <el-table-column prop="agentCode" label="Agent" width="136" show-overflow-tooltip />
               <el-table-column prop="modelId" label="模型" min-width="150" show-overflow-tooltip />
-              <el-table-column label="输入 / 输出 / 总 Token" width="170" align="right">
+              <el-table-column label="输入 / 输出 / 总 Token" width="176" align="right">
                 <template #default="{ row }">
                   <span class="mono-num">{{ row.promptTokens }} / {{ row.completionTokens }} / <b>{{ row.totalTokens }}</b></span>
                 </template>
@@ -466,90 +713,155 @@ onUnmounted(() => {
               </el-table-column>
             </el-table>
           </div>
-        </div>
+        </section>
       </template>
-      <el-empty v-else description="后端统计接口暂未就绪，请重启后端后刷新" :image-size="64" />
-    </div>
 
-    <!-- 1. AI 模型配置与角色权限 -->
-    <div class="admin-panel" style="margin-top: 18px">
-      <div class="panel-head">
-        <div>
-          <h3>AI 推理模型接入与角色权限</h3>
-          <p>支持智谱 GLM / DeepSeek / Qwen / OpenAI 兼容大模型，灵活配置深度思考与最高性能参数</p>
+      <section v-else class="c-panel">
+        <el-empty description="后端统计接口暂未就绪，请重启后端后刷新" :image-size="64" />
+      </section>
+    </template>
+
+    <!-- 页签 2：模型路由配置 -->
+    <template v-else-if="activeTab === 'models'">
+      <div class="kpi-strip cols-3">
+        <div class="k-card">
+          <div class="k-head"><span>已接入模型</span><em>含规则引擎兜底</em></div>
+          <div class="k-val-row">
+            <strong class="k-val">{{ models.length }}</strong>
+            <small>启用 {{ enabledModelCount }} 个</small>
+          </div>
+          <div class="k-bar">
+            <i :style="{ width: `${models.length ? (enabledModelCount / models.length) * 100 : 0}%` }" class="emerald" />
+          </div>
         </div>
-        <el-button type="primary" :icon="Plus" @click="openCreateModel">接入新模型</el-button>
+
+        <div class="k-card">
+          <div class="k-head"><span>当前默认路由</span><em>全局缺省模型</em></div>
+          <div class="k-val-row">
+            <strong class="k-val text-val">{{ defaultModelName }}</strong>
+          </div>
+          <div class="k-bar"><i style="width: 100%" class="ink" /></div>
+        </div>
+
+        <div class="k-card">
+          <div class="k-head"><span>深度思考已开启</span><em>Reasoning Mode</em></div>
+          <div class="k-val-row">
+            <strong class="k-val">{{ models.filter((m) => m.thinkingEnabled === 1).length }}</strong>
+            <small>支持高强度推理</small>
+          </div>
+          <div class="k-bar"><i style="width: 100%" class="terracotta" /></div>
+        </div>
       </div>
 
-      <div class="table-scroll-wrap">
-        <el-table :data="models" v-loading="loading" stripe style="width: 100%">
-          <el-table-column prop="name" label="模型名称" min-width="210" show-overflow-tooltip />
-          <el-table-column prop="provider" label="类型" width="128">
-            <template #default="{ row }">
-              <el-tag size="small" :type="row.provider === 'LOCAL_RULE' ? 'info' : 'primary'">{{ row.provider }}</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="modelId" label="Model ID" min-width="150" show-overflow-tooltip />
-          <el-table-column label="API Key" width="110">
-            <template #default="{ row }">
-              <span class="muted-cell">{{ row.apiKey || '未配置' }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="思考 &amp; 性能" width="146">
-            <template #default="{ row }">
-              <div class="status-cell">
-                <el-tag v-if="row.thinkingEnabled === 1" size="small" type="danger" effect="plain">
-                  思考·{{ effortLabel(row.reasoningEffort) }}
+      <section class="c-panel table-panel">
+        <div class="c-head">
+          <h3>AI 推理模型列表</h3>
+          <span>支持智谱 GLM / DeepSeek / Qwen / OpenAI 兼容接口</span>
+        </div>
+        <div class="table-scroll-wrap">
+          <el-table :data="models" v-loading="loading" stripe size="small" style="width: 100%">
+            <el-table-column prop="name" label="模型名称" min-width="200" show-overflow-tooltip />
+            <el-table-column prop="provider" label="类型" width="126">
+              <template #default="{ row }">
+                <el-tag size="small" :type="row.provider === 'LOCAL_RULE' ? 'info' : 'primary'">
+                  {{ row.provider }}
                 </el-tag>
-                <span class="muted-cell">{{ row.maxTokens || 2048 }} tok</span>
-              </div>
-            </template>
-          </el-table-column>
-          <el-table-column label="状态" width="132">
-            <template #default="{ row }">
-              <div class="status-cell">
-                <el-tag size="small" :type="row.enabled === 1 ? 'success' : 'info'">{{ row.enabled === 1 ? '启用' : '停用' }}</el-tag>
-                <el-tag v-if="row.isDefault === 1" size="small" type="warning">默认</el-tag>
-              </div>
-            </template>
-          </el-table-column>
-          <el-table-column label="适用角色" min-width="170">
-            <template #default="{ row }">
-              <div class="role-tags-cell">
-                <el-tag
-                  v-for="r in (row.allowedRoles || '').split(',').filter(Boolean)"
-                  :key="r"
+              </template>
+            </el-table-column>
+            <el-table-column prop="modelId" label="Model ID" min-width="150" show-overflow-tooltip />
+            <el-table-column label="API Key" width="112">
+              <template #default="{ row }">
+                <span class="muted-cell mono-num">{{ row.apiKey || '未配置' }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="思考 &amp; 上限" width="146">
+              <template #default="{ row }">
+                <div class="status-cell">
+                  <el-tag v-if="row.thinkingEnabled === 1" size="small" type="danger" effect="plain">
+                    思考·{{ effortLabel(row.reasoningEffort) }}
+                  </el-tag>
+                  <span class="muted-cell mono-num">{{ row.maxTokens || 2048 }}</span>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="状态" width="122">
+              <template #default="{ row }">
+                <div class="status-cell">
+                  <el-tag size="small" :type="row.enabled === 1 ? 'success' : 'info'">
+                    {{ row.enabled === 1 ? '启用' : '停用' }}
+                  </el-tag>
+                  <el-tag v-if="row.isDefault === 1" size="small" type="warning">默认</el-tag>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="适用角色" min-width="160">
+              <template #default="{ row }">
+                <div class="role-tags-cell">
+                  <el-tag
+                    v-for="r in (row.allowedRoles || '').split(',').filter(Boolean)"
+                    :key="r"
+                    size="small"
+                    effect="plain"
+                  >
+                    {{ r.replace('ROLE_', '') }}
+                  </el-tag>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="108" align="right">
+              <template #default="{ row }">
+                <el-button link type="primary" size="small" @click="openEditModel(row)">配置</el-button>
+                <el-button
+                  v-if="row.provider !== 'LOCAL_RULE'"
+                  link
+                  type="danger"
                   size="small"
-                  effect="plain"
+                  @click="deleteModel(row)"
                 >
-                  {{ r.replace('ROLE_', '') }}
-                </el-tag>
-              </div>
-            </template>
-          </el-table-column>
-          <el-table-column label="操作" width="108" align="right">
-            <template #default="{ row }">
-              <el-button link type="primary" size="small" @click="openEditModel(row)">配置</el-button>
-              <el-button v-if="row.provider !== 'LOCAL_RULE'" link type="danger" size="small" @click="deleteModel(row)">
-                删除
-              </el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-      </div>
-    </div>
+                  删除
+                </el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
+      </section>
+    </template>
 
-    <!-- 2. Agent 模块权力与数据库访问授权 -->
-    <div class="admin-panel" style="margin-top: 18px">
-      <div class="panel-head">
-        <div>
-          <h3>Agent 模块权限与数据库授权</h3>
-          <p>为每个专职 Agent 独立分配可调用角色、允许查询的数据库范围、默认模型及系统提示词</p>
+    <!-- 页签 3：Agent 权限与数据库授权（直接扁平白卡，去除灰白嵌套） -->
+    <template v-else>
+      <div class="kpi-strip cols-3">
+        <div class="k-card">
+          <div class="k-head"><span>专职 Agent 总数</span><em>独立隔离策略</em></div>
+          <div class="k-val-row">
+            <strong class="k-val">{{ agents.length }}</strong>
+            <small>启用 {{ enabledAgentCount }} 个</small>
+          </div>
+          <div class="k-bar">
+            <i :style="{ width: `${agents.length ? (enabledAgentCount / agents.length) * 100 : 0}%` }" class="emerald" />
+          </div>
+        </div>
+
+        <div class="k-card">
+          <div class="k-head"><span>可授权数据表域</span><em>按需最小权限</em></div>
+          <div class="k-val-row">
+            <strong class="k-val">{{ databases.length }}</strong>
+            <small>防止越权检索与幻觉</small>
+          </div>
+          <div class="k-bar"><i style="width: 100%" class="terracotta" /></div>
+        </div>
+
+        <div class="k-card">
+          <div class="k-head"><span>可用推理模型</span><em>支持单 Agent 绑定</em></div>
+          <div class="k-val-row">
+            <strong class="k-val">{{ enabledModelCount }}</strong>
+            <small>留空即跟随默认路由</small>
+          </div>
+          <div class="k-bar"><i style="width: 100%" class="ink" /></div>
         </div>
       </div>
 
       <div class="agents-grid">
-        <div v-for="ag in agents" :key="ag.agentCode" class="agent-policy-card">
+        <section v-for="ag in agents" :key="ag.agentCode" class="agent-policy-card">
           <div class="apc-top">
             <div style="min-width: 0">
               <span class="apc-code">{{ ag.agentCode }}</span>
@@ -571,7 +883,7 @@ onUnmounted(() => {
             <label>可访问的数据库范围</label>
             <el-checkbox-group v-model="agentEditState[ag.agentCode].dbs" class="db-checks">
               <el-checkbox v-for="db in databases" :key="db.key" :label="db.key" class="db-check-item">
-                <span class="db-label-text">{{ db.name }} <small class="db-cnt">{{ db.recordCount }} 条</small></span>
+                <span class="db-label-text">{{ db.name }} <small class="db-cnt">{{ db.recordCount }}</small></span>
               </el-checkbox>
             </el-checkbox-group>
           </div>
@@ -579,7 +891,12 @@ onUnmounted(() => {
           <div class="apc-row-2">
             <div class="apc-block">
               <label>默认绑定模型</label>
-              <el-select v-model="agentEditState[ag.agentCode].defaultModelId" clearable placeholder="跟随系统默认" style="width: 100%">
+              <el-select
+                v-model="agentEditState[ag.agentCode].defaultModelId"
+                clearable
+                placeholder="跟随系统默认"
+                style="width: 100%"
+              >
                 <el-option v-for="m in models" :key="m.id" :label="m.name" :value="m.id!" />
               </el-select>
             </div>
@@ -595,14 +912,15 @@ onUnmounted(() => {
           </div>
 
           <div class="apc-foot">
-            <el-button type="primary" :loading="savingAgentCode === ag.agentCode" @click="saveAgentPolicy(ag)">
+            <el-button type="primary" size="small" :loading="savingAgentCode === ag.agentCode" @click="saveAgentPolicy(ag)">
               保存权限配置
             </el-button>
           </div>
-        </div>
+        </section>
       </div>
-    </div>
+    </template>
 
+    <!-- 模型编辑弹窗 -->
     <el-dialog v-model="modelDialogOpen" :title="editingModelId ? '配置 AI 模型' : '接入新 AI 模型'" width="600px">
       <el-form label-position="top">
         <el-row :gutter="12">
@@ -703,185 +1021,292 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.ai-admin-page {
-  min-width: 0;
-  max-width: 100%;
+.adm-ai {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 12px;
+  min-width: 0;
 }
-.ai-page-head {
-  padding-bottom: 16px;
+
+/* 与 AdminDashboardView.vue 完全一致的紧凑单行头部 */
+.dash-top-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 10px;
   border-bottom: 1px solid var(--ji-border);
+  min-width: 0;
+  flex-wrap: wrap;
 }
-.ai-page-head h2 {
-  margin: 0 0 6px;
+.dt-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.dt-heading h2 {
+  margin: 0;
   font-family: var(--ji-font-serif);
-  font-size: 28px;
+  font-size: 22px;
   line-height: 1.15;
   font-weight: 600;
   letter-spacing: -0.02em;
   color: var(--ji-ink);
+  white-space: nowrap;
 }
-.ai-page-head p {
-  margin: 0;
-  font-size: 13.5px;
-  color: var(--ji-text-secondary);
-}
-.admin-panel {
-  background: var(--ji-surface);
-  border-radius: 10px;
-  border: 1px solid var(--ji-border);
-  padding: 26px 28px;
-  min-width: 0;
+.dt-sub {
+  font-size: 12.5px;
+  color: var(--ji-text-tertiary);
+  white-space: nowrap;
   overflow: hidden;
-  margin-top: 0 !important;
+  text-overflow: ellipsis;
 }
-.panel-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-  margin-bottom: 20px;
-}
-.panel-head h3 {
-  margin: 0 0 4px;
-  font-size: 17px;
-  font-weight: 600;
-  color: var(--ji-ink);
-}
-.panel-head p {
-  margin: 0;
-  font-size: 13px;
-  color: var(--ji-text-secondary);
-}
-
-/* 用量统计样式 */
-.usage-toolbar {
+.dash-top-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
+  flex-shrink: 0;
 }
-.range-tabs {
+.seg-group {
   display: inline-flex;
-  padding: 3px;
+  align-items: center;
+  padding: 2px;
   border-radius: 6px;
-  background: var(--ji-bg);
+  background: var(--ji-surface-soft);
   border: 1px solid var(--ji-border);
   gap: 2px;
 }
-.range-btn {
+.seg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
   border: 0;
-  background: transparent;
-  padding: 6px 12px;
   border-radius: 4px;
-  font-size: 12.5px;
-  font-weight: 500;
+  background: transparent;
   color: var(--ji-text-secondary);
+  font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
-.range-btn.active {
+.seg-btn:hover {
+  color: var(--ji-ink);
+}
+.seg-btn.active {
+  background: var(--ji-surface);
+  color: var(--ji-ink);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(20, 20, 19, 0.08);
+}
+.seg-btn em {
+  font-style: normal;
+  font-family: var(--ji-font-mono);
+  font-size: 10.5px;
+  color: var(--ji-text-tertiary);
+}
+.dt-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--ji-border-strong);
+  margin: 0 2px;
+}
+.dt-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 6px;
+  border: 1px solid var(--ji-border-strong);
+  background: var(--ji-surface);
+  color: var(--ji-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.dt-btn:hover:not(:disabled) {
+  background: var(--ji-surface-soft);
+}
+.dt-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.dt-btn.primary {
   background: var(--ji-ink);
   color: var(--ji-bg);
-  font-weight: 600;
+  border-color: var(--ji-ink);
 }
-.usage-kpi-grid {
+.dt-btn.primary:hover {
+  background: var(--ji-accent);
+  border-color: var(--ji-accent);
+}
+
+/* 与 AdminDashboardView.vue 完全一致的 KPI 卡片颗粒度 */
+.kpi-strip {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
-  margin-bottom: 20px;
+  gap: 12px;
 }
-.u-kpi {
-  padding: 20px 22px;
-  border-radius: 8px;
-  background: var(--ji-bg);
+.kpi-strip.cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.k-card {
+  background: var(--ji-surface);
   border: 1px solid var(--ji-border);
+  border-radius: 10px;
+  padding: 12px 16px;
   display: flex;
   flex-direction: column;
   gap: 6px;
   min-width: 0;
 }
-.u-kpi.accent {
-  background: #FBF2EC;
-  border-color: rgba(201, 100, 66, 0.25);
-}
-.u-kpi-label {
-  font-size: 12.5px;
+.k-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--ji-text-secondary);
 }
-.u-kpi strong {
-  font-size: 32px;
+.k-head em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--ji-text-tertiary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.k-val-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.k-val {
+  font-size: 26px;
+  line-height: 1.05;
   font-weight: 700;
   letter-spacing: -0.025em;
   color: var(--ji-ink);
   font-variant-numeric: tabular-nums;
-  line-height: 1.12;
+  white-space: nowrap;
 }
-.u-kpi.accent strong {
+.k-val.accent {
   color: var(--ji-accent);
 }
-.u-kpi-split span {
-  font-size: 20px;
+.k-val.split {
+  font-size: 21px;
+}
+.k-val.split span {
+  font-size: 15px;
   font-weight: 400;
   color: var(--ji-text-tertiary);
-  margin: 0 4px;
+  margin: 0 2px;
 }
-.u-kpi small {
-  font-size: 12px;
+.k-val.text-val {
+  font-size: 17px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.k-val-row small {
+  font-size: 11.5px;
   color: var(--ji-text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.trend-box {
-  padding: 18px 20px 12px;
-  border-radius: 8px;
-  background: var(--ji-bg);
+.k-bar {
+  height: 3.5px;
+  border-radius: 2px;
+  background: var(--ji-surface-soft);
+  overflow: hidden;
+}
+.k-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+}
+.k-bar i.emerald {
+  background: #2b6b56;
+}
+.k-bar i.terracotta {
+  background: #c96442;
+}
+.k-bar i.sand {
+  background: #d49a6a;
+}
+.k-bar i.ink {
+  background: #141413;
+}
+
+/* 扁平白底图表与表格面板（零套娃） */
+.charts-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 12px;
+}
+.breakdown-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.c-panel {
+  background: var(--ji-surface);
   border: 1px solid var(--ji-border);
-  margin-bottom: 18px;
+  border-radius: 10px;
+  padding: 13px 18px 12px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
-.sub-section-title {
+.table-panel {
+  padding-bottom: 14px;
+}
+.c-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 8px;
+  flex-shrink: 0;
+}
+.c-head h3 {
+  margin: 0;
   font-size: 14px;
   font-weight: 600;
   color: var(--ji-ink);
-  margin-bottom: 12px;
 }
-.trend-chart {
+.c-head span {
+  font-size: 11.5px;
+  color: var(--ji-text-tertiary);
+  white-space: nowrap;
+}
+.c-box {
   width: 100%;
-  height: 300px;
+  height: 256px;
 }
-.breakdown-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-  margin-bottom: 18px;
-}
-.bd-card {
-  padding: 18px 20px;
-  border-radius: 8px;
-  background: var(--ji-bg);
-  border: 1px solid var(--ji-border);
-  min-width: 0;
-}
-.recent-logs-box {
-  padding: 18px 20px;
-  border-radius: 8px;
-  background: var(--ji-bg);
-  border: 1px solid var(--ji-border);
-}
-.mono-num {
-  font-family: var(--ji-font-mono);
-  font-size: 12.5px;
-  font-variant-numeric: tabular-nums;
-  color: var(--ji-text-secondary);
-}
-
 .table-scroll-wrap {
   width: 100%;
   overflow-x: auto;
 }
+.mono-num {
+  font-family: var(--ji-font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ji-text-secondary);
+}
 .muted-cell {
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--ji-text-tertiary);
 }
 .status-cell,
@@ -892,21 +1317,21 @@ onUnmounted(() => {
   align-items: center;
 }
 
+/* Agent 权限卡片（直接扁平白卡，去除三层套娃） */
 .agents-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
+  gap: 12px;
 }
 .agent-policy-card {
-  padding: 24px;
+  padding: 16px 20px;
   border-radius: 10px;
-  background: var(--ji-bg);
+  background: var(--ji-surface);
   border: 1px solid var(--ji-border);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
-  overflow: hidden;
 }
 .apc-top {
   display: flex;
@@ -917,48 +1342,48 @@ onUnmounted(() => {
 .apc-code {
   display: inline-block;
   font-family: var(--ji-font-mono);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
-  color: #F4B084;
+  color: #f4b084;
   background: var(--ji-terminal-bg);
-  padding: 3px 9px;
+  padding: 2px 7px;
   border-radius: 4px;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 .apc-top h4 {
   margin: 0;
-  font-size: 16.5px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--ji-ink);
 }
 .apc-desc {
   margin: 0;
-  font-size: 13.5px;
+  font-size: 12.5px;
   color: var(--ji-text-secondary);
-  line-height: 1.6;
+  line-height: 1.5;
 }
 .apc-block {
   min-width: 0;
 }
 .apc-block label {
   display: block;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--ji-text-secondary);
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 .role-checks {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 16px;
+  gap: 4px 14px;
 }
 .db-checks {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px 14px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 12px;
+  padding: 10px 12px;
   border-radius: 8px;
-  background: var(--ji-surface);
+  background: var(--ji-bg);
   border: 1px solid var(--ji-border);
 }
 :deep(.db-check-item) {
@@ -969,34 +1394,56 @@ onUnmounted(() => {
 }
 :deep(.db-check-item .el-checkbox__label) {
   white-space: normal;
-  line-height: 1.5;
-  font-size: 13px;
+  line-height: 1.45;
+  font-size: 12.5px;
 }
 .db-label-text {
   color: var(--ji-ink);
 }
 .db-cnt {
   color: var(--ji-text-tertiary);
-  font-size: 12px;
-  margin-left: 4px;
+  font-size: 11px;
+  margin-left: 3px;
   font-variant-numeric: tabular-nums;
 }
 .apc-row-2 {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
 }
 .apc-foot {
   display: flex;
   justify-content: flex-end;
-  padding-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ji-border);
 }
 
-@media (max-width: 1140px) {
-  .usage-kpi-grid,
-  .breakdown-grid,
-  .agents-grid,
+@media (max-width: 1320px) {
+  .dt-sub {
+    display: none;
+  }
+  .k-val-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+}
+@media (max-width: 1120px) {
+  .charts-row,
+  .breakdown-row,
+  .agents-grid {
+    grid-template-columns: 1fr;
+  }
+  .kpi-strip,
+  .kpi-strip.cols-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 680px) {
+  .kpi-strip,
+  .kpi-strip.cols-3,
+  .db-checks,
   .apc-row-2 {
     grid-template-columns: 1fr;
   }

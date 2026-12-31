@@ -57,20 +57,45 @@ const bubbleVisible = computed(() => state.value !== 'idle' || showIdleBubble.va
 
 let rafId = 0
 let blinkTimer = 0
+let blinkResetTimer = 0
 let hideBubbleTimer = 0
 let pointerX = 0
 let pointerY = 0
 let hasPointer = false
+let cachedCenter: { cx: number; cy: number } | null = null
+
+function updateCatCenter() {
+  const el = catEl.value
+  if (!el) {
+    cachedCenter = null
+    return
+  }
+  const rect = el.getBoundingClientRect()
+  if (rect.width === 0 || rect.height === 0) {
+    cachedCenter = null
+    return
+  }
+  cachedCenter = {
+    cx: rect.left + rect.width / 2,
+    cy: rect.top + rect.height * 0.56
+  }
+}
+
+function invalidateCatCenter() {
+  cachedCenter = null
+}
+
+function scheduleAnimate() {
+  if (!rafId) {
+    rafId = window.requestAnimationFrame(animate)
+  }
+}
 
 function computeLook(focusX: number, focusY: number) {
-  const el = catEl.value
-  if (!el) return
-  const rect = el.getBoundingClientRect()
-  if (rect.width === 0 || rect.height === 0) return
-  const cx = rect.left + rect.width / 2
-  const cy = rect.top + rect.height * 0.56
-  const dx = focusX - cx
-  const dy = focusY - cy
+  if (!cachedCenter) updateCatCenter()
+  if (!cachedCenter) return
+  const dx = focusX - cachedCenter.cx
+  const dy = focusY - cachedCenter.cy
   const angle = Math.atan2(dy, dx)
   const dist = Math.min(1, Math.hypot(dx, dy) / 260)
   target.x = Math.cos(angle) * 3.8 * dist
@@ -84,9 +109,11 @@ function handleMouseMove(e: MouseEvent) {
   hasPointer = true
   if (state.value === 'shy') return
   computeLook(e.clientX, e.clientY)
+  scheduleAnimate()
 }
 
 function animate() {
+  rafId = 0
   if (state.value === 'shy') {
     target.x = 0
     target.y = 0
@@ -105,11 +132,22 @@ function animate() {
     target.tilt = 2.4
   }
 
-  pupil.value = {
-    x: pupil.value.x + (target.x - pupil.value.x) * 0.16,
-    y: pupil.value.y + (target.y - pupil.value.y) * 0.16
+  const dx = target.x - pupil.value.x
+  const dy = target.y - pupil.value.y
+  const dt = target.tilt - tilt.value
+
+  // 收敛后立即停帧，避免空闲时持续空跑 60/120fps rAF
+  if (Math.abs(dx) < 0.015 && Math.abs(dy) < 0.015 && Math.abs(dt) < 0.015) {
+    pupil.value = { x: target.x, y: target.y }
+    tilt.value = target.tilt
+    return
   }
-  tilt.value += (target.tilt - tilt.value) * 0.14
+
+  pupil.value = {
+    x: pupil.value.x + dx * 0.16,
+    y: pupil.value.y + dy * 0.16
+  }
+  tilt.value += dt * 0.14
   rafId = window.requestAnimationFrame(animate)
 }
 
@@ -145,17 +183,21 @@ watch(state, (next) => {
     target.y = 2.4
     target.tilt = 2.0
   }
+  scheduleAnimate()
 })
 
 onMounted(() => {
   isTouchDevice.value = window.matchMedia?.('(pointer: coarse)').matches ?? false
   window.addEventListener('mousemove', handleMouseMove, { passive: true })
-  rafId = window.requestAnimationFrame(animate)
+  window.addEventListener('resize', invalidateCatCenter, { passive: true })
+  window.addEventListener('scroll', invalidateCatCenter, { passive: true })
+  scheduleAnimate()
 
   blinkTimer = window.setInterval(() => {
-    if (state.value !== 'idle' && state.value !== 'typing') return
+    if (document.hidden || (state.value !== 'idle' && state.value !== 'typing')) return
     blink.value = true
-    window.setTimeout(() => {
+    window.clearTimeout(blinkResetTimer)
+    blinkResetTimer = window.setTimeout(() => {
       blink.value = false
     }, 140)
   }, 3800)
@@ -163,8 +205,11 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('mousemove', handleMouseMove)
+  window.removeEventListener('resize', invalidateCatCenter)
+  window.removeEventListener('scroll', invalidateCatCenter)
   window.cancelAnimationFrame(rafId)
   window.clearInterval(blinkTimer)
+  window.clearTimeout(blinkResetTimer)
   window.clearTimeout(hideBubbleTimer)
 })
 </script>

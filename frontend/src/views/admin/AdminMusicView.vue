@@ -36,6 +36,7 @@ const statsTrendRef = ref<HTMLElement | null>(null)
 const statsRankRef = ref<HTMLElement | null>(null)
 const charts: echarts.ECharts[] = []
 let resizeObserver: ResizeObserver | null = null
+let resizeRafId = 0
 const activeCategory = ref<'ALL' | MusicCategory>('ALL')
 const uploadingRowId = ref<number | null>(null)
 const dialogOpen = ref(false)
@@ -293,7 +294,11 @@ async function load() {
 }
 
 function handleResize() {
-  charts.forEach((c) => c.resize())
+  if (resizeRafId) return
+  resizeRafId = window.requestAnimationFrame(() => {
+    resizeRafId = 0
+    charts.forEach((c) => c.resize())
+  })
 }
 
 watch(statsDays, () => {
@@ -534,6 +539,7 @@ onUnmounted(() => {
   previewAudioRef.value?.pause()
   window.removeEventListener('resize', handleResize)
   window.removeEventListener('ji-music-play-recorded', loadStatsOnly)
+  if (resizeRafId) window.cancelAnimationFrame(resizeRafId)
   resizeObserver?.disconnect()
   disposeCharts()
 })

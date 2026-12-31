@@ -69,6 +69,23 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  function setProfileMeta(patch: { nickname?: string; avatar?: string }) {
+    if (!user.value) return
+    const next: UserInfo = {
+      ...user.value,
+      ...(patch.nickname?.trim() ? { nickname: patch.nickname.trim() } : {}),
+      ...(patch.avatar ? { avatar: patch.avatar } : {})
+    }
+    user.value = next
+    if (patch.avatar) {
+      saveLocalAvatar(next.userId, patch.avatar)
+    }
+    sessionStorage.setItem('ji_user', JSON.stringify(next))
+    if (localStorage.getItem('ji_token')) {
+      localStorage.setItem('ji_user', JSON.stringify(next))
+    }
+  }
+
   function clearAuth() {
     token.value = ''
     user.value = null
@@ -89,6 +106,7 @@ export const useAuthStore = defineStore('auth', () => {
     canAccessConsole,
     setAuth,
     setAvatar,
+    setProfileMeta,
     clearAuth
   }
 })

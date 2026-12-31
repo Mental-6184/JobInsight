@@ -1841,7 +1841,7 @@ onUnmounted(() => {
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.14s ease;
+  transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
 }
 .amb-preset-btn:hover:not(:disabled) {
   border-color: #141413;
