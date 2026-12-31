@@ -107,22 +107,52 @@ public class SystemMonitorService {
     }
 
     private Map<String, Object> collectMemory() {
-        OperatingSystemMXBean osBean = ManagementFactory.getOperatingSystemMXBean();
         long totalBytes = -1L;
-        long freeBytes = -1L;
-        if (osBean instanceof com.sun.management.OperatingSystemMXBean sunOs) {
-            totalBytes = sunOs.getTotalMemorySize();
-            freeBytes = sunOs.getFreeMemorySize();
+        long availableBytes = -1L;
+
+        // Linux 容器优先读取 /proc/meminfo 的 MemAvailable，避免把可回收的 Buffers/Cached 误算为已用内存
+        Path memInfoPath = Path.of("/proc/meminfo");
+        if (Files.isReadable(memInfoPath)) {
+            try {
+                for (String line : Files.readAllLines(memInfoPath)) {
+                    if (line.startsWith("MemTotal:")) {
+                        totalBytes = parseProcMemKb(line) * 1024L;
+                    } else if (line.startsWith("MemAvailable:")) {
+                        availableBytes = parseProcMemKb(line) * 1024L;
+                    }
+                }
+            } catch (Exception ignored) {
+                // fallback to MXBean
+            }
         }
-        long usedBytes = (totalBytes > 0 && freeBytes >= 0) ? Math.max(0, totalBytes - freeBytes) : -1L;
+
+        if (totalBytes <= 0 || availableBytes < 0) {
+            OperatingSystemMXBean osBean = ManagementFactory.getOperatingSystemMXBean();
+            if (osBean instanceof com.sun.management.OperatingSystemMXBean sunOs) {
+                totalBytes = sunOs.getTotalMemorySize();
+                availableBytes = sunOs.getFreeMemorySize();
+            }
+        }
+
+        long usedBytes = (totalBytes > 0 && availableBytes >= 0) ? Math.max(0, totalBytes - availableBytes) : -1L;
         double usagePct = (totalBytes > 0 && usedBytes >= 0) ? round1(usedBytes * 100.0 / totalBytes) : -1.0;
 
         Map<String, Object> mem = new LinkedHashMap<>();
         mem.put("totalMb", totalBytes > 0 ? round1(totalBytes / 1048576.0) : -1.0);
         mem.put("usedMb", usedBytes >= 0 ? round1(usedBytes / 1048576.0) : -1.0);
-        mem.put("freeMb", freeBytes >= 0 ? round1(freeBytes / 1048576.0) : -1.0);
+        mem.put("freeMb", availableBytes >= 0 ? round1(availableBytes / 1048576.0) : -1.0);
         mem.put("usagePct", usagePct);
         return mem;
+    }
+
+    private long parseProcMemKb(String line) {
+        String[] parts = line.trim().split("\\s+");
+        if (parts.length < 2) return -1L;
+        try {
+            return Long.parseLong(parts[1]);
+        } catch (NumberFormatException e) {
+            return -1L;
+        }
     }
 
     private Map<String, Object> collectDisk() {
@@ -130,8 +160,10 @@ public class SystemMonitorService {
                 ? System.getProperty("user.dir", ".")
                 : "/");
         long total = target.getTotalSpace();
+        long free = target.getFreeSpace();
         long usable = target.getUsableSpace();
-        long used = Math.max(0, total - usable);
+        // 使用 total - free 与 Linux df 保持一致（不把 ext4 默认 5% root 保留块误算作已用空间）
+        long used = Math.max(0, total - free);
         double pct = total > 0 ? round1(used * 100.0 / total) : -1.0;
 
         Map<String, Object> disk = new LinkedHashMap<>();
