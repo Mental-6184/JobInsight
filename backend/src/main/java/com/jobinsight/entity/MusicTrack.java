@@ -23,6 +23,7 @@ public class MusicTrack {
     private Integer sortOrder;
     private Integer enabled;
     private Integer isBuiltin;
+    private Long playCount;
 
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createdAt;

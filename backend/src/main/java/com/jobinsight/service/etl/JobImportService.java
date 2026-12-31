@@ -171,7 +171,6 @@ public class JobImportService {
 
     public SyncTaskLog processImportRows(List<JobImportRow> rows, String sourceType, String sourceName,
                                          String triggerType, String triggeredBy) {
-        long startMs = System.currentTimeMillis();
         SyncTaskLog taskLog = new SyncTaskLog();
         taskLog.setSourceType(sourceType);
         taskLog.setSourceName(sourceName);
@@ -185,11 +184,23 @@ public class JobImportService {
         taskLog.setFailedCount(0);
         taskLog.setStartedAt(LocalDateTime.now());
         syncTaskLogMapper.insert(taskLog);
+        return importRowsIntoExistingLog(taskLog, rows, sourceType, sourceName, null);
+    }
 
+    public SyncTaskLog importRowsIntoExistingLog(SyncTaskLog taskLog, List<JobImportRow> rows,
+                                                 String sourceType, String sourceName, String extraWarning) {
+        long startMs = taskLog.getStartedAt() != null
+                ? java.time.Duration.between(taskLog.getStartedAt(), LocalDateTime.now()).toMillis()
+                : 0L;
+        long importStartMs = System.currentTimeMillis();
+        taskLog.setTotalRead(rows.size());
         int inserted = 0;
         int updated = 0;
         int failed = 0;
         StringBuilder errors = new StringBuilder();
+        if (StringUtils.hasText(extraWarning)) {
+            errors.append(extraWarning.trim()).append("；");
+        }
 
         for (int i = 0; i < rows.size(); i++) {
             JobImportRow row = rows.get(i);
@@ -208,16 +219,17 @@ public class JobImportService {
         taskLog.setInsertedCount(inserted);
         taskLog.setUpdatedCount(updated);
         taskLog.setFailedCount(failed);
-        taskLog.setDurationMs(System.currentTimeMillis() - startMs);
+        taskLog.setDurationMs(Math.max(0L, startMs) + (System.currentTimeMillis() - importStartMs));
         taskLog.setFinishedAt(LocalDateTime.now());
-        if (failed == 0) {
+        if (failed == 0 && !StringUtils.hasText(extraWarning)) {
             taskLog.setStatus("SUCCESS");
-        } else if (inserted + updated > 0) {
+        } else if (inserted + updated > 0 || (rows.size() > 0 && failed < rows.size())) {
             taskLog.setStatus("PARTIAL");
         } else {
             taskLog.setStatus("FAILED");
         }
-        taskLog.setErrorSummary(errors.isEmpty() ? null : errors.toString());
+        String errText = errors.isEmpty() ? null : errors.toString();
+        taskLog.setErrorSummary(errText != null && errText.length() > 1900 ? errText.substring(0, 1900) : errText);
         syncTaskLogMapper.updateById(taskLog);
         return taskLog;
     }

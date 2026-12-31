@@ -8,8 +8,11 @@ import {
   adminListNoticesApi,
   adminListSensitiveWordsApi,
   adminSaveNoticeApi,
-  adminSaveSensitiveWordApi
+  adminSaveSensitiveWordApi,
+  type NoticeRecord
 } from '@/api/admin'
+import { invalidateCache } from '@/utils/cache'
+import { broadcastNoticesUpdated } from '@/utils/visitor'
 import { useAuthStore } from '@/stores/auth'
 import {
   adminListCampusTalksApi,
@@ -142,16 +145,25 @@ async function deleteTalkRow(row: CampusTalkEvent) {
 }
 
 interface WordItem { id: number; word: string; category: string; level: number }
-interface NoticeRow { id: number; title: string; content: string; noticeType: string; status: string }
 
 const words = ref<WordItem[]>([])
-const notices = ref<NoticeRow[]>([])
+const notices = ref<NoticeRecord[]>([])
 const newWord = ref('')
 const wordCat = ref('GENERAL')
 const editingNoticeId = ref<number | null>(null)
+const savingNotice = ref(false)
 const noticeForm = reactive({ title: '', content: '', noticeType: 'INFO', status: 'PUBLISHED' })
 
 const publishedCount = computed(() => notices.value.filter((n) => n.status === 'PUBLISHED').length)
+
+async function refreshNotices() {
+  notices.value = await adminListNoticesApi()
+}
+
+function syncPublicNoticeCaches() {
+  invalidateCache('notices:public')
+  broadcastNoticesUpdated()
+}
 
 async function load() {
   const [w, n] = await Promise.all([adminListSensitiveWordsApi(), adminListNoticesApi()])
@@ -165,16 +177,16 @@ async function addWord() {
   await adminSaveSensitiveWordApi({ word: newWord.value.trim(), category: wordCat.value, level: 1, enabled: 1 })
   newWord.value = ''
   ElMessage.success('已添加敏感词')
-  load()
+  await load()
 }
 
 async function delWord(id: number) {
   await adminDeleteSensitiveWordApi(id)
   ElMessage.success('已移除敏感词')
-  load()
+  await load()
 }
 
-function editNotice(row: NoticeRow) {
+function editNotice(row: NoticeRecord) {
   editingNoticeId.value = row.id
   noticeForm.title = row.title
   noticeForm.content = row.content
@@ -191,30 +203,58 @@ function resetNoticeForm() {
 }
 
 async function publishNotice() {
+  if (savingNotice.value) return
   if (!noticeForm.title.trim() || !noticeForm.content.trim()) {
     ElMessage.warning('请填写公告标题和正文')
     return
   }
-  const payload: any = { ...noticeForm, title: noticeForm.title.trim(), content: noticeForm.content.trim() }
+  const isEdit = Boolean(editingNoticeId.value)
+  const payload: Record<string, unknown> = {
+    ...noticeForm,
+    title: noticeForm.title.trim(),
+    content: noticeForm.content.trim()
+  }
   if (editingNoticeId.value) payload.id = editingNoticeId.value
-  await adminSaveNoticeApi(payload)
-  ElMessage.success(editingNoticeId.value ? '公告已更新' : '公告已发布')
-  resetNoticeForm()
-  load()
+
+  savingNotice.value = true
+  try {
+    const saved = await adminSaveNoticeApi(payload)
+    // 立即更新本地列表，避免等待其他接口完成导致延迟
+    if (saved && saved.id) {
+      const idx = notices.value.findIndex((n) => n.id === saved.id)
+      if (idx >= 0) {
+        const next = [...notices.value]
+        next[idx] = saved
+        notices.value = next
+      } else {
+        notices.value = [saved, ...notices.value]
+      }
+    }
+    ElMessage.success(isEdit ? '公告已更新并实时同步前台' : '公告已发布并实时同步前台')
+    resetNoticeForm()
+    syncPublicNoticeCaches()
+    await refreshNotices()
+  } finally {
+    savingNotice.value = false
+  }
 }
 
-async function toggleNoticeStatus(row: NoticeRow) {
+async function toggleNoticeStatus(row: NoticeRecord) {
   const next = row.status === 'PUBLISHED' ? 'DRAFT' : 'PUBLISHED'
-  await adminSaveNoticeApi({ ...row, status: next })
+  const saved = await adminSaveNoticeApi({ ...row, status: next })
+  notices.value = notices.value.map((n) => (n.id === row.id ? (saved || { ...n, status: next }) : n))
   ElMessage.success(next === 'PUBLISHED' ? '已设为前台发布' : '已撤回为草稿')
-  load()
+  syncPublicNoticeCaches()
+  await refreshNotices()
 }
 
 async function delNotice(id: number) {
   await ElMessageBox.confirm('确认永久删除该条公告？', '删除确认', { type: 'warning' })
   await adminDeleteNoticeApi(id)
+  notices.value = notices.value.filter((n) => n.id !== id)
   ElMessage.success('已删除公告')
-  load()
+  syncPublicNoticeCaches()
+  await refreshNotices()
 }
 
 onMounted(load)
@@ -299,10 +339,10 @@ onMounted(load)
             placeholder="支持直接换行分段；使用【小标题】如【招募岗位】【基本要求】将自动渲染为陶土竖线分节块，URL 自动转链接"
           />
           <div class="nf-foot">
-            <span class="nf-tip">前台公告条与铃铛弹窗均已启用富格式解析</span>
-            <button type="button" class="pub-btn" @click="publishNotice">
+            <span class="nf-tip">发布后前台公告条与铃铛弹窗立即同步（支持富格式排版）</span>
+            <button type="button" class="pub-btn" :disabled="savingNotice" @click="publishNotice">
               <el-icon><Check /></el-icon>
-              <span>{{ editingNoticeId ? '保存修改' : '发布公告' }}</span>
+              <span>{{ savingNotice ? '发布中...' : editingNoticeId ? '保存修改' : '发布公告' }}</span>
             </button>
           </div>
         </div>
@@ -479,6 +519,7 @@ onMounted(load)
   border-radius: 6px; border: 0; background: var(--ji-ink); color: var(--ji-bg); font-size: 13px; font-weight: 600; cursor: pointer;
 }
 .pub-btn:hover { background: var(--ji-accent); }
+.pub-btn:disabled { opacity: 0.65; cursor: not-allowed; }
 
 .nl-title { font-size: 13px; font-weight: 600; color: var(--ji-text-tertiary); margin-bottom: 12px; }
 .notice-list { display: flex; flex-direction: column; gap: 10px; }

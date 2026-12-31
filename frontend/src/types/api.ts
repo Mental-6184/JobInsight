@@ -447,8 +447,73 @@ export interface MusicTrack {
   sortOrder: number
   enabled: number
   isBuiltin: number
+  playCount?: number
   createdAt?: string
   updatedAt?: string
+}
+
+export interface MusicRankingItem {
+  id: number
+  title: string
+  artist: string
+  category: MusicCategory
+  categoryLabel: string
+  fileUrl?: string | null
+  durationSec: number
+  playCount: number
+}
+
+export interface MusicRankingVO {
+  totalPlays: number
+  todayPlays: number
+  hasPlays: boolean
+  dailyPick?: {
+    id: number
+    title: string
+    artist: string
+    category: MusicCategory
+    fileUrl?: string | null
+    playCount: number
+  } | null
+  topTracks: MusicRankingItem[]
+}
+
+export interface MusicAdminStatsVO {
+  days: number
+  totalTracks: number
+  playableCount: number
+  pendingCount: number
+  totalPlays: number
+  todayPlays: number
+  weekPlays: number
+  uniqueListeners7d: number
+  topTrack?: {
+    id: number
+    title: string
+    artist: string
+    playCount: number
+  } | null
+  dailyTrend: Array<{
+    date: string
+    plays: number
+    listeners: number
+  }>
+  topTracks: Array<{
+    id: number
+    title: string
+    artist: string
+    category: MusicCategory
+    categoryLabel: string
+    playCount: number
+    todayPlays: number
+    hasAudio: boolean
+  }>
+  byCategory: Array<{
+    category: MusicCategory
+    label: string
+    trackCount: number
+    plays: number
+  }>
 }
 
 export type TreeHoleMood = '暖心' | '迷茫' | '疲惫' | '开心' | '晚安'

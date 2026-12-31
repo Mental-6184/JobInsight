@@ -1,8 +1,20 @@
 import request from '@/utils/request'
-import type { ApiResult, MusicTrack } from '@/types/api'
+import type { ApiResult, MusicAdminStatsVO, MusicRankingVO, MusicTrack } from '@/types/api'
 
 export function getPublicMusicTracksApi() {
   return request.get<ApiResult<MusicTrack[]>>('/music/tracks').then((r) => r.data.data)
+}
+
+export function getMusicRankingApi(limit = 5) {
+  return request.get<ApiResult<MusicRankingVO>>('/music/ranking', { params: { limit, _t: Date.now() } }).then((r) => r.data.data)
+}
+
+export function recordMusicPlayApi(id: number) {
+  return request.post<ApiResult<{ trackId: number; playCount: number }>>(`/music/tracks/${id}/play`).then((r) => r.data.data)
+}
+
+export function getAdminMusicStatsApi(days = 14) {
+  return request.get<ApiResult<MusicAdminStatsVO>>('/admin/music/stats', { params: { days, _t: Date.now() } }).then((r) => r.data.data)
 }
 
 export function getAdminMusicTracksApi() {

@@ -4,7 +4,7 @@
 
 - **Base URL**：`/api/v1`
 - **认证方式**：`Authorization: Bearer <JWT>`
-  - 可匿名访问接口：`/api/v1/health`、`/api/v1/auth/captcha|login|register|password-reset/**`、`/api/v1/notices/public`、`/api/v1/music/tracks`、`/api/v1/music/files/**`、`/api/v1/community/files/**`、`/api/v1/tree-hole/**`、`/api/v1/stats/overview|company-showcase|ip-info`、以及非 `prod` 环境下的 OpenAPI 文档。
+  - 可匿名访问接口：`/api/v1/health`、`/api/v1/auth/captcha|login|register|password-reset/**`、`/api/v1/notices/public`、`/api/v1/music/tracks`、`/api/v1/music/ranking`、`/api/v1/music/tracks/*/play`、`/api/v1/music/files/**`、`/api/v1/community/files/**`、`/api/v1/tree-hole/**`、`/api/v1/stats/overview|company-showcase|ip-info`、`POST /api/v1/stats/visit`、以及非 `prod` 环境下的 OpenAPI 文档。
   - 其余业务接口需携带有效 JWT；`prod` 环境默认关闭 Swagger UI / `/v3/api-docs`。
 - **五级 RBAC 权限**：`ROLE_USER (10)` < `ROLE_PROMOTER (30)` < `ROLE_OPERATOR (50)` < `ROLE_ADMIN (80)` < `ROLE_SUPER_ADMIN (100)`。
 - **统一响应结构**：
@@ -66,6 +66,7 @@
 - `GET /api/v1/stats/company-showcase` — 重点招聘单位展示卡片数据
 - `GET /api/v1/stats/dashboard` — ECharts 就业分析大屏数据（城市 TOP15、类别、学历、薪资、词云、趋势、行业）
 - `GET /api/v1/stats/security-telemetry` — 脱敏安全态势统计（限流 30/min）
+- `POST /api/v1/stats/visit` — 公开匿名页面访问埋点上报（PV/UV 与热门页面统计，限流 120/min）
 - `GET /api/v1/map/distribution` — 地图分布数据（有效经纬度与省市聚合统计）
 
 ### 2.6 AI 智能辅助 (`/api/v1/ai`)
@@ -86,7 +87,10 @@
   - `POST /api/v1/admin/jobs/import`（CSV/XLSX/JSON 批量导入，ZIP 炸弹防护，≤ 5000 行）
   - `GET /api/v1/admin/jobs/export`（CSV 安全导出，经 `CsvSecurityUtil` 防公式注入）
   - `GET /api/v1/admin/jobs/template` — 下载标准导入模板
-  - `POST /api/v1/admin/sync/trigger` / `POST /api/v1/admin/sync/feishu-crawler` / `GET /api/v1/admin/sync/logs` / `POST /api/v1/admin/geo/complete`
+  - `POST /api/v1/admin/sync/trigger` / `POST /api/v1/admin/sync/feishu-crawler`（参数：`sinceDate`、`enrichLinks`、`maxEnrich`、`async=true`，异步后台执行+单任务互斥防 Nginx 超时） / `GET /api/v1/admin/sync/logs` / `POST /api/v1/admin/geo/complete`
+- **运行与流量监控**（`ADMIN` / `SUPER_ADMIN`）：
+  - `GET /api/v1/admin/monitor/overview?days=14` — 获取访问量（PV/UV/热门页面/30 分钟实时吞吐）、注册增长趋势与服务器负载（CPU/Load/内存/磁盘/JVM/MySQL/Redis）
+  - `GET /api/v1/admin/monitor/summary` — 获取轻量级用户与当日访问摘要（供概览看板卡片展示）
 - **内容与反馈治理**（`OPERATOR` / `ADMIN` / `SUPER_ADMIN`）：
   - `GET/POST/DELETE /api/v1/admin/sensitive-words`
   - `GET/POST/DELETE /api/v1/admin/notices`
@@ -105,9 +109,12 @@
   - `GET /api/v1/admin/ai/agents` / `PUT /api/v1/admin/ai/agents/{agentCode}` / `GET /api/v1/admin/ai/databases`
   - `GET /api/v1/admin/ai/usage?days=7` — 调用次数、成功率分布与 Token 消耗统计
 
-### 2.9 背景音乐与音频管理 (`/api/v1/music`, `/api/v1/admin/music`)
-- `GET /api/v1/music/tracks` — 公开，获取启用曲目列表
+### 2.9 背景音乐、播放排行与统计 (`/api/v1/music`, `/api/v1/admin/music`)
+- `GET /api/v1/music/tracks` — 公开，获取启用曲目列表（含 `playCount`）
+- `GET /api/v1/music/ranking?limit=5` — 公开，获取伴学热听榜与按日轮换的「今日推荐」
+- `POST /api/v1/music/tracks/{id}/play` — 公开（限流 60/min），记录一次真实播放并原子累加 `play_count`
 - `GET /api/v1/music/files/{fileName}` — 公开，白名单安全流式播放（`mp3/m4a/wav/ogg/flac/aac`，支持 HTTP `Range`）
+- `GET /api/v1/admin/music/stats?days=14`（`OPERATOR`/`ADMIN`/`SUPER_ADMIN`）— 播放统计 KPI、每日播放与听众趋势、分类汇总与 TOP 10 排行
 - `GET /api/v1/admin/music/tracks` / `POST /api/v1/admin/music/upload`（魔数识别真实格式，≤ 15MB）/ `POST /api/v1/admin/music/tracks` / `PUT /api/v1/admin/music/tracks/{id}` / `DELETE /api/v1/admin/music/tracks/{id}`
 
 ### 2.10 每日一句与深夜树洞 (`/api/v1/tree-hole`, `/api/v1/admin/tree-hole`)

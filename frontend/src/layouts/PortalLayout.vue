@@ -6,6 +6,7 @@ import { useAuthStore } from '@/stores/auth'
 import { logoutApi } from '@/api/auth'
 import { getPublicNoticesApi, listCompaniesApi, searchJobsApi } from '@/api/job'
 import { getCommunityUnreadApi } from '@/api/community'
+import { subscribeNoticesUpdated } from '@/utils/visitor'
 import type { CompanyVO, JobVO } from '@/types/api'
 import { ElMessage } from 'element-plus'
 import BrandLogo from '@/components/BrandLogo.vue'
@@ -82,7 +83,9 @@ const openDropdownKey = ref<string | null>(null)
 const communityUnread = ref(0)
 const communityPendingFriends = ref(0)
 let unreadTimer: number | undefined
+let noticeRefreshTimer: number | undefined
 let dropdownCloseTimer: number | undefined
+let unsubNotices: (() => void) | undefined
 
 interface NavSubItem {
   label: string
@@ -499,19 +502,17 @@ watch(isGuestLanding, (val) => {
   if (val) syncRemoteIndicator()
 })
 
-async function fetchNotices() {
+async function fetchNotices(force = false) {
   try {
-    notices.value = await getPublicNoticesApi()
+    notices.value = await getPublicNoticesApi(force)
   } catch {
-    notices.value = []
+    if (!notices.value.length) notices.value = []
   }
 }
 
 function openNoticeDrawer() {
   noticeDrawerOpen.value = true
-  if (!notices.value.length) {
-    fetchNotices()
-  }
+  fetchNotices(true)
 }
 
 function openCmdPalette() {
@@ -542,6 +543,7 @@ function scrollToTop() {
 function handleVisibilityChange() {
   if (!document.hidden) {
     fetchCommunityUnread()
+    fetchNotices(true)
   }
 }
 
@@ -599,11 +601,15 @@ function jumpTo(path: string) {
 
 onMounted(() => {
   handleScroll()
-  fetchNotices()
+  fetchNotices(true)
   fetchCommunityUnread()
+  unsubNotices = subscribeNoticesUpdated(() => fetchNotices(true))
   unreadTimer = window.setInterval(() => {
     if (!document.hidden) fetchCommunityUnread()
   }, 15000)
+  noticeRefreshTimer = window.setInterval(() => {
+    if (!document.hidden) fetchNotices(true)
+  }, 60000)
   syncActiveIndicator()
   syncRemoteIndicator()
   window.addEventListener('scroll', handleScroll, { passive: true })
@@ -619,6 +625,8 @@ onMounted(() => {
 
 onUnmounted(() => {
   if (unreadTimer) window.clearInterval(unreadTimer)
+  if (noticeRefreshTimer) window.clearInterval(noticeRefreshTimer)
+  unsubNotices?.()
   window.clearTimeout(dropdownCloseTimer)
   document.documentElement.classList.remove('ji-no-scroll')
   window.removeEventListener('scroll', handleScroll)
@@ -867,8 +875,12 @@ async function handleLogout() {
 
                 <div class="pop-list">
                   <button type="button" class="pop-item" @click="jumpTo('/user')">
+                    <el-icon><Document /></el-icon>
+                    <span>个人求职工作台</span>
+                  </button>
+                  <button type="button" class="pop-item" @click="jumpTo('/user?tab=settings')">
                     <el-icon><User /></el-icon>
-                    <span>个人求职工作台与简历</span>
+                    <span>个人资料与账号设置</span>
                   </button>
                   <button type="button" class="pop-item" @click="accountPopoverOpen = false; openNoticeDrawer()">
                     <el-icon><Bell /></el-icon>
@@ -933,6 +945,7 @@ async function handleLogout() {
         <button type="button" class="mn-item" @click="jumpTo('/resume')">简历工坊诊断</button>
         <div class="mn-divider" />
         <button type="button" class="mn-item" @click="jumpTo('/user')">个人求职工作台</button>
+        <button type="button" class="mn-item" @click="jumpTo('/user?tab=settings')">个人资料与账号设置</button>
         <button v-if="authStore.canAccessConsole" type="button" class="mn-item accent" @click="jumpTo('/admin')">
           进入{{ consoleLabel }}
         </button>

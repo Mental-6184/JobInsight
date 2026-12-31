@@ -924,9 +924,46 @@ def map_feishu_record_to_row(
     }
 
 
-def collect_feishu_base(url: str, table_tag: str, since_date: Optional[date], max_rows: int = 30000) -> List[Dict[str, str]]:
+def _http_get_with_retry(
+    session: requests.Session,
+    url: str,
+    timeout: int = 20,
+    retries: int = 3,
+    headers: Optional[Dict[str, str]] = None,
+) -> requests.Response:
+    """带指数退避与 429 Retry-After 处理的稳定 GET 请求"""
+    last_err: Optional[Exception] = None
+    for attempt in range(retries):
+        try:
+            r = session.get(url, timeout=timeout, headers=headers)
+            if r.status_code == 200:
+                return r
+            if r.status_code in (429, 500, 502, 503, 504):
+                retry_after_raw = r.headers.get("Retry-After", "").strip()
+                wait_sec = 0.0
+                if retry_after_raw.isdigit():
+                    wait_sec = min(float(retry_after_raw), 10.0)
+                else:
+                    wait_sec = min(0.8 * (2 ** attempt), 6.0)
+                last_err = RuntimeError(f"HTTP {r.status_code}")
+                if attempt < retries - 1:
+                    time.sleep(wait_sec)
+                    continue
+                return r
+            return r
+        except Exception as ex:
+            last_err = ex
+            if attempt < retries - 1:
+                time.sleep(min(0.8 * (2 ** attempt), 6.0))
+    if last_err is not None:
+        raise last_err
+    raise RuntimeError(f"请求失败: {url}")
+
+
+def collect_feishu_base(url: str, table_tag: str, since_date: Optional[date], max_rows: int = 30000) -> Tuple[List[Dict[str, str]], List[str]]:
     """直接调用飞书多维表格原生 /clientvars 与 /records 分页 Gzip 接口，高速无损拉取全量记录"""
     host, token = _parse_feishu_url(url)
+    warnings: List[str] = []
     session = requests.Session()
     session.headers.update({
         "User-Agent": HTTP_HEADERS["User-Agent"],
@@ -935,16 +972,21 @@ def collect_feishu_base(url: str, table_tag: str, since_date: Optional[date], ma
     })
 
     print(f"[Feishu] {table_tag} 正在建立匿名会话并获取表格元数据: {url}", file=sys.stderr)
-    session.get(url, timeout=25)
+    init_resp = _http_get_with_retry(session, url, timeout=25, retries=3)
+    if init_resp.status_code >= 400:
+        raise RuntimeError(f"{table_tag} 访问飞书页面失败: HTTP {init_resp.status_code}")
     csrf = session.cookies.get("swp_csrf_token", "")
     if csrf:
         session.headers["x-csrftoken"] = csrf
 
-    cv_resp = session.get(f"{host}/space/api/v1/bitable/{token}/clientvars", timeout=25).json()
+    cv_http = _http_get_with_retry(session, f"{host}/space/api/v1/bitable/{token}/clientvars", timeout=25, retries=3)
+    if cv_http.status_code != 200:
+        raise RuntimeError(f"{table_tag} clientvars 接口异常: HTTP {cv_http.status_code}")
+    cv_resp = cv_http.json()
     tbl = _decode_gz_json((cv_resp.get("data") or {}).get("table"))
     if not isinstance(tbl, dict):
-        print(f"[Feishu] {table_tag} 未能解压表格元数据: {cv_resp.get('msg')}", file=sys.stderr)
-        return []
+        msg = cv_resp.get("msg") or f"code={cv_resp.get('code')}"
+        raise RuntimeError(f"{table_tag} 未能解压表格元数据: {msg}")
 
     table_id = (tbl.get("meta") or {}).get("id")
     view_id = tbl.get("currentView")
@@ -972,38 +1014,55 @@ def collect_feishu_base(url: str, table_tag: str, since_date: Optional[date], ma
     if isinstance(first_rm, dict):
         record_map.update(first_rm)
 
-    # 并发分页拉取全部剩余记录（每页 200 条）
+    # 并发分页拉取全部剩余记录（每页 200 条，并发降至 4 避免触发飞书限流）
     offsets = list(range(200, total_records, 200))
     print(
         f"[Feishu] {table_tag} 元数据就绪：table={table_id}, 字段={len(field_map)}, 总记录={total_records}, 需拉取分页={len(offsets)}",
         file=sys.stderr,
     )
 
-    def fetch_page(off: int) -> Dict[str, Dict[str, Any]]:
+    def fetch_page(off: int) -> Tuple[int, Dict[str, Dict[str, Any]], bool]:
         ep = f"{host}/space/api/v1/bitable/{token}/records?table_id={table_id}&view_id={view_id}&offset={off}&limit=200"
-        for attempt in range(3):
-            try:
-                r = session.get(ep, timeout=18)
-                if r.status_code == 200:
-                    rj = r.json()
-                    recs = _decode_gz_json((rj.get("data") or {}).get("records"))
-                    if isinstance(recs, dict) and isinstance(recs.get("recordMap"), dict):
-                        return recs["recordMap"]
-                time.sleep(0.4 * (attempt + 1))
-            except Exception:
-                time.sleep(0.6 * (attempt + 1))
-        return {}
+        try:
+            r = _http_get_with_retry(session, ep, timeout=20, retries=3)
+            if r.status_code == 200:
+                rj = r.json()
+                recs = _decode_gz_json((rj.get("data") or {}).get("records"))
+                if isinstance(recs, dict) and isinstance(recs.get("recordMap"), dict):
+                    return (off, recs["recordMap"], True)
+        except Exception:
+            pass
+        return (off, {}, False)
 
+    failed_offsets: List[int] = []
     if offsets and table_id and view_id:
-        with ThreadPoolExecutor(max_workers=6) as pool:
+        with ThreadPoolExecutor(max_workers=4) as pool:
             futs = [pool.submit(fetch_page, off) for off in offsets]
             for fut in as_completed(futs):
                 try:
-                    page_rm = fut.result()
-                    if page_rm:
+                    off, page_rm, ok = fut.result()
+                    if ok:
                         record_map.update(page_rm)
+                    else:
+                        failed_offsets.append(off)
                 except Exception:
                     pass
+
+        # 对失败分页做一轮串行补拉，降低瞬时抖动导致的数据缺失
+        if failed_offsets:
+            still_failed: List[int] = []
+            print(f"[Feishu] {table_tag} 补拉失败分页 {len(failed_offsets)} 页...", file=sys.stderr)
+            for off in sorted(failed_offsets):
+                time.sleep(0.6)
+                _, page_rm, ok = fetch_page(off)
+                if ok:
+                    record_map.update(page_rm)
+                else:
+                    still_failed.append(off)
+            if still_failed:
+                w = f"{table_tag} 有 {len(still_failed)}/{len(offsets)} 个分页拉取失败"
+                warnings.append(w)
+                print(f"[Feishu] 警告: {w}", file=sys.stderr)
 
     print(f"[Feishu] {table_tag} 全量拉取完成：合并原始记录 {len(record_map)} 条", file=sys.stderr)
 
@@ -1036,17 +1095,25 @@ def collect_feishu_base(url: str, table_tag: str, since_date: Optional[date], ma
         f"[Feishu] {table_tag} 日期筛选(>={since_date})与去重后保留 {len(rows)} 条有效招聘记录",
         file=sys.stderr,
     )
-    return rows
+    return rows, warnings
 
 
-def enrich_rows_from_links(rows: List[Dict[str, str]], max_workers: int = 6, max_enrich: int = 120) -> None:
-    """并发抓取招聘链接（公众号/公告/直连官网）正文，自动补充详细 JD 与缺失字段"""
+def enrich_rows_from_links(
+    rows: List[Dict[str, str]],
+    max_workers: int = 6,
+    max_enrich: int = 120,
+    time_budget_sec: int = 90,
+) -> Tuple[int, int]:
+    """并发抓取招聘链接（公众号/公告/直连官网）正文，带总耗时预算防止外链拖垮整次同步"""
     targets = [r for r in rows if r.get("投递链接") and r["投递链接"].startswith(("http://", "https://"))][:max_enrich]
     if not targets:
-        return
-    print(f"[Enrich] 开始并发抓取 {len(targets)} 条招聘链接正文...", file=sys.stderr)
+        return (0, 0)
+    print(f"[Enrich] 开始并发抓取 {len(targets)} 条招聘链接正文（时间预算 {time_budget_sec}s）...", file=sys.stderr)
+    deadline = time.monotonic() + max(10, time_budget_sec)
 
     def _enrich_one(row: Dict[str, str]) -> str:
+        if time.monotonic() >= deadline:
+            return "SKIPPED_BUDGET"
         url = row["投递链接"]
         status, page_title, pub_date_str, body = fetch_url_content_http(url, timeout=8)
         row["链接抓取状态"] = status
@@ -1094,20 +1161,25 @@ def enrich_rows_from_links(rows: List[Dict[str, str]], max_workers: int = 6, max
             except Exception:
                 pass
     print(f"[Enrich] 链接正文抓取完成：成功补充 {ok_cnt}/{len(targets)} 条", file=sys.stderr)
+    return (len(targets), ok_cnt)
 
 
 def export_csv(rows: List[Dict[str, str]], output_path: Path) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    with output_path.open("w", newline="", encoding="utf-8-sig") as f:
+    tmp_path = output_path.with_suffix(output_path.suffix + ".tmp")
+    with tmp_path.open("w", newline="", encoding="utf-8-sig") as f:
         writer = csv.DictWriter(f, fieldnames=CSV_HEADERS, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)
+    os.replace(tmp_path, output_path)
 
 
 def export_json(rows: List[Dict[str, str]], output_path: Path) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    with output_path.open("w", encoding="utf-8") as f:
+    tmp_path = output_path.with_suffix(output_path.suffix + ".tmp")
+    with tmp_path.open("w", encoding="utf-8") as f:
         json.dump(rows, f, ensure_ascii=False, indent=2)
+    os.replace(tmp_path, output_path)
 
 
 def run_single_url_extract(url: str) -> None:
@@ -1144,22 +1216,47 @@ def main() -> None:
     target_urls = args.url if args.url else DEFAULT_FEISHU_URLS
 
     all_rows: List[Dict[str, str]] = []
+    succeeded_tables = 0
+    errors: List[str] = []
     for idx, url in enumerate(target_urls, start=1):
         try:
-            part = collect_feishu_base(url, f"T{idx}", since_date, args.max_rows)
+            part, warnings = collect_feishu_base(url, f"T{idx}", since_date, args.max_rows)
             all_rows.extend(part)
+            succeeded_tables += 1
+            errors.extend(warnings)
         except Exception as e:
-            print(f"[Feishu] 采集表 T{idx} 异常: {e}", file=sys.stderr)
+            msg = f"T{idx} 采集异常: {e}"
+            errors.append(msg)
+            print(f"[Feishu] {msg}", file=sys.stderr)
 
+    enrich_attempted, enrich_ok = 0, 0
     if args.enrich_links and all_rows:
-        enrich_rows_from_links(all_rows, max_workers=6, max_enrich=args.max_enrich)
+        enrich_attempted, enrich_ok = enrich_rows_from_links(
+            all_rows, max_workers=6, max_enrich=args.max_enrich, time_budget_sec=90
+        )
 
     out_csv = Path(args.out)
-    export_csv(all_rows, out_csv)
-    if args.json_out:
-        export_json(all_rows, Path(args.json_out))
+    # 仅在至少成功采集一张表时原子写入输出文件，防止失败覆盖已有历史数据
+    if succeeded_tables > 0:
+        export_csv(all_rows, out_csv)
+        if args.json_out:
+            export_json(all_rows, Path(args.json_out))
 
-    print(f"采集完成：共导出 {len(all_rows)} 条记录 -> CSV: {out_csv} | JSON: {args.json_out}")
+    summary = {
+        "succeededTables": succeeded_tables,
+        "totalTables": len(target_urls),
+        "rowsExported": len(all_rows),
+        "enrichAttempted": enrich_attempted,
+        "enrichSucceeded": enrich_ok,
+        "errors": errors,
+    }
+    print(f"[SUMMARY] {json.dumps(summary, ensure_ascii=False)}", file=sys.stderr)
+
+    if succeeded_tables == 0:
+        print("采集失败：所有飞书数据源均未能成功拉取", file=sys.stderr)
+        sys.exit(1)
+
+    print(f"采集完成：成功 {succeeded_tables}/{len(target_urls)} 表，共导出 {len(all_rows)} 条记录 -> CSV: {out_csv} | JSON: {args.json_out}")
 
 
 if __name__ == "__main__":

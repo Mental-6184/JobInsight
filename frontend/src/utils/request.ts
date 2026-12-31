@@ -2,6 +2,7 @@ import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios'
 import { ElMessage } from 'element-plus'
 import type { ApiResult } from '@/types/api'
 import { useAuthStore } from '@/stores/auth'
+import { getOrCreateVisitorId } from '@/utils/visitor'
 
 const request = axios.create({
   baseURL: '/api/v1',
@@ -12,6 +13,10 @@ request.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   const token = sessionStorage.getItem('ji_token')
   if (token && config.headers) {
     config.headers.Authorization = `Bearer ${token}`
+  }
+  const vid = getOrCreateVisitorId()
+  if (vid && config.headers) {
+    config.headers['X-Visitor-Id'] = vid
   }
   return config
 })

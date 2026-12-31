@@ -82,6 +82,8 @@ public class SecurityConfig {
                             "/api/v1/auth/password-reset/**",
                             "/api/v1/notices/public",
                             "/api/v1/music/tracks",
+                            "/api/v1/music/tracks/*/play",
+                            "/api/v1/music/ranking",
                             "/api/v1/music/files/**",
                             "/api/v1/community/files/**",
                             "/api/v1/tree-hole/**"
@@ -91,7 +93,8 @@ public class SecurityConfig {
                     }
                     auth.requestMatchers("/actuator/**").hasAnyRole("SUPER_ADMIN", "ADMIN")
                             .requestMatchers(HttpMethod.GET, "/api/v1/stats/overview", "/api/v1/stats/company-showcase", "/api/v1/stats/ip-info").permitAll()
-                            .requestMatchers("/api/v1/admin/users/**", "/api/v1/admin/audit-logs/**", "/api/v1/admin/configs/**", "/api/v1/admin/ai/**")
+                            .requestMatchers(HttpMethod.POST, "/api/v1/stats/visit").permitAll()
+                            .requestMatchers("/api/v1/admin/users/**", "/api/v1/admin/audit-logs/**", "/api/v1/admin/configs/**", "/api/v1/admin/ai/**", "/api/v1/admin/monitor/**")
                             .hasAnyRole("SUPER_ADMIN", "ADMIN")
                             .requestMatchers("/api/v1/admin/sensitive-words/**", "/api/v1/admin/notices/**", "/api/v1/admin/music/**", "/api/v1/admin/tree-hole/**", "/api/v1/admin/interviews/**", "/api/v1/admin/campus-talks/**", "/api/v1/admin/feedbacks/**")
                             .hasAnyRole("OPERATOR", "ADMIN", "SUPER_ADMIN")

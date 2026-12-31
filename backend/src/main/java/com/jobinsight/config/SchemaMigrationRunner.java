@@ -95,6 +95,8 @@ public class SchemaMigrationRunner implements CommandLineRunner {
         migrateInterviewAndTalkTables();
         migrateWorkspaceDocTable();
         migrateJobFeedbackTable();
+        migrateTrafficTable();
+        cleanupStaleSyncLogs();
         reclassifyCompanies();
         fixAnnualSalaryOutliers();
         reparseUnparsedSalaries();
@@ -593,6 +595,21 @@ public class SchemaMigrationRunner implements CommandLineRunner {
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='前台背景音乐与歌单配置表'
                 """);
 
+        ensureTableColumn("music_track", "play_count", "BIGINT NOT NULL DEFAULT 0 COMMENT '累计播放次数'");
+
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS music_play_log (
+                  id BIGINT NOT NULL AUTO_INCREMENT,
+                  track_id BIGINT NOT NULL COMMENT '曲目ID',
+                  user_id BIGINT DEFAULT NULL COMMENT '播放用户ID',
+                  play_date DATE NOT NULL COMMENT '播放日期',
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  PRIMARY KEY (id),
+                  KEY idx_mpl_date_track (play_date, track_id),
+                  KEY idx_mpl_track (track_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='背景音乐播放明细日志表'
+                """);
+
         Integer count = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM music_track WHERE deleted = 0", Integer.class);
         if (count != null && count > 0) {
             return;
@@ -915,5 +932,34 @@ public class SchemaMigrationRunner implements CommandLineRunner {
                   KEY idx_jf_job (job_id)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='岗位纠错与用户反馈表'
                 """);
+    }
+
+    private void migrateTrafficTable() {
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS sys_daily_traffic (
+                  stat_date DATE NOT NULL COMMENT '统计日期',
+                  pv_count BIGINT NOT NULL DEFAULT 0 COMMENT '页面浏览量 PV',
+                  uv_count BIGINT NOT NULL DEFAULT 0 COMMENT '独立访客数 UV',
+                  api_requests BIGINT NOT NULL DEFAULT 0 COMMENT '业务 API 请求数',
+                  api_errors BIGINT NOT NULL DEFAULT 0 COMMENT '异常请求数(5xx)',
+                  total_latency_ms BIGINT NOT NULL DEFAULT 0 COMMENT '累计响应耗时(毫秒)',
+                  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                  PRIMARY KEY (stat_date)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='每日访问量与接口流量汇总表'
+                """);
+    }
+
+    private void cleanupStaleSyncLogs() {
+        try {
+            int fixed = jdbcTemplate.update(
+                    "UPDATE sync_task_log SET status = 'FAILED', finished_at = NOW(), " +
+                            "error_summary = CONCAT(COALESCE(error_summary, ''), '服务重启，上次同步任务中断') " +
+                            "WHERE status = 'RUNNING'");
+            if (fixed > 0) {
+                log.info("Marked {} stale RUNNING sync_task_log entries as FAILED on startup", fixed);
+            }
+        } catch (Exception ignored) {
+            // table may not exist yet on clean DB
+        }
     }
 }

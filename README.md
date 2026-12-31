@@ -58,9 +58,12 @@
 ### 5. 个人工作台、职析社区与伴学角
 - **个人求职工作台（`/user`）**：5 列 Trello 风格拖拽投递看板（待投递 → 已投递 → 笔试中 → 面试中 → 已 Offer），支持面试复盘笔记与 CSV 备份导出；32 款头像工坊（原创矢量 / 3D 萌宠 WebP / 2D 动漫）；新用户 30 秒引导向导（Onboarding）；订阅规则实时事件匹配与每日 09:00 截止提醒闭环。
 - **职析社区（`/community*`）**：MySQL 全栈三页套件（聊天广场 / 好友私聊 / 好友通讯录），挂载顶栏宽幅 Mega-Menu 与沉浸子导航；支持动态发布、晒 Offer/转发面经卡片、`Ctrl+V` 粘贴截图、表情选择、评论点赞、好友申请与 3 秒增量私聊轮询。
-- **全局伴学音乐舱 & 深夜树洞**：根组件常驻黑胶播放器（跨页切换不断线），内置 3 首免版权纯音、5 路 Web Audio 白噪音混音、番茄钟与后台 `/admin/music` 多格式音频批量上传（魔数识别 MP3/M4A/WAV/OGG/FLAC/AAC，支持 HTTP `Range`）；顶栏抽屉内置匿名心情便签墙（全栈持久化 + 敏感词治理）。
+- **全局伴学音乐舱 & 深夜树洞**：根组件常驻黑胶播放器（跨页切换不断线），内置 3 首免版权纯音、5 路 Web Audio 白噪音混音、番茄钟与后台 `/admin/music` 多格式音频批量上传（魔数识别 MP3/M4A/WAV/OGG/FLAC/AAC，支持 HTTP `Range`）；支持真实播放量累计、`/explore` **伴学热听榜 / 今日推荐**卡片一键联动播放，以及后台播放趋势与 TOP 8 排行可视化统计。顶栏抽屉内置匿名心情便签墙（全栈持久化 + 敏感词治理）。
 
-### 6. 五级权限治理与 SDL 安全加固
+### 6. 运维监控、数据同步、五级权限治理与 SDL 安全加固
+- **运行监控中心（`/admin/monitor`）**：面向管理员实时采集全站页面访问量（PV / UV、Redis Set 去重 + MySQL `sys_daily_traffic` 持久化）、用户注册增长趋势、近 30 分钟实时吞吐/耗时、热门页面排行，以及服务器 CPU / Load Avg / 内存 / 磁盘 / JVM / MySQL HikariCP / Redis 负载状态（兼容 Linux Docker 与 Windows 本地环境）。
+- **一屏概览看板 & 实时公告同步**：`/admin` 概览看板采用锁定视口一屏 2×2 弹性布局（免翻页、自适应缩放）；系统公告支持发布/编辑/撤回后本地即时更新与 `BroadcastChannel` 跨标签页实时同步，消除缓存延迟。
+- **异步高可靠飞书数据同步（`/admin/sync`）**：支持后台异步执行 + 单任务互斥防冲突（避免 Nginx 120s 超时 504），子进程独立线程排空输出防死锁，隔离临时文件防止失败覆盖历史归档；Python 采集脚本内置指数退避、`429 Retry-After` 限流重试、失败分页补拉与 90s 外链抓取时间预算，前端配套耗时展示、部分成功状态、`详情` 弹窗与一键重试。
 - **五级 RBAC 体系**：`ROLE_USER (10)` < `ROLE_PROMOTER (30)` < `ROLE_OPERATOR (50)` < `ROLE_ADMIN (80)` < `ROLE_SUPER_ADMIN (100)`。内置 `admin` 为唯一最高超级管理员，拥有任命/撤销系统管理员及全站用户治理权限（新建账号、重置密码并吊销会话、强制踢下线、解除登录锁定、档案抽屉、安全删号）。
 - **全局敏感词治理**：统一由 `SensitiveWordService` 拦截深夜树洞、面经、聊天广场、私聊及用户昵称（支持去除空格与零宽字符防绕过；管理员公告免拦截）。
 - **SDL 安全防线**：逐跳防 SSRF 校验（`SafeUrlValidator`）、AES-256-GCM 主密钥加密（`SecretCryptoUtil`）、OWASP LLM01 提示词防护（`PromptGuard`）、CSV 公式注入转义（`CsvSecurityUtil`）、Excel ZIP 炸弹拦截、Redis 登录失败锁定（5 次/15 分钟）、JWT 黑名单/时间戳实时吊销及 CSP 安全响应头。
@@ -100,8 +103,8 @@
 
 ```text
 JobInsight/
-├── backend/       # Spring Boot 3.2 后端（22 个 Controller、幂等自动迁移、AI 治理、SDL 安全与 19 项单测/集成测）
-├── frontend/      # Vue 3 + TS 前端（29 个业务视图、9 个 ui/ 弹簧微交互组件、Leaflet/ECharts 与 Vitest）
+├── backend/       # Spring Boot 3.2 后端（23 个 Controller、幂等自动迁移、系统与流量监控、AI 治理与 19 项测试）
+├── frontend/      # Vue 3 + TS 前端（30 个业务视图、9 个 ui/ 弹簧微交互组件、Leaflet/ECharts 与 Vitest）
 ├── deploy/        # 生产/开发 Docker Compose、MySQL 初始化 SQL、Redis/Nginx(含 HTTPS 模板) 与部署备份脚本
 ├── collector/     # 可选 Python 飞书多维表格采集脚本
 ├── docs/          # 系统架构、数据库设计、API 文档、部署说明、测试说明与脆弱性评估报告
@@ -189,14 +192,14 @@ bash deploy/scripts/deploy.sh
 | `/calendar` | 登录 | 校招截止日历、宣讲双选日程、`.ics` 日历导出与内推码池 |
 | `/ai` · `/resume` | 登录 | 双模式 AI Agent 工作台、多版本简历工坊与岗位诊断 |
 | `/user` | 登录 | 5 列拖拽投递看板（CSV 导出）、复盘笔记、订阅匹配、32 款头像与 IP 诊断 |
-| `/admin` · `/admin/jobs` · `/admin/interviews` · `/admin/music` · `/admin/content` · `/admin/users` · `/admin/ai` · `/admin/sync` · `/admin/audit` | 后台角色 | 概览看板、岗位/面经/音乐/公告敏感词/五级用户治理、AI 配置与审计参数 |
+| `/admin` · `/admin/monitor` · `/admin/jobs` · `/admin/interviews` · `/admin/music` · `/admin/content` · `/admin/users` · `/admin/ai` · `/admin/sync` · `/admin/audit` | 后台角色 | 一屏概览看板、运行与流量监控、岗位/面经/音乐统计/公告敏感词/五级用户治理、异步数据同步与 AI/审计参数 |
 
 ---
 
 ## 文档导航
 
 - [docs/系统架构设计.md](file:///e:/Project/JobInsight/docs/系统架构设计.md) — 模块划分、分层架构、权限模型与容器部署拓扑
-- [docs/数据库设计.md](file:///e:/Project/JobInsight/docs/数据库设计.md) — 35 张表全景清单（23 基础建表 + 12 自动迁移）、ER 关系与索引策略
+- [docs/数据库设计.md](file:///e:/Project/JobInsight/docs/数据库设计.md) — 37 张表全景清单（23 基础建表 + 14 自动迁移）、ER 关系与索引策略
 - [docs/API接口文档.md](file:///e:/Project/JobInsight/docs/API接口文档.md) — 全量 RESTful 与 SSE 接口规范、认证与限流说明
 - [docs/部署说明.md](file:///e:/Project/JobInsight/docs/部署说明.md) — 本地开发、Docker 生产编排、低内存调优、数据迁移与备份手册
 - [docs/测试说明.md](file:///e:/Project/JobInsight/docs/测试说明.md) — 后端 19 项单测/安全集成测试、前端 Vitest 与回归清单
@@ -216,3 +219,4 @@ bash deploy/scripts/deploy.sh
 - **Phase 18**：前端 TTL 缓存与滚动条治理、全站去胶囊统一、超级管理员 `ROLE_SUPER_ADMIN` 五级权限体系与全套用户治理台
 - **Phase 19**：生产部署编排加固、面经/宣讲/简历/Offer 云端入库、忘记密码、Onboarding 引导、岗位纠错/摘要复制、看板 CSV 导出、移动端抽屉导航与 404 页面
 - **Phase 20**：暖纸系弹簧微交互组件库（`components/ui/` 9 组件）、完成云服务器 Docker Compose 生产部署与全量本地数据迁移（含 2C2G 调优、国内镜像加速与 `appuser` 挂载权限实战沉淀）及全套文档更新
+- **Phase 21**：新增管理员「运行监控」页面（访问量 PV/UV、注册趋势、服务器 CPU/内存/磁盘/JVM/MySQL/Redis 实时负载与精确首屏布局）；概览看板重构为免翻页一屏 2×2 弹性布局；修复公告发布后需刷新网页才出现的问题（防缓存 + `BroadcastChannel` 跨标签页实时同步）；全面加固飞书数据同步链路（异步互斥、防死锁、临时文件隔离、429 退避重试、外链时间预算、修复深色日期框与模板下载 401）；首页 `/explore` 新增「伴学热听榜 / 今日推荐」联动播放卡片并在 `/admin/music` 上线播放统计 KPI、趋势图与 TOP 8 排行

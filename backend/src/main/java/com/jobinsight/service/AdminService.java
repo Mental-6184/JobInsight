@@ -22,10 +22,17 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 @Slf4j
 @Service
@@ -57,6 +64,14 @@ public class AdminService {
 
     private static final String LOGIN_FAIL_PREFIX = "auth:login:fail:";
     private static final int MAX_LOGIN_FAILURES = 5;
+    private static final ObjectMapper SUMMARY_MAPPER = new ObjectMapper();
+    private static final AtomicBoolean FEISHU_SYNC_RUNNING = new AtomicBoolean(false);
+    private static final ExecutorService SYNC_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "feishu-sync-worker");
+        t.setDaemon(true);
+        return t;
+    });
+    private static volatile String cachedPythonCmd = null;
 
     public Job createOrUpdateJob(Long editJobId, JobSaveDTO dto, Long operatorId, String operatorName) {
         Job saved = jobImportService.saveManualJob(editJobId, dto, operatorId, operatorName);
@@ -157,61 +172,269 @@ public class AdminService {
         return job;
     }
 
+    public SyncTaskLog startFeishuCrawlerSyncAsync(String sinceDate, boolean enrichLinks, int maxEnrich, String operatorName) {
+        String effectiveSince = normalizeSinceDate(sinceDate);
+        int safeMaxEnrich = enrichLinks ? Math.max(0, Math.min(maxEnrich, 150)) : 0;
+
+        if (!FEISHU_SYNC_RUNNING.compareAndSet(false, true)) {
+            throw new BusinessException(409, "已有飞书同步任务正在执行中，请等待当前任务完成后再试");
+        }
+
+        SyncTaskLog taskLog = createRunningSyncLog(
+                "FEISHU_WEB",
+                "飞书多维表格爬虫同步(>=" + effectiveSince + ")",
+                "MANUAL",
+                operatorName
+        );
+        SYNC_EXECUTOR.submit(() -> {
+            try {
+                executeFeishuCrawlerSync(taskLog, effectiveSince, enrichLinks, safeMaxEnrich);
+            } finally {
+                FEISHU_SYNC_RUNNING.set(false);
+            }
+        });
+        return taskLog;
+    }
+
     public SyncTaskLog runFeishuCrawlerSync(String sinceDate, boolean enrichLinks, String triggerType, String operatorName) {
-        String effectiveSince = StringUtils.hasText(sinceDate) ? sinceDate.trim() : "2026-10-01";
+        return runFeishuCrawlerSync(sinceDate, enrichLinks, 60, triggerType, operatorName);
+    }
+
+    public SyncTaskLog runFeishuCrawlerSync(String sinceDate, boolean enrichLinks, int maxEnrich, String triggerType, String operatorName) {
+        String effectiveSince = normalizeSinceDate(sinceDate);
+        int safeMaxEnrich = enrichLinks ? Math.max(0, Math.min(maxEnrich, 150)) : 0;
+
+        if (!FEISHU_SYNC_RUNNING.compareAndSet(false, true)) {
+            throw new BusinessException(409, "已有飞书同步任务正在执行中，请等待当前任务完成后再试");
+        }
+        try {
+            SyncTaskLog taskLog = createRunningSyncLog(
+                    "FEISHU_WEB",
+                    "飞书多维表格爬虫同步(>=" + effectiveSince + ")",
+                    triggerType,
+                    operatorName
+            );
+            return executeFeishuCrawlerSync(taskLog, effectiveSince, enrichLinks, safeMaxEnrich);
+        } finally {
+            FEISHU_SYNC_RUNNING.set(false);
+        }
+    }
+
+    private String normalizeSinceDate(String sinceDate) {
+        if (StringUtils.hasText(sinceDate) && sinceDate.trim().matches("^\\d{4}-\\d{2}-\\d{2}$")) {
+            return sinceDate.trim();
+        }
+        return "2026-10-01";
+    }
+
+    private SyncTaskLog createRunningSyncLog(String sourceType, String sourceName, String triggerType, String operatorName) {
+        SyncTaskLog taskLog = new SyncTaskLog();
+        taskLog.setSourceType(sourceType);
+        taskLog.setSourceName(sourceName);
+        taskLog.setTriggerType(triggerType);
+        taskLog.setTriggeredBy(operatorName);
+        taskLog.setStatus("RUNNING");
+        taskLog.setTotalRead(0);
+        taskLog.setInsertedCount(0);
+        taskLog.setUpdatedCount(0);
+        taskLog.setInvalidatedCount(0);
+        taskLog.setFailedCount(0);
+        taskLog.setStartedAt(LocalDateTime.now());
+        syncTaskLogMapper.insert(taskLog);
+        return taskLog;
+    }
+
+    private void markSyncFailed(SyncTaskLog taskLog, String reason) {
+        taskLog.setStatus("FAILED");
+        taskLog.setFinishedAt(LocalDateTime.now());
+        if (taskLog.getStartedAt() != null) {
+            taskLog.setDurationMs(Math.max(0L, Duration.between(taskLog.getStartedAt(), taskLog.getFinishedAt()).toMillis()));
+        }
+        String clean = reason == null ? "未知错误" : reason.trim().replaceAll("\\s+", " ");
+        taskLog.setErrorSummary(clean.length() > 1900 ? clean.substring(0, 1900) : clean);
+        syncTaskLogMapper.updateById(taskLog);
+    }
+
+    private String resolvePythonExecutable() {
+        if (cachedPythonCmd != null) {
+            return cachedPythonCmd;
+        }
+        List<String> candidates = new ArrayList<>();
+        String envPy = System.getenv("FEISHU_PYTHON");
+        if (StringUtils.hasText(envPy)) candidates.add(envPy.trim());
+        candidates.add("python3");
+        candidates.add("python");
+        candidates.add("py");
+
+        for (String bin : candidates) {
+            try {
+                Process p = new ProcessBuilder(bin, "--version").redirectErrorStream(true).start();
+                boolean ok = p.waitFor(5, TimeUnit.SECONDS);
+                if (ok && p.exitValue() == 0) {
+                    cachedPythonCmd = bin;
+                    return bin;
+                }
+                if (!ok) p.destroyForcibly();
+            } catch (Exception ignored) {
+                // try next candidate
+            }
+        }
+        return null;
+    }
+
+    private SyncTaskLog executeFeishuCrawlerSync(SyncTaskLog taskLog, String effectiveSince, boolean enrichLinks, int maxEnrich) {
         Path script = urlContentExtractorService.resolveCollectorScript();
         if (script == null) {
-            throw new BusinessException("未找到 collector/feishu_collector.py 采集脚本");
+            markSyncFailed(taskLog, "未找到采集脚本 collector/feishu_collector.py（可设置环境变量 FEISHU_COLLECTOR_SCRIPT）");
+            auditLogService.record("SYNC", "FEISHU_CRAWLER", "sync_task_log", String.valueOf(taskLog.getId()), "collector script missing", "FAIL");
+            return taskLog;
         }
+        String pythonCmd = resolvePythonExecutable();
+        if (pythonCmd == null) {
+            markSyncFailed(taskLog, "当前运行环境未安装 Python（需安装 python3 并安装 requests/beautifulsoup4）");
+            auditLogService.record("SYNC", "FEISHU_CRAWLER", "sync_task_log", String.valueOf(taskLog.getId()), "python not found", "FAIL");
+            return taskLog;
+        }
+
         Path outDir = script.getParent().resolve("output");
-        Path jsonOut = outDir.resolve("feishu_oct_2026_jobs.json");
-        Path csvOut = outDir.resolve("feishu_jobs.csv");
+        Path tmpDir = outDir.resolve("tmp");
+        String runTag = taskLog.getId() + "_" + UUID.randomUUID().toString().substring(0, 8);
+        Path tmpJson = tmpDir.resolve("feishu_sync_" + runTag + ".json");
+        Path tmpCsv = tmpDir.resolve("feishu_sync_" + runTag + ".csv");
+        Path archiveJson = outDir.resolve("feishu_oct_2026_jobs.json");
+        Path archiveCsv = outDir.resolve("feishu_jobs.csv");
 
         List<String> cmd = new ArrayList<>(List.of(
-                "python", script.toString(),
+                pythonCmd, script.toString(),
                 "--since", effectiveSince,
-                "--out", csvOut.toString(),
-                "--json-out", jsonOut.toString()
+                "--out", tmpCsv.toString(),
+                "--json-out", tmpJson.toString()
         ));
-        if (enrichLinks) {
+        if (enrichLinks && maxEnrich > 0) {
             cmd.add("--enrich-links");
             cmd.add("--max-enrich");
-            cmd.add("60");
+            cmd.add(String.valueOf(maxEnrich));
         }
 
-        StringBuilder stderrLog = new StringBuilder();
+        StringBuilder outputLog = new StringBuilder();
         try {
+            Files.createDirectories(tmpDir);
             ProcessBuilder pb = new ProcessBuilder(cmd);
             pb.redirectErrorStream(true);
             Process proc = pb.start();
-            try (BufferedReader br = new BufferedReader(new InputStreamReader(proc.getInputStream(), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = br.readLine()) != null) {
-                    if (stderrLog.length() < 1500) {
-                        stderrLog.append(line).append("\n");
+
+            // 使用独立线程实时排空 stdout/stderr，彻底杜绝缓冲区满或 readLine() 死锁导致超时失效
+            Thread readerThread = new Thread(() -> {
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(proc.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) {
+                        synchronized (outputLog) {
+                            if (outputLog.length() < 6000) {
+                                outputLog.append(line).append("\n");
+                            } else if (line.contains("[SUMMARY]") || line.contains("异常") || line.contains("失败") || line.contains("警告")) {
+                                outputLog.append(line).append("\n");
+                            }
+                        }
                     }
+                } catch (Exception ignored) {
+                    // process destroyed or stream closed
                 }
-            }
+            }, "feishu-sync-log-" + taskLog.getId());
+            readerThread.setDaemon(true);
+            readerThread.start();
+
             boolean finished = proc.waitFor(240, TimeUnit.SECONDS);
             if (!finished) {
                 proc.destroyForcibly();
-                throw new BusinessException("飞书爬虫同步超时（超过 240 秒），请稍后重试或关闭外链深度抓取后同步");
+                readerThread.join(1500);
+                markSyncFailed(taskLog, "飞书爬虫同步超时（超过 240 秒）。建议调小外链抓取数量或关闭外链抓取后重试。");
+                auditLogService.record("SYNC", "FEISHU_CRAWLER", "sync_task_log", String.valueOf(taskLog.getId()), "timeout 240s", "FAIL");
+                return taskLog;
             }
-            if (!Files.exists(jsonOut)) {
-                throw new BusinessException("飞书采集脚本未生成输出文件：" + stderrLog);
+            readerThread.join(3000);
+
+            String logSnapshot;
+            synchronized (outputLog) {
+                logSnapshot = outputLog.toString().trim();
             }
-            List<JobImportRow> rows = jobImportService.parseJsonFile(jsonOut);
-            SyncTaskLog result = jobImportService.processImportRows(
-                    rows, "FEISHU_WEB", "飞书多维表格爬虫同步(>=" + effectiveSince + ")", triggerType, operatorName);
+            int exitCode = proc.exitValue();
+            String summaryWarning = extractSummaryWarning(logSnapshot);
+
+            if (exitCode != 0) {
+                String snippet = logSnapshot.length() > 600 ? logSnapshot.substring(logSnapshot.length() - 600) : logSnapshot;
+                markSyncFailed(taskLog, "采集脚本异常退出(code=" + exitCode + ")：" + (StringUtils.hasText(snippet) ? snippet : "无错误输出"));
+                auditLogService.record("SYNC", "FEISHU_CRAWLER", "sync_task_log", String.valueOf(taskLog.getId()), "exit=" + exitCode, "FAIL");
+                return taskLog;
+            }
+            if (!Files.exists(tmpJson)) {
+                markSyncFailed(taskLog, "飞书采集脚本未生成本次临时输出文件（拒绝使用历史旧缓存）：" + logSnapshot);
+                auditLogService.record("SYNC", "FEISHU_CRAWLER", "sync_task_log", String.valueOf(taskLog.getId()), "output missing", "FAIL");
+                return taskLog;
+            }
+
+            List<JobImportRow> rows = jobImportService.parseJsonFile(tmpJson);
+            if (!rows.isEmpty()) {
+                try {
+                    Files.copy(tmpJson, archiveJson, StandardCopyOption.REPLACE_EXISTING);
+                    if (Files.exists(tmpCsv)) {
+                        Files.copy(tmpCsv, archiveCsv, StandardCopyOption.REPLACE_EXISTING);
+                    }
+                } catch (Exception ignored) {
+                    // 归档备份失败不影响入库
+                }
+            }
+
+            if (rows.isEmpty() && StringUtils.hasText(summaryWarning)) {
+                markSyncFailed(taskLog, "未采集到有效岗位记录：" + summaryWarning);
+                auditLogService.record("SYNC", "FEISHU_CRAWLER", "sync_task_log", String.valueOf(taskLog.getId()), "empty rows with warning", "FAIL");
+                return taskLog;
+            }
+
+            SyncTaskLog result = jobImportService.importRowsIntoExistingLog(
+                    taskLog, rows, "FEISHU_WEB", taskLog.getSourceName(), summaryWarning);
             auditLogService.record("SYNC", "FEISHU_CRAWLER", "sync_task_log", String.valueOf(result.getId()),
-                    "since=" + effectiveSince + ", total=" + result.getTotalRead() + ", inserted=" + result.getInsertedCount(), "SUCCESS");
+                    "since=" + effectiveSince + ", status=" + result.getStatus() + ", total=" + result.getTotalRead() + ", inserted=" + result.getInsertedCount(),
+                    "FAILED".equals(result.getStatus()) ? "FAIL" : "SUCCESS");
             return result;
-        } catch (BusinessException e) {
-            throw e;
         } catch (Exception ex) {
             log.error("Feishu crawler sync failed", ex);
-            throw new BusinessException("执行飞书爬虫同步失败: " + ex.getMessage());
+            markSyncFailed(taskLog, "执行飞书爬虫同步失败: " + ex.getMessage());
+            auditLogService.record("SYNC", "FEISHU_CRAWLER", "sync_task_log", String.valueOf(taskLog.getId()), ex.getMessage(), "FAIL");
+            return taskLog;
+        } finally {
+            try { Files.deleteIfExists(tmpJson); } catch (Exception ignored) {}
+            try { Files.deleteIfExists(tmpCsv); } catch (Exception ignored) {}
         }
+    }
+
+    private String extractSummaryWarning(String logSnapshot) {
+        if (!StringUtils.hasText(logSnapshot)) return null;
+        String[] lines = logSnapshot.split("\\r?\\n");
+        for (int i = lines.length - 1; i >= 0; i--) {
+            String line = lines[i].trim();
+            int idx = line.indexOf("[SUMMARY]");
+            if (idx >= 0) {
+                try {
+                    String json = line.substring(idx + "[SUMMARY]".length()).trim();
+                    JsonNode node = SUMMARY_MAPPER.readTree(json);
+                    int okTables = node.path("succeededTables").asInt(0);
+                    int totalTables = node.path("totalTables").asInt(0);
+                    JsonNode errs = node.path("errors");
+                    List<String> msgs = new ArrayList<>();
+                    if (errs.isArray() && errs.size() > 0) {
+                        for (JsonNode e : errs) {
+                            msgs.add(e.asText());
+                        }
+                    }
+                    if (okTables < totalTables || !msgs.isEmpty()) {
+                        return "飞书表成功 " + okTables + "/" + totalTables + "；" + String.join(" | ", msgs);
+                    }
+                } catch (Exception ignored) {
+                    // ignore malformed summary line
+                }
+            }
+        }
+        return null;
     }
 
     public void updateJobAuditAndStatus(Long jobId, String auditStatus, String status) {
@@ -236,16 +459,20 @@ public class AdminService {
         DataSourceAdapter adapter = dataSourceAdapters.stream().findFirst().orElse(null);
         if (adapter != null && adapter.isConfigured()) {
             List<JobImportRow> rows = adapter.fetchJobs();
-            return jobImportService.processImportRows(rows, adapter.getSourceType(), adapter.getSourceName(), triggerType, operatorName);
+            if (!rows.isEmpty()) {
+                return jobImportService.processImportRows(rows, adapter.getSourceType(), adapter.getSourceName(), triggerType, operatorName);
+            }
         }
-        // 未配置飞书 OpenAPI 时，自动无缝回退至 Python 飞书多维表格爬虫同步（2026-10-01 至今）
-        return runFeishuCrawlerSync("2026-10-01", true, triggerType, operatorName);
+        // 未配置飞书 OpenAPI 或未拉取到记录时，自动无缝回退至 Python 飞书多维表格爬虫同步（2026-10-01 至今）
+        return runFeishuCrawlerSync("2026-10-01", true, 60, triggerType, operatorName);
     }
 
     public PageResult<SyncTaskLog> listSyncLogs(int page, int size) {
         Page<SyncTaskLog> p = syncTaskLogMapper.selectPage(
                 new Page<>(Math.max(page, 1), Math.min(size, 50)),
-                new LambdaQueryWrapper<SyncTaskLog>().orderByDesc(SyncTaskLog::getStartedAt));
+                new LambdaQueryWrapper<SyncTaskLog>()
+                        .orderByDesc(SyncTaskLog::getStartedAt)
+                        .orderByDesc(SyncTaskLog::getId));
         return PageResult.of(p);
     }
 
@@ -272,19 +499,30 @@ public class AdminService {
     }
 
     public List<SystemNotice> listAllNotices() {
-        return noticeMapper.selectList(new LambdaQueryWrapper<SystemNotice>().orderByDesc(SystemNotice::getCreatedAt));
+        return noticeMapper.selectList(new LambdaQueryWrapper<SystemNotice>()
+                .orderByDesc(SystemNotice::getCreatedAt)
+                .orderByDesc(SystemNotice::getId));
     }
 
     public List<SystemNotice> listPublicNotices() {
         return noticeMapper.selectList(new LambdaQueryWrapper<SystemNotice>()
                 .eq(SystemNotice::getStatus, "PUBLISHED")
                 .orderByDesc(SystemNotice::getPublishedAt)
+                .orderByDesc(SystemNotice::getId)
                 .last("LIMIT 10"));
     }
 
     public SystemNotice saveNotice(SystemNotice notice, Long operatorId) {
         if (!StringUtils.hasText(notice.getTitle()) || !StringUtils.hasText(notice.getContent())) {
             throw new BusinessException("公告标题和内容不能为空");
+        }
+        notice.setTitle(notice.getTitle().trim());
+        notice.setContent(notice.getContent().trim());
+        if (!StringUtils.hasText(notice.getNoticeType())) {
+            notice.setNoticeType("INFO");
+        }
+        if (!StringUtils.hasText(notice.getStatus())) {
+            notice.setStatus("PUBLISHED");
         }
         notice.setPublishedBy(operatorId);
         if ("PUBLISHED".equals(notice.getStatus()) && notice.getPublishedAt() == null) {

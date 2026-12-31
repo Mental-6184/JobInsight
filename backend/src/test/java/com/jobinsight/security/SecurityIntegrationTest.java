@@ -2,6 +2,7 @@ package com.jobinsight.security;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jobinsight.controller.AdminController;
+import com.jobinsight.controller.MonitorController;
 import com.jobinsight.controller.StatsController;
 import com.jobinsight.dto.LoginRequest;
 import com.jobinsight.entity.SubscriptionRule;
@@ -16,6 +17,8 @@ import com.jobinsight.service.JobService;
 import com.jobinsight.service.SecurityTelemetryService;
 import com.jobinsight.service.StatsService;
 import com.jobinsight.service.SubscriptionService;
+import com.jobinsight.service.SystemMonitorService;
+import com.jobinsight.service.TrafficMetricsService;
 import com.jobinsight.service.etl.JobImportService;
 import com.jobinsight.service.etl.UrlContentExtractorService;
 import com.jobinsight.vo.SecurityTelemetryVO;
@@ -46,6 +49,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /**
@@ -60,6 +64,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ContextConfiguration(classes = {
         StatsController.class,
         AdminController.class,
+        MonitorController.class,
         SecurityConfig.class,
         JwtAuthenticationFilter.class,
         TraceIdFilter.class,
@@ -152,6 +157,19 @@ class SecurityIntegrationTest {
                 }
             };
         }
+        @Bean @Primary TrafficMetricsService trafficMetricsService() {
+            return new TrafficMetricsService(null, null) {
+                @Override public void recordPageVisit(String rawPath, String visitorId, jakarta.servlet.http.HttpServletRequest request) {}
+                @Override public Map<String, Object> getTrafficStats(int days) { return Map.of("todayPv", 0); }
+                @Override public Map<String, Object> getRegistrationStats(int days) { return Map.of("totalUsers", 1); }
+                @Override public Map<String, Object> getSummarySnapshot() { return Map.of("totalUsers", 1, "todayPv", 0, "todayUv", 0); }
+            };
+        }
+        @Bean @Primary SystemMonitorService systemMonitorService() {
+            return new SystemMonitorService(null, null, null, new MockEnvironment()) {
+                @Override public Map<String, Object> getServerMetrics() { return Map.of("status", "UP"); }
+            };
+        }
     }
 
     @Autowired private MockMvc mockMvc;
@@ -183,6 +201,14 @@ class SecurityIntegrationTest {
 
         mockMvc.perform(get("/api/v1/admin/users"))
                 .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/api/v1/admin/monitor/overview"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/v1/stats/visit")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"path\":\"/\"}"))
+                .andExpect(status().isOk());
     }
 
     @Test
@@ -208,6 +234,14 @@ class SecurityIntegrationTest {
                 .andExpect(status().isForbidden());
 
         mockMvc.perform(get("/api/v1/admin/ai/usage")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/admin/monitor/overview")
+                        .header("Authorization", "Bearer " + opToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/v1/admin/monitor/overview")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk());
     }

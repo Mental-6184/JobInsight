@@ -140,13 +140,18 @@ public class AdminController {
         return Result.success(adminService.triggerSync("MANUAL", SecurityUtils.getCurrentUser().getUsername()));
     }
 
-    @Operation(summary = "一键运行 Python 飞书多维表格爬虫同步（支持指定起始发布日期与外链抓取）")
+    @Operation(summary = "一键运行 Python 飞书多维表格爬虫同步（默认异步后台执行，防 Nginx 120s 超时）")
     @PostMapping("/sync/feishu-crawler")
     public Result<SyncTaskLog> runFeishuCrawler(
             @RequestParam(defaultValue = "2026-10-01") String sinceDate,
-            @RequestParam(defaultValue = "true") boolean enrichLinks) {
-        return Result.success(adminService.runFeishuCrawlerSync(
-                sinceDate, enrichLinks, "MANUAL", SecurityUtils.getCurrentUser().getUsername()));
+            @RequestParam(defaultValue = "true") boolean enrichLinks,
+            @RequestParam(defaultValue = "60") int maxEnrich,
+            @RequestParam(defaultValue = "true") boolean async) {
+        String operator = SecurityUtils.getCurrentUser().getUsername();
+        if (async) {
+            return Result.success(adminService.startFeishuCrawlerSyncAsync(sinceDate, enrichLinks, maxEnrich, operator));
+        }
+        return Result.success(adminService.runFeishuCrawlerSync(sinceDate, enrichLinks, maxEnrich, "MANUAL", operator));
     }
 
     @Operation(summary = "查询同步任务日志")

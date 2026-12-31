@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
+import { reportPageVisit } from '@/utils/visitor'
 
 const routes: RouteRecordRaw[] = [
   {
@@ -136,7 +137,18 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/layouts/AdminLayout.vue'),
     meta: { requiresAuth: true, requiresConsole: true },
     children: [
-      { path: '', name: 'AdminDashboard', component: () => import('@/views/admin/AdminDashboardView.vue'), meta: { title: '后台概览 - JobInsight' } },
+      {
+        path: '',
+        name: 'AdminDashboard',
+        component: () => import('@/views/admin/AdminDashboardView.vue'),
+        meta: { title: '后台概览 - JobInsight', fitViewport: true }
+      },
+      {
+        path: 'monitor',
+        name: 'AdminMonitor',
+        component: () => import('@/views/admin/AdminMonitorView.vue'),
+        meta: { title: '运行与流量监控 - JobInsight', requiresAdmin: true }
+      },
       { path: 'jobs', name: 'AdminJobs', component: () => import('@/views/admin/AdminJobManageView.vue'), meta: { title: '岗位管理 - JobInsight' } },
       { path: 'sync', name: 'AdminSync', component: () => import('@/views/admin/AdminImportSyncView.vue'), meta: { title: '数据同步 - JobInsight' } },
       { path: 'interviews', name: 'AdminInterviews', component: () => import('@/views/admin/AdminInterviewManageView.vue'), meta: { title: '面经管理 - JobInsight', requiresOperator: true } },
@@ -203,6 +215,17 @@ router.beforeEach((to, _from, next) => {
     return
   }
   next()
+})
+
+let lastVisitedPath = ''
+let lastVisitedAt = 0
+router.afterEach((to) => {
+  if (to.path.startsWith('/admin')) return
+  const now = Date.now()
+  if (to.path === lastVisitedPath && now - lastVisitedAt < 3000) return
+  lastVisitedPath = to.path
+  lastVisitedAt = now
+  reportPageVisit(to.path)
 })
 
 export default router

@@ -47,13 +47,22 @@ export function adminTriggerSyncApi() {
   return request.post<ApiResult<SyncTaskLog>>('/admin/sync/trigger', null, { timeout: 240000 }).then((r) => r.data.data)
 }
 
-export function adminRunFeishuCrawlerApi(sinceDate = '2026-10-01', enrichLinks = true) {
+export function adminRunFeishuCrawlerApi(
+  sinceDate = '2026-10-01',
+  enrichLinks = true,
+  maxEnrich = 60,
+  asyncMode = true
+) {
   return request
     .post<ApiResult<SyncTaskLog>>('/admin/sync/feishu-crawler', null, {
-      params: { sinceDate, enrichLinks },
-      timeout: 240000
+      params: { sinceDate, enrichLinks, maxEnrich, async: asyncMode },
+      timeout: asyncMode ? 30000 : 240000
     })
     .then((r) => r.data.data)
+}
+
+export function adminDownloadTemplateApi() {
+  return request.get('/admin/jobs/template', { responseType: 'blob', timeout: 30000 }).then((r) => r.data as Blob)
 }
 
 export function adminListSyncLogsApi(page = 1, size = 20) {
@@ -76,16 +85,183 @@ export function adminDeleteSensitiveWordApi(id: number) {
   return request.delete<ApiResult<void>>(`/admin/sensitive-words/${id}`)
 }
 
+export interface NoticeRecord {
+  id: number
+  title: string
+  content: string
+  noticeType: string
+  status: string
+  publishedAt?: string
+  createdAt?: string
+}
+
 export function adminListNoticesApi() {
-  return request.get<ApiResult<Array<{ id: number; title: string; content: string; noticeType: string; status: string; publishedAt: string }>>>('/admin/notices').then((r) => r.data.data)
+  return request.get<ApiResult<NoticeRecord[]>>('/admin/notices', { params: { _t: Date.now() } }).then((r) => r.data.data)
 }
 
 export function adminSaveNoticeApi(data: Record<string, unknown>) {
-  return request.post<ApiResult<unknown>>('/admin/notices', data)
+  return request.post<ApiResult<NoticeRecord>>('/admin/notices', data).then((r) => r.data.data)
 }
 
 export function adminDeleteNoticeApi(id: number) {
   return request.delete<ApiResult<void>>(`/admin/notices/${id}`)
+}
+
+export interface MonitorSummaryVO {
+  totalUsers: number
+  todayNewUsers: number
+  todayPv: number
+  todayUv: number
+  todayApiRequests: number
+  onlineUsers15m: number
+  realtimeQps: number
+}
+
+export interface MonitorOverviewVO {
+  collectedAt: string
+  server: {
+    cpu: {
+      cores: number
+      systemUsagePct: number
+      processUsagePct: number
+      loadAvg1m: number
+      loadAvg5m: number
+      loadAvg15m: number
+      loadAvgSupported: boolean
+    }
+    memory: {
+      totalMb: number
+      usedMb: number
+      freeMb: number
+      usagePct: number
+    }
+    disk: {
+      mount: string
+      totalGb: number
+      usedGb: number
+      freeGb: number
+      usagePct: number
+    }
+    jvm: {
+      version: string
+      vendor: string
+      name: string
+      heapUsedMb: number
+      heapCommittedMb: number
+      heapMaxMb: number
+      heapUsagePct: number
+      nonHeapUsedMb: number
+      threadCount: number
+      peakThreadCount: number
+      daemonThreadCount: number
+      gcCount: number
+      gcTimeMs: number
+      uptimeSeconds: number
+      startTime: string
+    }
+    host: {
+      hostname: string
+      osName: string
+      osVersion: string
+      osArch: string
+      activeProfile: string
+      serverPort: number
+      serverTime: string
+      timezone: string
+    }
+    mysql: {
+      status: string
+      latencyMs: number
+      version?: string
+      dbSizeMb: number
+      tableCount: number
+      poolMax?: number
+      poolActive?: number
+      poolIdle?: number
+      poolTotal?: number
+      poolAwaiting?: number
+    }
+    redis: {
+      status: string
+      latencyMs: number
+      version?: string
+      totalKeys: number
+      usedMemoryHuman?: string
+      connectedClients?: number
+      uptimeDays?: number
+      opsPerSec?: number
+    }
+  }
+  traffic: {
+    days: number
+    todayPv: number
+    todayUv: number
+    todayApiRequests: number
+    todayApiErrors: number
+    todayAvgLatencyMs: number
+    periodPv: number
+    periodUvSum: number
+    periodApiRequests: number
+    periodApiErrors: number
+    totalPv: number
+    totalApiRequests: number
+    trackingSince: string
+    onlineUsers15m: number
+    realtimeQps: number
+    dailyTrend: Array<{
+      date: string
+      pv: number
+      uv: number
+      apiRequests: number
+      apiErrors: number
+      avgLatencyMs: number
+    }>
+    realtimeTrend: Array<{
+      time: string
+      requests: number
+      errors: number
+      avgLatencyMs: number
+    }>
+    topPages: Array<{
+      path: string
+      label: string
+      count: number
+    }>
+  }
+  registration: {
+    totalUsers: number
+    activeUsers: number
+    todayNewUsers: number
+    weekNewUsers: number
+    monthNewUsers: number
+    dailyTrend: Array<{
+      date: string
+      count: number
+      cumulative: number
+    }>
+    roleDistribution: Array<{
+      roleCode: string
+      roleName: string
+      value: number
+    }>
+    recentUsers: Array<{
+      id: number
+      username: string
+      nickname: string
+      emailMasked: string
+      status: number
+      role: string
+      createdAt: string
+    }>
+  }
+}
+
+export function adminGetMonitorOverviewApi(days = 14) {
+  return request.get<ApiResult<MonitorOverviewVO>>('/admin/monitor/overview', { params: { days, _t: Date.now() } }).then((r) => r.data.data)
+}
+
+export function adminGetMonitorSummaryApi() {
+  return request.get<ApiResult<MonitorSummaryVO>>('/admin/monitor/summary', { params: { _t: Date.now() } }).then((r) => r.data.data)
 }
 
 export interface AdminUserItem {

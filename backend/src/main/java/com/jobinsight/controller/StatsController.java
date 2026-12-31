@@ -5,6 +5,7 @@ import com.jobinsight.security.RateLimit;
 import com.jobinsight.service.GeoService;
 import com.jobinsight.service.SecurityTelemetryService;
 import com.jobinsight.service.StatsService;
+import com.jobinsight.service.TrafficMetricsService;
 import com.jobinsight.vo.SecurityTelemetryVO;
 import com.jobinsight.vo.StatsDashboardVO;
 import com.jobinsight.vo.StatsOverviewVO;
@@ -13,6 +14,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -29,6 +32,21 @@ public class StatsController {
     private final StatsService statsService;
     private final GeoService geoService;
     private final SecurityTelemetryService securityTelemetryService;
+    private final TrafficMetricsService trafficMetricsService;
+
+    @Operation(summary = "上报前台页面访问埋点（轻量匿名 PV/UV 统计）")
+    @RateLimit(maxRequests = 120, windowSeconds = 60, keyPrefix = "rl:stats:visit")
+    @PostMapping("/visit")
+    public Result<Void> recordVisit(
+            @RequestBody(required = false) Map<String, String> body,
+            HttpServletRequest request) {
+        String path = body != null ? body.getOrDefault("path", "/") : "/";
+        String visitorId = body != null && body.get("visitorId") != null
+                ? body.get("visitorId")
+                : request.getHeader("X-Visitor-Id");
+        trafficMetricsService.recordPageVisit(path, visitorId, request);
+        return Result.success();
+    }
 
     @Operation(summary = "检测当前访问者出口 IP、地理位置与运营商信息")
     @GetMapping("/ip-info")

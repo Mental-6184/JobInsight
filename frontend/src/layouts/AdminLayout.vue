@@ -11,7 +11,8 @@ import {
   Lock,
   Back,
   ChatLineSquare,
-  Headset
+  Headset,
+  Monitor
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import BrandLogo from '@/components/BrandLogo.vue'
@@ -34,6 +35,7 @@ const navGroups = computed(() => [
     title: '数据与岗位',
     items: [
       { path: '/admin', label: '概览看板', icon: DataAnalysis, visible: true },
+      { path: '/admin/monitor', label: '运行监控', icon: Monitor, visible: authStore.isAdmin },
       { path: '/admin/jobs', label: '岗位管理', icon: Briefcase, visible: true },
       { path: '/admin/sync', label: '数据同步', icon: Refresh, visible: true }
     ].filter((i) => i.visible)
@@ -115,8 +117,8 @@ const currentSectionLabel = computed(() => {
         </div>
       </header>
 
-      <main class="admin-main">
-        <div class="admin-main-inner">
+      <main class="admin-main" :class="{ 'fit-viewport': Boolean(route.meta.fitViewport) }">
+        <div class="admin-main-inner" :class="{ 'fit-viewport': Boolean(route.meta.fitViewport) }">
           <router-view v-slot="{ Component }">
             <transition name="ji-page" mode="out-in">
               <component :is="Component" />
@@ -138,20 +140,20 @@ const currentSectionLabel = computed(() => {
   position: sticky;
   top: 0;
   height: 100vh;
-  width: 236px;
+  width: 232px;
   flex-shrink: 0;
   background: var(--ji-surface);
   border-right: 1px solid var(--ji-border);
-  padding: 20px 14px;
+  padding: 14px 12px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 12px;
 }
 .aside-brand {
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 4px 10px 16px;
+  gap: 10px;
+  padding: 2px 8px 12px;
   border-bottom: 1px solid var(--ji-border);
   cursor: pointer;
 }
@@ -173,18 +175,18 @@ const currentSectionLabel = computed(() => {
 .aside-nav {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 10px;
   flex: 1;
   overflow-y: auto;
 }
 .nav-group {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 .nav-group-title {
-  padding: 0 12px 6px;
-  font-size: 11.5px;
+  padding: 0 10px 4px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.06em;
   color: var(--ji-text-tertiary);
@@ -194,13 +196,13 @@ const currentSectionLabel = computed(() => {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: 9px;
+  padding: 7.5px 11px;
   border: 0;
   border-radius: 6px;
   background: transparent;
   color: var(--ji-text-secondary);
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 500;
   cursor: pointer;
   text-align: left;
@@ -322,7 +324,7 @@ const currentSectionLabel = computed(() => {
   font-weight: 600;
 }
 .admin-main {
-  padding: 32px 40px 64px;
+  padding: 18px 32px 48px;
   min-width: 0;
   max-width: 100%;
   overflow-x: hidden;
@@ -330,5 +332,31 @@ const currentSectionLabel = computed(() => {
 .admin-main-inner {
   max-width: 1440px;
   margin: 0 auto;
+}
+.admin-main.fit-viewport {
+  height: calc(100vh - 64px);
+  height: calc(100dvh - 64px);
+  padding: 16px 28px 18px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.admin-main-inner.fit-viewport {
+  width: 100%;
+  max-width: 1520px;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+@media (max-width: 1024px), (max-height: 600px) {
+  .admin-main.fit-viewport {
+    height: auto;
+    overflow: visible;
+    padding: 18px 20px 36px;
+  }
+  .admin-main-inner.fit-viewport {
+    height: auto;
+  }
 }
 </style>

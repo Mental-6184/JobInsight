@@ -1,18 +1,41 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
-import { Plus, Upload, Delete, Edit, VideoPlay, VideoPause } from '@element-plus/icons-vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import * as echarts from '@/utils/echarts'
+import { JI_CHART_COLORS, JI_CHART_PALETTE, warmAxisLabel, warmSplitLine, warmTooltip } from '@/utils/echartsTheme'
+import {
+  Plus,
+  Upload,
+  Delete,
+  Edit,
+  VideoPlay,
+  VideoPause,
+  Headset,
+  TrendCharts,
+  User,
+  Star,
+  CircleCheck,
+  Refresh
+} from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   createMusicTrackApi,
   deleteMusicTrackApi,
+  getAdminMusicStatsApi,
   getAdminMusicTracksApi,
   updateMusicTrackApi,
   uploadMusicMp3Api
 } from '@/api/music'
-import type { MusicCategory, MusicTrack } from '@/types/api'
+import type { MusicAdminStatsVO, MusicCategory, MusicTrack } from '@/types/api'
 
 const tracks = ref<MusicTrack[]>([])
 const loading = ref(false)
+const musicStats = ref<MusicAdminStatsVO | null>(null)
+const statsDays = ref<7 | 14 | 30>(14)
+const pageRootRef = ref<HTMLElement | null>(null)
+const statsTrendRef = ref<HTMLElement | null>(null)
+const statsRankRef = ref<HTMLElement | null>(null)
+const charts: echarts.ECharts[] = []
+let resizeObserver: ResizeObserver | null = null
 const activeCategory = ref<'ALL' | MusicCategory>('ALL')
 const uploadingRowId = ref<number | null>(null)
 const dialogOpen = ref(false)
@@ -134,14 +157,148 @@ function notifyPlayerRefresh() {
   window.dispatchEvent(new Event('ji-music-updated'))
 }
 
+function disposeCharts() {
+  while (charts.length) {
+    charts.pop()?.dispose()
+  }
+}
+
+function renderStatsCharts() {
+  if (!musicStats.value) return
+  disposeCharts()
+
+  // 1. 每日播放量与独立听众趋势
+  if (statsTrendRef.value) {
+    const inst = echarts.init(statsTrendRef.value)
+    const rows = musicStats.value.dailyTrend || []
+    inst.setOption({
+      tooltip: warmTooltip('axis'),
+      legend: {
+        top: 0,
+        right: 4,
+        itemWidth: 10,
+        itemHeight: 8,
+        textStyle: { color: '#575651', fontSize: 11.5 }
+      },
+      grid: { top: 26, left: 6, right: 8, bottom: 2, containLabel: true },
+      xAxis: {
+        type: 'category',
+        boundaryGap: false,
+        data: rows.map((r) => r.date.slice(5)),
+        axisLine: { lineStyle: { color: JI_CHART_COLORS.axisLine } },
+        axisLabel: warmAxisLabel({ fontSize: 11 })
+      },
+      yAxis: {
+        type: 'value',
+        minInterval: 1,
+        splitLine: warmSplitLine(),
+        axisLabel: warmAxisLabel({ fontSize: 11 })
+      },
+      series: [
+        {
+          name: '播放次数',
+          type: 'line',
+          smooth: true,
+          symbol: 'circle',
+          symbolSize: 5,
+          lineStyle: { width: 2.2, color: JI_CHART_COLORS.accent },
+          itemStyle: { color: JI_CHART_COLORS.accent },
+          areaStyle: {
+            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+              { offset: 0, color: 'rgba(201,100,66,0.22)' },
+              { offset: 1, color: 'rgba(201,100,66,0.02)' }
+            ])
+          },
+          data: rows.map((r) => r.plays)
+        },
+        {
+          name: '听众人数(登录)',
+          type: 'line',
+          smooth: true,
+          symbol: 'circle',
+          symbolSize: 4,
+          lineStyle: { width: 2, color: JI_CHART_COLORS.ink },
+          itemStyle: { color: JI_CHART_COLORS.ink },
+          data: rows.map((r) => r.listeners)
+        }
+      ]
+    })
+    charts.push(inst)
+  }
+
+  // 2. 曲目播放 TOP 8 横向排行
+  if (statsRankRef.value) {
+    const inst = echarts.init(statsRankRef.value)
+    const rows = (musicStats.value.topTracks || []).slice(0, 8).reverse()
+    inst.setOption({
+      tooltip: { ...warmTooltip('axis'), axisPointer: { type: 'shadow' } },
+      grid: { top: 8, left: 6, right: 36, bottom: 2, containLabel: true },
+      xAxis: {
+        type: 'value',
+        minInterval: 1,
+        splitLine: warmSplitLine(),
+        axisLabel: warmAxisLabel({ fontSize: 11 })
+      },
+      yAxis: {
+        type: 'category',
+        data: rows.map((r) => r.title),
+        axisLine: { show: false },
+        axisTick: { show: false },
+        axisLabel: { color: '#141413', fontSize: 11.5, fontWeight: 500 }
+      },
+      series: [
+        {
+          name: '累计播放',
+          type: 'bar',
+          barMaxWidth: 14,
+          label: { show: true, position: 'right', color: '#575651', fontSize: 11 },
+          data: rows.map((r, idx) => ({
+            value: r.playCount,
+            itemStyle: {
+              color: idx === rows.length - 1 ? JI_CHART_COLORS.accent : JI_CHART_PALETTE[idx % 4] === JI_CHART_COLORS.accent ? '#575651' : JI_CHART_COLORS.ink,
+              borderRadius: [0, 3, 3, 0]
+            }
+          }))
+        }
+      ]
+    })
+    charts.push(inst)
+  }
+}
+
+async function loadStatsOnly() {
+  try {
+    musicStats.value = await getAdminMusicStatsApi(statsDays.value)
+    await nextTick()
+    renderStatsCharts()
+  } catch {
+    // 后端未重启时静默跳过统计区
+  }
+}
+
 async function load() {
   loading.value = true
   try {
-    tracks.value = await getAdminMusicTracksApi()
+    const [trackList, st] = await Promise.all([
+      getAdminMusicTracksApi(),
+      getAdminMusicStatsApi(statsDays.value).catch(() => null)
+    ])
+    tracks.value = trackList
+    musicStats.value = st
+    await nextTick()
+    renderStatsCharts()
   } finally {
     loading.value = false
   }
 }
+
+function handleResize() {
+  charts.forEach((c) => c.resize())
+}
+
+watch(statsDays, () => {
+  void loadStatsOnly()
+})
 
 function readAudioDuration(file: File): Promise<number> {
   return new Promise((resolve) => {
@@ -364,14 +521,26 @@ function fmtDur(sec: number) {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 }
 
-onMounted(load)
+onMounted(() => {
+  void load()
+  window.addEventListener('resize', handleResize)
+  window.addEventListener('ji-music-play-recorded', loadStatsOnly)
+  resizeObserver = new ResizeObserver(() => handleResize())
+  if (pageRootRef.value) {
+    resizeObserver.observe(pageRootRef.value)
+  }
+})
 onUnmounted(() => {
   previewAudioRef.value?.pause()
+  window.removeEventListener('resize', handleResize)
+  window.removeEventListener('ji-music-play-recorded', loadStatsOnly)
+  resizeObserver?.disconnect()
+  disposeCharts()
 })
 </script>
 
 <template>
-  <div class="admin-music-page">
+  <div ref="pageRootRef" class="admin-music-page">
     <div class="am-head">
       <div>
         <h2>背景音乐管理</h2>
@@ -386,10 +555,81 @@ onUnmounted(() => {
     </div>
 
     <div class="am-kpis">
-      <div class="am-kpi"><span>全部曲目</span><strong>{{ stats.total }}</strong></div>
-      <div class="am-kpi"><span>已就绪可播放</span><strong class="ok">{{ stats.ready }}</strong></div>
-      <div class="am-kpi"><span>待上传 MP3</span><strong class="warn">{{ stats.pending }}</strong></div>
-      <div class="am-kpi"><span>前台启用中</span><strong>{{ stats.enabled }}</strong></div>
+      <div class="am-kpi">
+        <div class="am-kpi-top">
+          <span>累计播放总量</span>
+          <i class="kpi-ico accent"><el-icon><Headset /></el-icon></i>
+        </div>
+        <strong class="accent">{{ (musicStats?.totalPlays ?? 0).toLocaleString() }}</strong>
+        <small>今日播放 +{{ musicStats?.todayPlays ?? 0 }} 次</small>
+      </div>
+      <div class="am-kpi">
+        <div class="am-kpi-top">
+          <span>近 7 日播放</span>
+          <i class="kpi-ico"><el-icon><TrendCharts /></el-icon></i>
+        </div>
+        <strong>{{ (musicStats?.weekPlays ?? 0).toLocaleString() }}</strong>
+        <small><el-icon style="vertical-align: -2px"><User /></el-icon> 登录听众 {{ musicStats?.uniqueListeners7d ?? 0 }} 人</small>
+      </div>
+      <div class="am-kpi">
+        <div class="am-kpi-top">
+          <span>最热曲目 TOP 1</span>
+          <i class="kpi-ico gold"><el-icon><Star /></el-icon></i>
+        </div>
+        <strong class="song-kpi">{{ musicStats?.topTrack?.title || '暂无播放' }}</strong>
+        <small>
+          <template v-if="musicStats?.topTrack">
+            {{ musicStats.topTrack.artist }} · {{ musicStats.topTrack.playCount }} 次播放
+          </template>
+          <template v-else>等待前台首次收听</template>
+        </small>
+      </div>
+      <div class="am-kpi">
+        <div class="am-kpi-top">
+          <span>可播放 / 总曲目</span>
+          <i class="kpi-ico ok"><el-icon><CircleCheck /></el-icon></i>
+        </div>
+        <strong class="ok">{{ stats.ready }} / {{ stats.total }}</strong>
+        <small>启用中 {{ stats.enabled }} · 待上传 {{ stats.pending }}</small>
+      </div>
+    </div>
+
+    <!-- 播放统计可视化图表区 -->
+    <div v-if="musicStats" class="am-stats-grid">
+      <section class="am-stat-panel">
+        <div class="asp-head">
+          <h3><el-icon><TrendCharts /></el-icon> 播放量与听众趋势</h3>
+          <div class="asp-tools">
+            <div class="asp-seg">
+              <button
+                v-for="d in ([7, 14, 30] as const)"
+                :key="d"
+                type="button"
+                :class="{ active: statsDays === d }"
+                @click="statsDays = d"
+              >
+                {{ d }}天
+              </button>
+            </div>
+            <button type="button" class="asp-refresh" title="刷新统计" @click="loadStatsOnly">
+              <el-icon><Refresh /></el-icon>
+            </button>
+          </div>
+        </div>
+        <div ref="statsTrendRef" class="asp-chart" />
+      </section>
+
+      <section class="am-stat-panel">
+        <div class="asp-head">
+          <h3><el-icon><Headset /></el-icon> 曲目播放排行 TOP 8</h3>
+          <div class="asp-cat-pills">
+            <span v-for="c in musicStats.byCategory" :key="c.category">
+              {{ c.label }} <b>{{ c.plays }}</b>
+            </span>
+          </div>
+        </div>
+        <div ref="statsRankRef" class="asp-chart" />
+      </section>
     </div>
 
     <div class="am-table-card">
@@ -460,6 +700,14 @@ onUnmounted(() => {
               </span>
             </div>
             <span v-else class="am-pending-pill">待上传音频</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="播放量" width="98" align="right" sortable :sort-method="(a: MusicTrack, b: MusicTrack) => (a.playCount || 0) - (b.playCount || 0)">
+          <template #default="{ row }">
+            <span class="am-play-badge" :class="{ hot: (row.playCount || 0) > 0 }">
+              <el-icon><Headset /></el-icon>
+              <b>{{ (row.playCount || 0).toLocaleString() }}</b>
+            </span>
           </template>
         </el-table-column>
         <el-table-column label="启用" width="84" align="center">
@@ -572,15 +820,62 @@ onUnmounted(() => {
 }
 .am-head p { margin: 0; font-size: 13.5px; color: var(--ji-text-secondary); max-width: 760px; line-height: 1.6; }
 
-.am-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.am-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
 .am-kpi {
-  padding: 20px 22px; border-radius: 10px; background: var(--ji-surface); border: 1px solid var(--ji-border);
-  display: flex; flex-direction: column; gap: 6px;
+  padding: 15px 18px; border-radius: 10px; background: var(--ji-surface); border: 1px solid var(--ji-border);
+  display: flex; flex-direction: column; gap: 5px; min-width: 0;
 }
-.am-kpi span { font-size: 13px; color: var(--ji-text-secondary); }
-.am-kpi strong { font-size: 34px; line-height: 1.08; font-weight: 700; letter-spacing: -0.02em; color: var(--ji-ink); font-variant-numeric: tabular-nums; }
-.am-kpi strong.ok { color: #2B6B56; }
-.am-kpi strong.warn { color: var(--ji-accent); }
+.am-kpi-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.am-kpi-top span { font-size: 12.5px; color: var(--ji-text-secondary); }
+.kpi-ico {
+  width: 28px; height: 28px; border-radius: 6px; background: var(--ji-surface-soft); color: var(--ji-ink);
+  display: inline-flex; align-items: center; justify-content: center; font-size: 15px; flex-shrink: 0;
+}
+.kpi-ico.accent { background: #fbf2ec; color: var(--ji-accent); }
+.kpi-ico.ok { background: #edf5f1; color: #2b6b56; }
+.kpi-ico.gold { background: #fef6e7; color: #b45309; }
+.am-kpi strong { font-size: 28px; line-height: 1.08; font-weight: 700; letter-spacing: -0.02em; color: var(--ji-ink); font-variant-numeric: tabular-nums; }
+.am-kpi strong.ok { color: #2b6b56; }
+.am-kpi strong.accent { color: var(--ji-accent); }
+.am-kpi strong.song-kpi { font-size: 20px; line-height: 1.28; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.am-kpi small { font-size: 12px; color: var(--ji-text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.am-stats-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 14px; }
+.am-stat-panel {
+  background: var(--ji-surface); border: 1px solid var(--ji-border); border-radius: 10px;
+  padding: 15px 18px 10px; min-width: 0;
+}
+.asp-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.asp-head h3 {
+  margin: 0; font-size: 14.5px; font-weight: 600; color: var(--ji-ink);
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.asp-tools { display: flex; align-items: center; gap: 6px; }
+.asp-seg { display: inline-flex; padding: 2px; border-radius: 5px; background: var(--ji-surface-soft); border: 1px solid var(--ji-border); }
+.asp-seg button {
+  height: 24px; padding: 0 9px; border: 0; border-radius: 4px; background: transparent;
+  font-size: 11.5px; font-weight: 500; color: var(--ji-text-secondary); cursor: pointer;
+}
+.asp-seg button.active { background: var(--ji-ink); color: var(--ji-bg); font-weight: 600; }
+.asp-refresh {
+  width: 28px; height: 28px; border-radius: 5px; border: 1px solid var(--ji-border-strong);
+  background: var(--ji-bg); color: var(--ji-ink); display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.asp-refresh:hover { background: var(--ji-surface-soft); }
+.asp-cat-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+.asp-cat-pills span {
+  padding: 2px 7px; border-radius: 4px; background: var(--ji-bg); border: 1px solid var(--ji-border);
+  font-size: 11px; color: var(--ji-text-secondary);
+}
+.asp-cat-pills b { color: var(--ji-ink); margin-left: 3px; font-variant-numeric: tabular-nums; }
+.asp-chart { width: 100%; height: 210px; }
+
+.am-play-badge {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 4px;
+  font-family: var(--ji-font-mono); font-size: 12px; color: var(--ji-text-tertiary); background: var(--ji-surface-soft);
+}
+.am-play-badge.hot { color: #b85334; background: #fbf2ec; }
+.am-play-badge b { font-weight: 600; font-variant-numeric: tabular-nums; }
 
 .am-table-card {
   background: var(--ji-surface);
@@ -719,5 +1014,6 @@ onUnmounted(() => {
 .dlg-upload-row { display: flex; flex-direction: column; gap: 6px; }
 .dlg-upload-row small { font-size: 12.5px; color: var(--ji-text-tertiary); }
 .dlg-upload-row small.ok { color: #2B6B56; font-weight: 500; }
+@media (max-width: 1024px) { .am-stats-grid { grid-template-columns: 1fr; } }
 @media (max-width: 780px) { .am-kpis { grid-template-columns: repeat(2, 1fr); } }
 </style>

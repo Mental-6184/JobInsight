@@ -15,6 +15,8 @@ import {
   type MapDistributionResponse
 } from '@/api/stats'
 import { searchJobsApi, listCompaniesApi, getPublicNoticesApi, getJobFiltersApi } from '@/api/job'
+import { getMusicRankingApi } from '@/api/music'
+import { subscribeNoticesUpdated } from '@/utils/visitor'
 import { listCommunityPostsApi } from '@/api/community'
 import { getWorkspaceDocApi, listCampusTalksApi, listInterviewsApi } from '@/api/content'
 import { detectIpGeo, getManualCityOverride, setManualCityOverride, type IpGeoInfo } from '@/utils/ipGeo'
@@ -25,6 +27,8 @@ import type {
   CommunityPostItem,
   CompanyVO,
   JobVO,
+  MusicRankingItem,
+  MusicRankingVO,
   StatsDashboardVO,
   StatsOverviewVO
 } from '@/types/api'
@@ -107,6 +111,43 @@ const hotCities = ref<string[]>([])
 const notices = ref<NoticeItem[]>([])
 const activeNoticeIdx = ref(0)
 const noticeModalOpen = ref(false)
+const musicRanking = ref<MusicRankingVO | null>(null)
+const playingTrackId = ref<number | null>(null)
+const isMusicPlaying = ref(false)
+
+const musicTop3 = computed<MusicRankingItem[]>(() => {
+  const list = musicRanking.value?.topTracks || []
+  return list.slice(0, 3)
+})
+
+async function fetchMusicRanking() {
+  try {
+    musicRanking.value = await getMusicRankingApi(5)
+  } catch {
+    // 后端暂未更新时静默回退
+  }
+}
+
+function handleMusicPlayFromCard(trackId?: number) {
+  window.dispatchEvent(new CustomEvent('ji-music-play-track', { detail: { trackId } }))
+}
+
+function openMusicDock() {
+  window.dispatchEvent(new CustomEvent('ji-music-play-track', { detail: { openPanel: true } }))
+}
+
+function handleMusicStateChange(e: Event) {
+  const d = (e as CustomEvent<{ trackId?: number; isPlaying?: boolean }>).detail
+  playingTrackId.value = d?.trackId ?? null
+  isMusicPlaying.value = Boolean(d?.isPlaying)
+}
+
+function handleMusicPlayRecorded(e: Event) {
+  const d = (e as CustomEvent<{ trackId?: number; playCount?: number }>).detail
+  if (d?.trackId) {
+    void fetchMusicRanking()
+  }
+}
 const mapData = ref<MapDistributionResponse | null>(null)
 
 // IP 定位与附近岗位优先推荐
@@ -121,6 +162,23 @@ const cityPickerOpen = ref(false)
 const effectiveNearbyCity = computed(() => nearbyCity.value || fallbackCity.value || ipInfo.value?.city || '北京')
 
 let noticeTimer = 0
+let unsubHomeNotices: (() => void) | undefined
+
+async function refreshHomeNotices() {
+  try {
+    const fresh = await getPublicNoticesApi(true)
+    notices.value = fresh || []
+    activeNoticeIdx.value = 0
+  } catch {
+    // 静默忽略
+  }
+}
+
+function handleHomeVisibility() {
+  if (!document.hidden) {
+    refreshHomeNotices()
+  }
+}
 
 function hasExplicitSalary(job?: JobVO | null): boolean {
   const raw = (job?.salaryRaw || '').trim()
@@ -414,6 +472,13 @@ function fmtRelativeTime(iso?: string): string {
 }
 
 onMounted(async () => {
+  unsubHomeNotices = subscribeNoticesUpdated(() => refreshHomeNotices())
+  document.addEventListener('visibilitychange', handleHomeVisibility)
+  window.addEventListener('ji-music-state-changed', handleMusicStateChange)
+  window.addEventListener('ji-music-play-recorded', handleMusicPlayRecorded)
+  window.addEventListener('ji-music-updated', fetchMusicRanking)
+  window.dispatchEvent(new Event('ji-music-query-state'))
+  void fetchMusicRanking()
   noticeTimer = window.setInterval(() => {
     if (notices.value.length > 1) {
       activeNoticeIdx.value = (activeNoticeIdx.value + 1) % notices.value.length
@@ -430,7 +495,7 @@ onMounted(async () => {
       searchJobsApi({ status: 'ACTIVE', sortBy: 'verified_desc', page: 1, size: 12 }),
       listCompaniesApi({ page: 1, size: 6 }),
       getJobFiltersApi(),
-      getPublicNoticesApi(),
+      getPublicNoticesApi(true),
       listCommunityPostsApi({ page: 1, size: 3 }).catch(() => null),
       listInterviewsApi().catch(() => null),
       listCampusTalksApi().catch(() => null)
@@ -511,6 +576,11 @@ onMounted(async () => {
 
 onUnmounted(() => {
   window.clearInterval(noticeTimer)
+  unsubHomeNotices?.()
+  document.removeEventListener('visibilitychange', handleHomeVisibility)
+  window.removeEventListener('ji-music-state-changed', handleMusicStateChange)
+  window.removeEventListener('ji-music-play-recorded', handleMusicPlayRecorded)
+  window.removeEventListener('ji-music-updated', fetchMusicRanking)
 })
 </script>
 
@@ -618,17 +688,41 @@ onUnmounted(() => {
                 </div>
               </button>
 
-              <button type="button" class="hcg-sub-card" @click="router.push('/offers')">
-                <div class="hcg-sub-top">
-                  <span>02 / OFFER LAB</span>
-                  <i>↗</i>
+              <div class="hcg-sub-card hcg-music-card">
+                <div class="hcg-sub-top hcg-music-head" @click="openMusicDock">
+                  <span>
+                    02 / {{ musicRanking?.hasPlays ? 'MUSIC CHART' : 'DAILY PICK' }}
+                    <em class="hcg-music-chip">{{ musicRanking?.hasPlays ? `热听 · ${musicRanking.totalPlays}次` : '今日推荐' }}</em>
+                  </span>
+                  <i title="展开完整歌单">↗</i>
                 </div>
-                <strong class="hcg-sub-title">Offer 净结余算账</strong>
-                <div class="hcg-sub-metric">
-                  <b>4 维</b>
-                  <span>税后年包 · 城市成本横向比对</span>
+                <div v-if="musicTop3.length" class="hcg-music-list">
+                  <button
+                    v-for="(tk, idx) in musicTop3"
+                    :key="tk.id"
+                    type="button"
+                    class="hcg-music-row"
+                    :class="{ playing: playingTrackId === tk.id && isMusicPlaying }"
+                    :title="`点击${playingTrackId === tk.id && isMusicPlaying ? '暂停' : '播放'}《${tk.title}》- ${tk.artist}`"
+                    @click="handleMusicPlayFromCard(tk.id)"
+                  >
+                    <span v-if="playingTrackId === tk.id && isMusicPlaying" class="hcg-eq" aria-hidden="true">
+                      <i /><i /><i />
+                    </span>
+                    <span v-else class="hcg-rank" :class="{ top: idx === 0 }">0{{ idx + 1 }}</span>
+                    <strong class="hcg-song">{{ tk.title }}</strong>
+                    <span class="hcg-artist">{{ tk.artist }}</span>
+                    <em class="hcg-plays">
+                      <template v-if="tk.playCount > 0">{{ tk.playCount }}次</template>
+                      <template v-else-if="musicRanking?.dailyPick?.id === tk.id">今日荐</template>
+                      <template v-else>试听</template>
+                    </em>
+                  </button>
                 </div>
-              </button>
+                <button v-else type="button" class="hcg-music-empty" @click="openMusicDock">
+                  点击展开伴学音乐播放器 →
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -1067,7 +1161,7 @@ onUnmounted(() => {
     </section>
 
     <!-- 模块 3：重点招聘单位矩阵（支持行业实时切换）+ 极简单行实时数据溯源条 -->
-    <section class="ji-container section-block">
+    <section class="ji-container section-block employers-section">
       <div class="explorer-head">
         <div>
           <span class="eyebrow">FEATURED EMPLOYERS</span>
@@ -1103,37 +1197,51 @@ onUnmounted(() => {
         />
       </div>
 
-      <!-- 紧凑双层数据源溯源与工作台收尾底栏 -->
-      <div class="provenance-card">
-        <div class="pc-top">
-          <div class="ps-left">
-            <span class="ps-live-dot" />
-            <strong>实时多源校招数据同步</strong>
-            <span v-if="overview" class="ps-meta">
-              在招 <b>{{ overview.activeJobs.toLocaleString() }}</b> 岗 · 覆盖 <b>{{ overview.totalCompanies.toLocaleString() }}</b> 家单位 · 更新于 {{ formatDateTime(overview.dataUpdatedAt) }}
-            </span>
+      <!-- 建筑风单层数据溯源坞（无绿点，收紧与页脚间距） -->
+      <div class="provenance-bar">
+        <div class="pb-identity">
+          <span class="pb-eyebrow">DATA PROVENANCE</span>
+          <strong>多源校招数据同步</strong>
+          <small>每日 03:00 自动增量采集 · 飞书与官方网申双源核验</small>
+        </div>
+
+        <span class="pb-divider" aria-hidden="true" />
+
+        <div class="pb-stats">
+          <div class="pb-stat">
+            <strong>{{ overview ? overview.activeJobs.toLocaleString() : '—' }}</strong>
+            <span>在招岗位</span>
           </div>
-          <div class="ps-links">
+          <div class="pb-stat">
+            <strong>{{ overview ? overview.totalCompanies.toLocaleString() : '—' }}</strong>
+            <span>覆盖单位</span>
+          </div>
+          <div class="pb-stat">
+            <strong class="pb-time">{{ overview ? formatDateTime(overview.dataUpdatedAt) : '—' }}</strong>
+            <span>最近更新</span>
+          </div>
+        </div>
+
+        <div class="pb-right">
+          <div class="pb-actions">
             <a
-              v-for="fl in feishuLinks"
+              v-for="(fl, idx) in feishuLinks"
               :key="fl.url"
               :href="fl.url"
               target="_blank"
               rel="noopener noreferrer"
-              class="ps-ext-pill"
+              class="pb-src-btn"
+              :class="{ primary: idx === 0 }"
             >
               {{ fl.label }}
             </a>
           </div>
-        </div>
-        <div class="pc-bottom">
-          <span class="pc-note">每日 03:00 自动增量采集 · 飞书多维表与企业官方网申双源交叉核验</span>
-          <div class="pc-quick-nav">
+          <nav class="pb-quick-nav" aria-label="快捷入口">
             <router-link to="/screen">态势大屏</router-link>
             <router-link to="/calendar">截止日历</router-link>
             <router-link to="/interviews">面经情报</router-link>
             <router-link to="/resume">简历工坊</router-link>
-          </div>
+          </nav>
         </div>
       </div>
     </section>
@@ -1145,7 +1253,7 @@ onUnmounted(() => {
 
 <style scoped>
 .home-page {
-  padding-bottom: 24px;
+  padding-bottom: 28px;
 }
 
 /* 克制暖纸上部画布 */
@@ -1451,6 +1559,137 @@ onUnmounted(() => {
 .hcg-sub-card:hover .hcg-sub-top i {
   color: var(--ji-accent);
   transform: translate(2px, -2px);
+}
+.hcg-music-card {
+  cursor: default;
+  padding: 13px 16px;
+  gap: 6px;
+}
+.hcg-music-card:hover {
+  background: #ffffff;
+  border-color: var(--ji-border-strong);
+}
+.hcg-music-head {
+  margin-bottom: 2px;
+  cursor: pointer;
+}
+.hcg-music-head span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.hcg-music-chip {
+  font-style: normal;
+  font-family: var(--ji-font-sans);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #fbf2ec;
+  color: #b85334;
+}
+.hcg-music-list {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.hcg-music-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 7px;
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.14s ease;
+}
+.hcg-music-row:hover {
+  background: #f5f2ea;
+}
+.hcg-music-row.playing {
+  background: #fbf2ec;
+}
+.hcg-rank {
+  font-family: var(--ji-font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ji-text-tertiary);
+}
+.hcg-rank.top {
+  color: var(--ji-accent);
+}
+.hcg-song {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ji-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hcg-music-row:hover .hcg-song,
+.hcg-music-row.playing .hcg-song {
+  color: var(--ji-accent);
+}
+.hcg-artist {
+  font-size: 11px;
+  color: var(--ji-text-tertiary);
+  max-width: 72px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hcg-plays {
+  font-style: normal;
+  font-family: var(--ji-font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ji-text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.hcg-music-row.playing .hcg-plays {
+  color: var(--ji-accent);
+}
+.hcg-eq {
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  height: 11px;
+  width: 16px;
+}
+.hcg-eq i {
+  display: block;
+  width: 2.5px;
+  border-radius: 1px;
+  background: var(--ji-accent);
+  animation: ji-eq-bounce 0.8s ease-in-out infinite alternate;
+}
+.hcg-eq i:nth-child(2) { animation-delay: 0.2s; }
+.hcg-eq i:nth-child(3) { animation-delay: 0.4s; }
+@keyframes ji-eq-bounce {
+  from { height: 3px; }
+  to { height: 11px; }
+}
+.hcg-music-empty {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 16px 0;
+  text-align: left;
+  font-size: 13px;
+  color: var(--ji-text-secondary);
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hcg-eq i { animation: none; height: 8px; }
 }
 .hcg-sub-top {
   width: 100%;
@@ -2276,105 +2515,166 @@ onUnmounted(() => {
   gap: 24px;
   flex-wrap: wrap;
 }
+.employers-section {
+  margin-bottom: 0;
+}
 .company-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 18px;
-  margin-bottom: 20px;
+  margin-bottom: 24px;
 }
-.provenance-card {
+.provenance-bar {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  padding: 20px 26px;
   border-radius: 10px;
   background: #ffffff;
   border: 1px solid var(--ji-border);
-  overflow: hidden;
 }
-.pc-top {
-  padding: 16px 22px;
+.pb-identity {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex-shrink: 0;
 }
-.ps-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  font-size: 13.5px;
+.pb-eyebrow {
+  font-family: var(--ji-font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--ji-accent);
+}
+.pb-identity strong {
+  font-size: 15.5px;
+  font-weight: 600;
   color: var(--ji-ink);
+  line-height: 1.3;
 }
-.ps-live-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #2B6B56;
-  box-shadow: 0 0 0 3px rgba(43, 107, 86, 0.16);
+.pb-identity small {
+  font-size: 12px;
+  color: var(--ji-text-tertiary);
+  line-height: 1.4;
 }
-.ps-meta {
-  color: var(--ji-text-secondary);
+.pb-divider {
+  width: 1px;
+  height: 44px;
+  background: var(--ji-border);
+  flex-shrink: 0;
 }
-.ps-meta b {
+.pb-stats {
+  display: flex;
+  align-items: flex-end;
+  gap: 30px;
+  flex: 1;
+  min-width: 0;
+}
+.pb-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.pb-stat strong {
+  height: 24px;
+  display: inline-flex;
+  align-items: flex-end;
+  font-family: var(--ji-font-mono);
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
   color: var(--ji-ink);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-.ps-links {
+.pb-stat strong.pb-time {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--ji-text-secondary);
+  letter-spacing: 0;
+}
+.pb-stat span {
+  font-size: 11.5px;
+  color: var(--ji-text-tertiary);
+  white-space: nowrap;
+}
+.pb-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 9px;
+  flex-shrink: 0;
+}
+.pb-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
-.ps-ext-pill {
+.pb-src-btn {
   display: inline-flex;
   align-items: center;
-  height: 30px;
-  padding: 0 12px;
+  height: 32px;
+  padding: 0 13px;
   border-radius: 6px;
   background: #faf9f5;
   border: 1px solid var(--ji-border-strong);
   font-size: 12.5px;
   font-weight: 600;
   color: var(--ji-ink);
+  white-space: nowrap;
   transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 }
-.ps-ext-pill:hover {
+.pb-src-btn:hover {
   border-color: var(--ji-accent);
   background: var(--ji-accent-soft);
   color: var(--ji-accent-dark);
 }
-.pc-bottom {
-  padding: 11px 22px;
-  background: #faf9f5;
-  border-top: 1px solid var(--ji-border);
+.pb-src-btn.primary {
+  background: var(--ji-ink);
+  border-color: var(--ji-ink);
+  color: #faf9f5;
+}
+.pb-src-btn.primary:hover {
+  background: var(--ji-accent);
+  border-color: var(--ji-accent);
+  color: #ffffff;
+}
+.pb-quick-nav {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 14px;
   flex-wrap: wrap;
 }
-.pc-note {
+.pb-quick-nav a {
   font-size: 12px;
-  color: var(--ji-text-tertiary);
-}
-.pc-quick-nav {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-.pc-quick-nav a {
-  font-size: 12.5px;
   font-weight: 500;
-  color: var(--ji-text-secondary);
+  color: var(--ji-text-tertiary);
   transition: color 0.14s ease;
 }
-.pc-quick-nav a:hover {
+.pb-quick-nav a:hover {
   color: var(--ji-accent-dark);
 }
 
 @media (max-width: 1080px) {
   .pulse-bento { grid-template-columns: 1fr; }
   .company-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .provenance-bar {
+    flex-wrap: wrap;
+    gap: 18px 24px;
+  }
+  .pb-divider { display: none; }
+  .pb-right {
+    width: 100%;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 14px;
+    border-top: 1px dashed var(--ji-border);
+  }
 }
 @media (max-width: 980px) {
   .hero-grid, .job-grid {
@@ -2386,5 +2686,12 @@ onUnmounted(() => {
 @media (max-width: 680px) {
   .company-grid { grid-template-columns: 1fr; }
   .hcg-sub-grid { grid-template-columns: 1fr; }
+  .provenance-bar { padding: 18px 18px; }
+  .pb-stats { flex-wrap: wrap; gap: 16px 24px; }
+  .pb-right {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
 }
 </style>

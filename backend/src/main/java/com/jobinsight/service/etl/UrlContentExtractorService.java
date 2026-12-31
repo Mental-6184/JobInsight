@@ -283,10 +283,14 @@ public class UrlContentExtractorService {
     }
 
     public Path resolveCollectorScript() {
-        List<Path> candidates = List.of(
-                Path.of("collector", "feishu_collector.py").toAbsolutePath(),
-                Path.of("..", "collector", "feishu_collector.py").toAbsolutePath()
-        );
+        List<Path> candidates = new ArrayList<>();
+        String envPath = System.getenv("FEISHU_COLLECTOR_SCRIPT");
+        if (StringUtils.hasText(envPath)) {
+            candidates.add(Path.of(envPath.trim()).toAbsolutePath());
+        }
+        candidates.add(Path.of("collector", "feishu_collector.py").toAbsolutePath());
+        candidates.add(Path.of("..", "collector", "feishu_collector.py").toAbsolutePath());
+        candidates.add(Path.of("/app/collector/feishu_collector.py"));
         for (Path p : candidates) {
             if (Files.exists(p)) {
                 return p.normalize();

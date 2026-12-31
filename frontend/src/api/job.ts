@@ -1,5 +1,5 @@
 import request from '@/utils/request'
-import { cachedFetch } from '@/utils/cache'
+import { cachedFetch, invalidateCache } from '@/utils/cache'
 import type { ApiResult, CompanyVO, JobDetailVO, JobFilterOptionsVO, JobVO, PageResult } from '@/types/api'
 
 export function searchJobsApi(params: Record<string, unknown>, signal?: AbortSignal) {
@@ -30,10 +30,19 @@ export function getCompanyCategoriesApi() {
   )
 }
 
-export function getPublicNoticesApi() {
+export function getPublicNoticesApi(force = false) {
+  if (force) {
+    invalidateCache('notices:public')
+  }
   return cachedFetch(
     'notices:public',
-    () => request.get<ApiResult<Array<{ id: number; title: string; content: string; noticeType: string; publishedAt: string }>>>('/notices/public').then((r) => r.data.data),
-    120_000
+    () =>
+      request
+        .get<ApiResult<Array<{ id: number; title: string; content: string; noticeType: string; publishedAt: string }>>>(
+          '/notices/public',
+          { params: { _t: Date.now() } }
+        )
+        .then((r) => r.data.data),
+    force ? 0 : 15_000
   )
 }
