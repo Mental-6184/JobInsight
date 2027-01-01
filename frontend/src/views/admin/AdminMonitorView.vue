@@ -79,6 +79,108 @@ const poolUsagePct = computed(() => {
   return Math.min(100, Math.round((active / max) * 1000) / 10)
 })
 
+interface MiddlewareRow {
+  key: 'mysql' | 'redis'
+  name: string
+  version: string
+  status: string
+  latencyMs: number
+  primaryMetric: string
+  secondaryMetric: string
+  extraLabel: string
+  extraValue: string
+  extraTone: 'ok' | 'warn' | 'danger' | 'muted'
+  barPct?: number
+  barTone?: 'ok' | 'warn' | 'danger' | 'muted'
+}
+
+const middlewareRows = computed<MiddlewareRow[]>(() => {
+  const mysql = server.value?.mysql
+  const redis = server.value?.redis
+  const poolMax = mysql?.poolMax ?? 0
+  const poolActive = mysql?.poolActive ?? 0
+  const poolIdle = mysql?.poolIdle ?? 0
+  const poolAwaiting = mysql?.poolAwaiting ?? 0
+
+  return [
+    {
+      key: 'mysql',
+      name: 'MySQL',
+      version: mysql?.version ? `v${mysql.version}` : '—',
+      status: mysql?.status || 'DOWN',
+      latencyMs: mysql?.latencyMs ?? -1,
+      primaryMetric: `${mysql?.dbSizeMb ?? 0} MB · ${mysql?.tableCount ?? 0} 表`,
+      secondaryMetric: `Hikari 活跃 ${poolActive} / 空闲 ${poolIdle} / 上限 ${poolMax}`,
+      extraLabel: '连接等待',
+      extraValue: `${poolAwaiting}`,
+      extraTone: poolAwaiting > 0 ? 'danger' : 'ok',
+      barPct: poolUsagePct.value,
+      barTone: pctTone(poolUsagePct.value)
+    },
+    {
+      key: 'redis',
+      name: 'Redis',
+      version: redis?.version ? `v${redis.version}` : '—',
+      status: redis?.status || 'DOWN',
+      latencyMs: redis?.latencyMs ?? -1,
+      primaryMetric: `${redis?.usedMemoryHuman || '—'} · ${redis?.totalKeys ?? 0} Keys`,
+      secondaryMetric: `客户端 ${redis?.connectedClients ?? 0} · QPS ${redis?.opsPerSec ?? 0}/s`,
+      extraLabel: '连续运行',
+      extraValue: `${redis?.uptimeDays ?? 0} 天`,
+      extraTone: 'muted'
+    }
+  ]
+})
+
+const middlewareUpCount = computed(() => middlewareRows.value.filter((r) => r.status === 'UP').length)
+
+const envRows = computed(() => {
+  const host = server.value?.host
+  const jvm = server.value?.jvm
+  const osFull = [host?.osName, host?.osArch].filter(Boolean).join(' ') || '—'
+  const osTitle = [host?.osName, host?.osVersion, host?.osArch].filter(Boolean).join(' ')
+  const jvmTitle = [jvm?.name, jvm?.version, jvm?.vendor].filter(Boolean).join(' · ')
+  const tzDisplay = host?.timezone || '—'
+  const serverTime = host?.serverTime || ''
+
+  return [
+    {
+      leftLabel: '主机名',
+      leftValue: host?.hostname || '—',
+      rightLabel: '操作系统',
+      rightValue: osFull,
+      rightTitle: osTitle
+    },
+    {
+      leftLabel: '运行环境',
+      leftValue: `${host?.activeProfile || '—'} : ${host?.serverPort ?? '—'}`,
+      rightLabel: '时区',
+      rightValue: tzDisplay,
+      rightTitle: serverTime ? `服务器时间 ${serverTime}` : tzDisplay
+    },
+    {
+      leftLabel: 'Java 版本',
+      leftValue: jvm?.version || '—',
+      rightLabel: 'JVM 厂商',
+      rightValue: jvm?.vendor || '—',
+      rightTitle: jvmTitle
+    },
+    {
+      leftLabel: 'JVM 线程',
+      leftValue: jvm ? `${jvm.threadCount} / 峰 ${jvm.peakThreadCount} · 守护 ${jvm.daemonThreadCount}` : '—',
+      rightLabel: 'GC 累计',
+      rightValue: jvm ? `${jvm.gcCount} 次 · ${jvm.gcTimeMs}ms` : '—'
+    },
+    {
+      leftLabel: '已运行时长',
+      leftValue: formatUptime(jvm?.uptimeSeconds),
+      leftHighlight: true,
+      rightLabel: '启动时间',
+      rightValue: jvm?.startTime || '—'
+    }
+  ]
+})
+
 function disposeCharts() {
   while (charts.length) {
     charts.pop()?.dispose()
@@ -577,47 +679,78 @@ onUnmounted(() => {
         <div class="panel env-panel">
           <div class="panel-head">
             <h3>服务中间件与运行环境</h3>
-            <span class="mono-dim">采样 {{ data.collectedAt }}</span>
-          </div>
-
-          <div class="mw-grid">
-            <div class="mw-box">
-              <div class="mw-head">
-                <strong>MySQL</strong>
-                <span class="status-pill" :class="server?.mysql.status === 'UP' ? 'up' : 'down'">
-                  {{ server?.mysql.status }} · {{ server?.mysql.latencyMs }}ms
-                </span>
-              </div>
-              <div class="mw-kv"><span>版本</span><b>{{ server?.mysql.version || '—' }}</b></div>
-              <div class="mw-kv"><span>库体积 / 表数</span><b>{{ server?.mysql.dbSizeMb }} MB · {{ server?.mysql.tableCount }} 表</b></div>
-              <div class="mw-kv">
-                <span>连接池 (Hikari)</span>
-                <b>活跃 {{ server?.mysql.poolActive ?? 0 }} / 空闲 {{ server?.mysql.poolIdle ?? 0 }} / 上限 {{ server?.mysql.poolMax ?? 0 }}</b>
-              </div>
-              <div class="rc-bar slim"><i class="ok" :style="{ width: `${Math.max(3, poolUsagePct)}%` }" /></div>
-            </div>
-
-            <div class="mw-box">
-              <div class="mw-head">
-                <strong>Redis</strong>
-                <span class="status-pill" :class="server?.redis.status === 'UP' ? 'up' : 'down'">
-                  {{ server?.redis.status }} · {{ server?.redis.latencyMs }}ms
-                </span>
-              </div>
-              <div class="mw-kv"><span>版本</span><b>{{ server?.redis.version || '—' }}</b></div>
-              <div class="mw-kv"><span>内存 / 键数量</span><b>{{ server?.redis.usedMemoryHuman || '—' }} · {{ server?.redis.totalKeys ?? 0 }} Keys</b></div>
-              <div class="mw-kv"><span>连接客户端 / QPS</span><b>{{ server?.redis.connectedClients ?? 0 }} · {{ server?.redis.opsPerSec ?? 0 }}/s</b></div>
-              <div class="mw-kv"><span>连续运行</span><b>{{ server?.redis.uptimeDays ?? 0 }} 天</b></div>
+            <div class="env-head-meta">
+              <span class="mw-summary-tag" :class="middlewareUpCount === middlewareRows.length ? 'up' : 'down'">
+                <i /> 健康 {{ middlewareUpCount }}/{{ middlewareRows.length }}
+              </span>
+              <span class="mono-dim">采样 {{ data.collectedAt }}</span>
             </div>
           </div>
 
-          <div class="host-kv-grid">
-            <div><span>主机名</span><code>{{ server?.host.hostname }}</code></div>
-            <div><span>操作系统</span><code>{{ server?.host.osName }} {{ server?.host.osArch }}</code></div>
-            <div><span>Java / JVM</span><code>{{ server?.jvm.version }} ({{ server?.jvm.vendor }})</code></div>
-            <div><span>运行环境 / 端口</span><code>{{ server?.host.activeProfile }} : {{ server?.host.serverPort }}</code></div>
-            <div><span>已运行时长</span><code>{{ formatUptime(server?.jvm.uptimeSeconds) }}</code></div>
-            <div><span>启动时间</span><code>{{ server?.jvm.startTime }}</code></div>
+          <el-table :data="middlewareRows" size="small" class="mon-table mw-table">
+            <el-table-column label="组件" min-width="96">
+              <template #default="{ row }">
+                <div class="mw-name-cell">
+                  <strong>{{ row.name }}</strong>
+                  <small class="mono-dim">{{ row.version }}</small>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="状态 / 延迟" width="118">
+              <template #default="{ row }">
+                <div class="mw-status-cell">
+                  <span class="status-pill" :class="row.status === 'UP' ? 'up' : 'down'">
+                    <i /> {{ row.status }}
+                  </span>
+                  <span class="mono-dim">{{ row.latencyMs >= 0 ? `${row.latencyMs}ms` : '超时' }}</span>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="容量与吞吐" min-width="196">
+              <template #default="{ row }">
+                <div class="mw-metric-cell">
+                  <span class="mw-metric-main">{{ row.primaryMetric }}</span>
+                  <span class="mw-metric-sub">{{ row.secondaryMetric }}</span>
+                  <div v-if="row.barPct != null" class="rc-bar slim mw-bar">
+                    <i :class="row.barTone || 'ok'" :style="{ width: `${Math.max(3, row.barPct)}%` }" />
+                  </div>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="等待 / 运行" width="102" align="right">
+              <template #default="{ row }">
+                <div class="mw-extra-cell">
+                  <strong :class="row.extraTone === 'danger' ? 'err-text' : ''">{{ row.extraValue }}</strong>
+                  <small>{{ row.extraLabel }}</small>
+                </div>
+              </template>
+            </el-table-column>
+          </el-table>
+
+          <div class="env-subhead">
+            <span>运行环境与主机参数</span>
+            <span class="env-profile-tag">{{ server?.host.activeProfile || 'default' }} : {{ server?.host.serverPort ?? '—' }}</span>
+          </div>
+
+          <div class="env-table-wrap">
+            <table class="env-table" aria-label="运行环境与主机参数">
+              <thead>
+                <tr>
+                  <th>参数项</th>
+                  <th>当前值</th>
+                  <th>参数项</th>
+                  <th>当前值</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in envRows" :key="row.leftLabel">
+                  <th scope="row">{{ row.leftLabel }}</th>
+                  <td :class="{ 'env-highlight': row.leftHighlight }" :title="row.leftValue">{{ row.leftValue }}</td>
+                  <th scope="row" class="env-split">{{ row.rightLabel }}</th>
+                  <td :title="row.rightTitle || row.rightValue">{{ row.rightValue }}</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
 
@@ -765,7 +898,7 @@ onUnmounted(() => {
 .charts-2col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .charts-2col.fold-charts { min-height: 0; }
 .charts-asym { display: grid; grid-template-columns: 1.35fr 0.85fr; gap: 10px; }
-.bottom-2col { display: grid; grid-template-columns: 1.15fr 1fr; gap: 10px; }
+.bottom-2col { display: grid; grid-template-columns: 1.15fr 1fr; gap: 10px; align-items: stretch; }
 
 .panel {
   background: var(--ji-surface); border: 1px solid var(--ji-border); border-radius: 9px; padding: 12px 16px 10px; min-width: 0;
@@ -797,29 +930,109 @@ onUnmounted(() => {
 .pr-bar { height: 4px; border-radius: 2px; background: var(--ji-surface-soft); overflow: hidden; }
 .pr-bar i { display: block; height: 100%; background: var(--ji-accent); border-radius: 2px; }
 
-.mw-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
-.mw-box {
-  padding: 13px 15px; border-radius: 8px; background: var(--ji-bg); border: 1px solid var(--ji-border);
-  display: flex; flex-direction: column; gap: 7px;
+.env-panel { display: flex; flex-direction: column; gap: 10px; padding-bottom: 14px; }
+.env-head-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mw-summary-tag {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 2px 7px; border-radius: 4px; font-size: 11px; font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
-.mw-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px; }
-.mw-head strong { font-size: 14px; color: var(--ji-ink); }
-.status-pill { font-family: var(--ji-font-mono); font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 4px; }
+.mw-summary-tag i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.mw-summary-tag.up { background: #edf5f1; color: #2b6b56; }
+.mw-summary-tag.down { background: #fef2f2; color: #b91c1c; }
+
+.mw-table { width: 100%; border: 1px solid var(--ji-border); border-radius: 7px; overflow: hidden; }
+.mw-table :deep(.el-table__inner-wrapper::before) { display: none; }
+.mw-table :deep(th.el-table__cell) { padding: 7px 10px; font-size: 11.5px; }
+.mw-table :deep(td.el-table__cell) { padding: 9px 10px; }
+.mw-table :deep(tr:last-child td.el-table__cell) { border-bottom: 0; }
+
+.mw-name-cell { display: flex; flex-direction: column; gap: 2px; line-height: 1.25; }
+.mw-name-cell strong { font-size: 13px; color: var(--ji-ink); font-weight: 600; }
+
+.mw-status-cell { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.status-pill {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-family: var(--ji-font-mono); font-size: 10.5px; font-weight: 700;
+  padding: 1.5px 6px; border-radius: 4px; line-height: 1.4;
+}
+.status-pill i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .status-pill.up { background: #edf5f1; color: #2b6b56; }
 .status-pill.down { background: #fef2f2; color: #b91c1c; }
-.mw-kv { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; }
-.mw-kv span { color: var(--ji-text-tertiary); }
-.mw-kv b { color: var(--ji-ink); font-weight: 600; font-family: var(--ji-font-mono); font-size: 11.5px; text-align: right; }
 
-.host-kv-grid {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px;
-  padding: 12px 14px; border-radius: 8px; background: var(--ji-terminal-bg);
+.mw-metric-cell { display: flex; flex-direction: column; gap: 2px; line-height: 1.3; min-width: 0; }
+.mw-metric-main { font-family: var(--ji-font-mono); font-size: 11.5px; font-weight: 600; color: var(--ji-ink); font-variant-numeric: tabular-nums; }
+.mw-metric-sub { font-size: 11px; color: var(--ji-text-tertiary); font-variant-numeric: tabular-nums; }
+.mw-bar { max-width: 196px; margin-top: 3px; }
+
+.mw-extra-cell { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; line-height: 1.25; }
+.mw-extra-cell strong { font-family: var(--ji-font-mono); font-size: 12px; font-weight: 600; color: var(--ji-ink); font-variant-numeric: tabular-nums; }
+.mw-extra-cell small { font-size: 10.5px; color: var(--ji-text-tertiary); }
+
+.env-subhead {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  margin-top: 2px; font-size: 12px; font-weight: 600; color: var(--ji-text-secondary);
 }
-.host-kv-grid div { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; min-width: 0; }
-.host-kv-grid span { color: rgba(250, 249, 245, 0.56); white-space: nowrap; }
-.host-kv-grid code {
-  font-family: var(--ji-font-mono); font-size: 11.5px; color: #f4b084;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.env-profile-tag {
+  font-family: var(--ji-font-mono); font-size: 11px; font-weight: 600;
+  padding: 1.5px 7px; border-radius: 4px;
+  background: var(--ji-surface-soft); border: 1px solid var(--ji-border); color: var(--ji-ink);
+}
+
+.env-table-wrap {
+  width: 100%; overflow-x: auto;
+  border: 1px solid var(--ji-border); border-radius: 7px;
+  background: var(--ji-surface);
+}
+.env-table {
+  width: 100%; min-width: 480px; border-collapse: collapse; table-layout: fixed;
+  font-size: 12px;
+}
+.env-table thead th {
+  height: 32px;
+  padding: 0 10px;
+  text-align: left;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #575651;
+  background: #f6f4ee;
+  border-bottom: 1px solid rgba(20, 20, 19, 0.075);
+}
+.env-table thead th:nth-child(1),
+.env-table thead th:nth-child(3) { width: 88px; }
+.env-table thead th:nth-child(3) { border-left: 1px solid rgba(20, 20, 19, 0.075); }
+.env-table tbody tr { transition: background-color 0.14s ease; }
+.env-table tbody tr:hover { background: #faf8f3; }
+.env-table tbody tr:not(:last-child) th,
+.env-table tbody tr:not(:last-child) td {
+  border-bottom: 1px solid rgba(20, 20, 19, 0.065);
+}
+.env-table tbody th {
+  padding: 7px 10px;
+  text-align: left;
+  font-weight: 500;
+  font-size: 11.5px;
+  color: var(--ji-text-tertiary);
+  white-space: nowrap;
+  background: rgba(246, 244, 238, 0.42);
+}
+.env-table tbody th.env-split {
+  border-left: 1px solid rgba(20, 20, 19, 0.075);
+}
+.env-table tbody td {
+  padding: 7px 10px;
+  font-family: var(--ji-font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ji-ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.env-table tbody td.env-highlight {
+  color: var(--ji-accent);
+  font-weight: 600;
 }
 
 .role-chips { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -844,7 +1057,7 @@ onUnmounted(() => {
     grid-template-rows: auto auto auto auto;
   }
   .chart-box.flex-fill { flex: none; height: 210px; }
-  .kpi-row, .res-row, .charts-2col, .charts-asym, .bottom-2col, .mw-grid, .host-kv-grid {
+  .kpi-row, .res-row, .charts-2col, .charts-asym, .bottom-2col {
     grid-template-columns: 1fr;
   }
 }
