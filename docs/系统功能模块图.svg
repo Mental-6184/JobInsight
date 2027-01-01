@@ -1,0 +1,274 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1782" height="910" viewBox="0 0 1782 910">
+  <defs>
+    <style>
+      .bg { fill: #FFFFFF; }
+      .box { fill: #FFFFFF; stroke: #000000; stroke-width: 1.9; }
+      .box-root { fill: #FFFFFF; stroke: #000000; stroke-width: 2.3; }
+      .line { fill: none; stroke: #000000; stroke-width: 1.8; stroke-linecap: square; stroke-linejoin: miter; }
+      .t-root {
+        font-family: "SimSun", "NSimSun", "Songti SC", "STSong", serif;
+        font-size: 27px; font-weight: 700; fill: #000000;
+        text-anchor: middle; dominant-baseline: central; letter-spacing: 1px;
+      }
+      .t-role {
+        font-family: "SimSun", "NSimSun", "Songti SC", "STSong", serif;
+        font-size: 23px; font-weight: 700; fill: #000000;
+        text-anchor: middle; dominant-baseline: central; letter-spacing: 2px;
+      }
+      .t-role-sub {
+        font-family: "Times New Roman", "SimSun", serif;
+        font-size: 14px; font-weight: 400; fill: #000000;
+        text-anchor: middle; dominant-baseline: central; letter-spacing: 0.3px;
+      }
+      .t-group {
+        font-family: "Times New Roman", "SimSun", "NSimSun", "Songti SC", serif;
+        font-size: 18px; font-weight: 400; fill: #000000;
+        text-anchor: middle; dominant-baseline: central; letter-spacing: 0.4px;
+      }
+      .t-leaf {
+        font-family: "SimSun", "NSimSun", "Songti SC", "STSong", serif;
+        font-size: 18.5px; font-weight: 400; fill: #000000;
+        text-anchor: middle; dominant-baseline: central;
+      }
+      .t-leaf-en {
+        font-family: "Times New Roman", "SimSun", serif;
+        font-size: 14.5px; font-weight: 400; fill: #000000;
+        text-anchor: middle; dominant-baseline: central;
+      }
+      .t-leaf-ai {
+        font-family: "Times New Roman", "SimSun", serif;
+        font-size: 17px; font-weight: 400; fill: #000000;
+        text-anchor: middle; dominant-baseline: central;
+      }
+      .t-note {
+        font-family: "Times New Roman", "SimSun", "NSimSun", "Songti SC", serif;
+        font-size: 16.5px; font-weight: 400; fill: #000000;
+        text-anchor: middle; dominant-baseline: central; letter-spacing: 0.2px;
+      }
+      .t-caption {
+        font-family: "Times New Roman", "SimSun", "NSimSun", "Songti SC", serif;
+        font-size: 29px; font-weight: 400; fill: #000000;
+        text-anchor: middle; dominant-baseline: central; letter-spacing: 1px;
+      }
+    </style>
+  </defs>
+  <rect class="bg" x="0" y="0" width="1782" height="910"/>
+  <rect class="box-root" x="879.5" y="40" width="330" height="96"/>
+  <text class="t-root" x="1044.5" y="70">校招岗位聚合与</text>
+  <text class="t-root" x="1044.5" y="106">就业分析系统</text>
+  <path class="line" d="M 1044.5 136 L 1044.5 171.0"/>
+  <path class="line" d="M 603.0 171.0 L 1486.0 171.0"/>
+  <path class="line" d="M 603.0 171.0 L 603.0 206"/>
+  <rect class="box" x="473.0" y="206" width="260" height="78"/>
+  <text class="t-role" x="603.0" y="233">用户</text>
+  <text class="t-role-sub" x="603.0" y="262">(访客 / 普通用户)</text>
+  <path class="line" d="M 603.0 284 L 603.0 318.0"/>
+  <path class="line" d="M 96.0 318.0 L 1110.0 318.0"/>
+  <path class="line" d="M 96.0 318.0 L 96.0 352"/>
+  <rect class="box" x="40.0" y="352" width="112" height="70"/>
+  <text class="t-group" x="96.0" y="387.0">公开浏览</text>
+  <path class="line" d="M 96.0 422 L 96.0 457.0"/>
+  <path class="line" d="M 65.0 457.0 L 127.0 457.0"/>
+  <path class="line" d="M 65.0 457.0 L 65.0 492"/>
+  <rect class="box" x="40.0" y="492" width="50" height="224"/>
+  <text class="t-leaf" x="65.0" y="550.0">品</text>
+  <text class="t-leaf" x="65.0" y="586.0">牌</text>
+  <text class="t-leaf" x="65.0" y="622.0">落</text>
+  <text class="t-leaf" x="65.0" y="658.0">地</text>
+  <path class="line" d="M 127.0 457.0 L 127.0 492"/>
+  <rect class="box" x="102.0" y="492" width="50" height="224"/>
+  <text class="t-leaf" x="127.0" y="550.0">登</text>
+  <text class="t-leaf" x="127.0" y="586.0">录</text>
+  <text class="t-leaf" x="127.0" y="622.0">注</text>
+  <text class="t-leaf" x="127.0" y="658.0">册</text>
+  <path class="line" d="M 265.0 318.0 L 265.0 352"/>
+  <rect class="box" x="178.0" y="352" width="174" height="70"/>
+  <text class="t-group" x="265.0" y="387.0">岗位检索</text>
+  <path class="line" d="M 265.0 422 L 265.0 457.0"/>
+  <path class="line" d="M 203.0 457.0 L 327.0 457.0"/>
+  <path class="line" d="M 203.0 457.0 L 203.0 492"/>
+  <rect class="box" x="178.0" y="492" width="50" height="224"/>
+  <text class="t-leaf" x="203.0" y="550.0">多</text>
+  <text class="t-leaf" x="203.0" y="586.0">维</text>
+  <text class="t-leaf" x="203.0" y="622.0">筛</text>
+  <text class="t-leaf" x="203.0" y="658.0">选</text>
+  <path class="line" d="M 265.0 457.0 L 265.0 492"/>
+  <rect class="box" x="240.0" y="492" width="50" height="224"/>
+  <text class="t-leaf" x="265.0" y="550.0">岗</text>
+  <text class="t-leaf" x="265.0" y="586.0">位</text>
+  <text class="t-leaf" x="265.0" y="622.0">对</text>
+  <text class="t-leaf" x="265.0" y="658.0">比</text>
+  <path class="line" d="M 327.0 457.0 L 327.0 492"/>
+  <rect class="box" x="302.0" y="492" width="50" height="224"/>
+  <text class="t-leaf" x="327.0" y="550.0">热</text>
+  <text class="t-leaf" x="327.0" y="586.0">力</text>
+  <text class="t-leaf" x="327.0" y="622.0">地</text>
+  <text class="t-leaf" x="327.0" y="658.0">图</text>
+  <path class="line" d="M 465.0 318.0 L 465.0 352"/>
+  <rect class="box" x="378.0" y="352" width="174" height="70"/>
+  <text class="t-group" x="465.0" y="387.0">求职工具</text>
+  <path class="line" d="M 465.0 422 L 465.0 457.0"/>
+  <path class="line" d="M 403.0 457.0 L 527.0 457.0"/>
+  <path class="line" d="M 403.0 457.0 L 403.0 492"/>
+  <rect class="box" x="378.0" y="492" width="50" height="224"/>
+  <text class="t-leaf" x="403.0" y="550.0">截</text>
+  <text class="t-leaf" x="403.0" y="586.0">止</text>
+  <text class="t-leaf" x="403.0" y="622.0">日</text>
+  <text class="t-leaf" x="403.0" y="658.0">历</text>
+  <path class="line" d="M 465.0 457.0 L 465.0 492"/>
+  <rect class="box" x="440.0" y="492" width="50" height="224"/>
+  <text class="t-leaf-en" x="465.0" y="564.0">Offer</text>
+  <text class="t-leaf" x="465.0" y="604.0">对</text>
+  <text class="t-leaf" x="465.0" y="644.0">比</text>
+  <path class="line" d="M 527.0 457.0 L 527.0 492"/>
+  <rect class="box" x="502.0" y="492" width="50" height="224"/>
+  <text class="t-leaf" x="527.0" y="550.0">简</text>
+  <text class="t-leaf" x="527.0" y="586.0">历</text>
+  <text class="t-leaf" x="527.0" y="622.0">工</text>
+  <text class="t-leaf" x="527.0" y="658.0">坊</text>
+  <path class="line" d="M 665.0 318.0 L 665.0 352"/>
+  <rect class="box" x="578.0" y="352" width="174" height="70"/>
+  <text class="t-group" x="665.0" y="387.0">个人中心</text>
+  <path class="line" d="M 665.0 422 L 665.0 457.0"/>
+  <path class="line" d="M 603.0 457.0 L 727.0 457.0"/>
+  <path class="line" d="M 603.0 457.0 L 603.0 492"/>
+  <rect class="box" x="578.0" y="492" width="50" height="224"/>
+  <text class="t-leaf" x="603.0" y="550.0">投</text>
+  <text class="t-leaf" x="603.0" y="586.0">递</text>
+  <text class="t-leaf" x="603.0" y="622.0">看</text>
+  <text class="t-leaf" x="603.0" y="658.0">板</text>
+  <path class="line" d="M 665.0 457.0 L 665.0 492"/>
+  <rect class="box" x="640.0" y="492" width="50" height="224"/>
+  <text class="t-leaf" x="665.0" y="550.0">订</text>
+  <text class="t-leaf" x="665.0" y="586.0">阅</text>
+  <text class="t-leaf" x="665.0" y="622.0">提</text>
+  <text class="t-leaf" x="665.0" y="658.0">醒</text>
+  <path class="line" d="M 727.0 457.0 L 727.0 492"/>
+  <rect class="box" x="702.0" y="492" width="50" height="224"/>
+  <text class="t-leaf" x="727.0" y="550.0">收</text>
+  <text class="t-leaf" x="727.0" y="586.0">藏</text>
+  <text class="t-leaf" x="727.0" y="622.0">笔</text>
+  <text class="t-leaf" x="727.0" y="658.0">记</text>
+  <path class="line" d="M 834.0 318.0 L 834.0 352"/>
+  <rect class="box" x="778.0" y="352" width="112" height="70"/>
+  <text class="t-group" x="834.0" y="387.0">就业分析</text>
+  <path class="line" d="M 834.0 422 L 834.0 457.0"/>
+  <path class="line" d="M 803.0 457.0 L 865.0 457.0"/>
+  <path class="line" d="M 803.0 457.0 L 803.0 492"/>
+  <rect class="box" x="778.0" y="492" width="50" height="224"/>
+  <text class="t-leaf" x="803.0" y="550.0">图</text>
+  <text class="t-leaf" x="803.0" y="586.0">表</text>
+  <text class="t-leaf" x="803.0" y="622.0">分</text>
+  <text class="t-leaf" x="803.0" y="658.0">析</text>
+  <path class="line" d="M 865.0 457.0 L 865.0 492"/>
+  <rect class="box" x="840.0" y="492" width="50" height="224"/>
+  <text class="t-leaf" x="865.0" y="550.0">态</text>
+  <text class="t-leaf" x="865.0" y="586.0">势</text>
+  <text class="t-leaf" x="865.0" y="622.0">大</text>
+  <text class="t-leaf" x="865.0" y="658.0">屏</text>
+  <path class="line" d="M 972.0 318.0 L 972.0 352"/>
+  <rect class="box" x="916.0" y="352" width="112" height="70"/>
+  <text class="t-group" x="972.0" y="387.0">AI 助手</text>
+  <path class="line" d="M 972.0 422 L 972.0 457.0"/>
+  <path class="line" d="M 941.0 457.0 L 1003.0 457.0"/>
+  <path class="line" d="M 941.0 457.0 L 941.0 492"/>
+  <rect class="box" x="916.0" y="492" width="50" height="224"/>
+  <text class="t-leaf" x="941.0" y="550.0">岗</text>
+  <text class="t-leaf" x="941.0" y="586.0">位</text>
+  <text class="t-leaf" x="941.0" y="622.0">问</text>
+  <text class="t-leaf" x="941.0" y="658.0">答</text>
+  <path class="line" d="M 1003.0 457.0 L 1003.0 492"/>
+  <rect class="box" x="978.0" y="492" width="50" height="224"/>
+  <text class="t-leaf" x="1003.0" y="550.0">匹</text>
+  <text class="t-leaf" x="1003.0" y="586.0">配</text>
+  <text class="t-leaf" x="1003.0" y="622.0">诊</text>
+  <text class="t-leaf" x="1003.0" y="658.0">断</text>
+  <path class="line" d="M 1110.0 318.0 L 1110.0 352"/>
+  <rect class="box" x="1054.0" y="352" width="112" height="70"/>
+  <text class="t-group" x="1110.0" y="387.0">互动社区</text>
+  <path class="line" d="M 1110.0 422 L 1110.0 457.0"/>
+  <path class="line" d="M 1079.0 457.0 L 1141.0 457.0"/>
+  <path class="line" d="M 1079.0 457.0 L 1079.0 492"/>
+  <rect class="box" x="1054.0" y="492" width="50" height="224"/>
+  <text class="t-leaf" x="1079.0" y="550.0">面</text>
+  <text class="t-leaf" x="1079.0" y="586.0">经</text>
+  <text class="t-leaf" x="1079.0" y="622.0">广</text>
+  <text class="t-leaf" x="1079.0" y="658.0">场</text>
+  <path class="line" d="M 1141.0 457.0 L 1141.0 492"/>
+  <rect class="box" x="1116.0" y="492" width="50" height="224"/>
+  <text class="t-leaf" x="1141.0" y="550.0">好</text>
+  <text class="t-leaf" x="1141.0" y="586.0">友</text>
+  <text class="t-leaf" x="1141.0" y="622.0">私</text>
+  <text class="t-leaf" x="1141.0" y="658.0">聊</text>
+  <path class="line" d="M 1486.0 171.0 L 1486.0 206"/>
+  <rect class="box" x="1356.0" y="206" width="260" height="78"/>
+  <text class="t-role" x="1486.0" y="233">管理员</text>
+  <text class="t-role-sub" x="1486.0" y="262">(推广 / 运营 / 系统 / 超管)</text>
+  <path class="line" d="M 1486.0 284 L 1486.0 318.0"/>
+  <path class="line" d="M 1286.0 318.0 L 1655.0 318.0"/>
+  <path class="line" d="M 1286.0 318.0 L 1286.0 352"/>
+  <rect class="box" x="1230.0" y="352" width="112" height="70"/>
+  <text class="t-group" x="1286.0" y="387.0">数据录入</text>
+  <path class="line" d="M 1286.0 422 L 1286.0 457.0"/>
+  <path class="line" d="M 1255.0 457.0 L 1317.0 457.0"/>
+  <path class="line" d="M 1255.0 457.0 L 1255.0 492"/>
+  <rect class="box" x="1230.0" y="492" width="50" height="224"/>
+  <text class="t-leaf" x="1255.0" y="550.0">链</text>
+  <text class="t-leaf" x="1255.0" y="586.0">接</text>
+  <text class="t-leaf" x="1255.0" y="622.0">抓</text>
+  <text class="t-leaf" x="1255.0" y="658.0">取</text>
+  <path class="line" d="M 1317.0 457.0 L 1317.0 492"/>
+  <rect class="box" x="1292.0" y="492" width="50" height="224"/>
+  <text class="t-leaf" x="1317.0" y="550.0">导</text>
+  <text class="t-leaf" x="1317.0" y="586.0">入</text>
+  <text class="t-leaf" x="1317.0" y="622.0">同</text>
+  <text class="t-leaf" x="1317.0" y="658.0">步</text>
+  <path class="line" d="M 1455.0 318.0 L 1455.0 352"/>
+  <rect class="box" x="1368.0" y="352" width="174" height="70"/>
+  <text class="t-group" x="1455.0" y="387.0">运营治理</text>
+  <path class="line" d="M 1455.0 422 L 1455.0 457.0"/>
+  <path class="line" d="M 1393.0 457.0 L 1517.0 457.0"/>
+  <path class="line" d="M 1393.0 457.0 L 1393.0 492"/>
+  <rect class="box" x="1368.0" y="492" width="50" height="224"/>
+  <text class="t-leaf" x="1393.0" y="550.0">岗</text>
+  <text class="t-leaf" x="1393.0" y="586.0">位</text>
+  <text class="t-leaf" x="1393.0" y="622.0">审</text>
+  <text class="t-leaf" x="1393.0" y="658.0">核</text>
+  <path class="line" d="M 1455.0 457.0 L 1455.0 492"/>
+  <rect class="box" x="1430.0" y="492" width="50" height="224"/>
+  <text class="t-leaf" x="1455.0" y="550.0">内</text>
+  <text class="t-leaf" x="1455.0" y="586.0">容</text>
+  <text class="t-leaf" x="1455.0" y="622.0">治</text>
+  <text class="t-leaf" x="1455.0" y="658.0">理</text>
+  <path class="line" d="M 1517.0 457.0 L 1517.0 492"/>
+  <rect class="box" x="1492.0" y="492" width="50" height="224"/>
+  <text class="t-leaf" x="1517.0" y="550.0">音</text>
+  <text class="t-leaf" x="1517.0" y="586.0">乐</text>
+  <text class="t-leaf" x="1517.0" y="622.0">树</text>
+  <text class="t-leaf" x="1517.0" y="658.0">洞</text>
+  <path class="line" d="M 1655.0 318.0 L 1655.0 352"/>
+  <rect class="box" x="1568.0" y="352" width="174" height="70"/>
+  <text class="t-group" x="1655.0" y="387.0">系统管理</text>
+  <path class="line" d="M 1655.0 422 L 1655.0 457.0"/>
+  <path class="line" d="M 1593.0 457.0 L 1717.0 457.0"/>
+  <path class="line" d="M 1593.0 457.0 L 1593.0 492"/>
+  <rect class="box" x="1568.0" y="492" width="50" height="224"/>
+  <text class="t-leaf" x="1593.0" y="550.0">用</text>
+  <text class="t-leaf" x="1593.0" y="586.0">户</text>
+  <text class="t-leaf" x="1593.0" y="622.0">权</text>
+  <text class="t-leaf" x="1593.0" y="658.0">限</text>
+  <path class="line" d="M 1655.0 457.0 L 1655.0 492"/>
+  <rect class="box" x="1630.0" y="492" width="50" height="224"/>
+  <text class="t-leaf-ai" x="1655.0" y="564.0">AI</text>
+  <text class="t-leaf" x="1655.0" y="604.0">治</text>
+  <text class="t-leaf" x="1655.0" y="644.0">理</text>
+  <path class="line" d="M 1717.0 457.0 L 1717.0 492"/>
+  <rect class="box" x="1692.0" y="492" width="50" height="224"/>
+  <text class="t-leaf" x="1717.0" y="550.0">审</text>
+  <text class="t-leaf" x="1717.0" y="586.0">计</text>
+  <text class="t-leaf" x="1717.0" y="622.0">配</text>
+  <text class="t-leaf" x="1717.0" y="658.0">置</text>
+  <text class="t-note" x="891.0" y="776">角色归属：用户含访客（未登录）与普通用户（ROLE_USER）；管理员含校招推广员（数据录入）、运营人员（运营治理）、系统/超级管理员（系统管理）</text>
+  <text class="t-caption" x="891.0" y="850">图 2  系统功能模块图</text>
+</svg>

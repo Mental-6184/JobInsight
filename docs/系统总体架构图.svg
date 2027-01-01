@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="860" viewBox="0 0 1600 860">
+  <defs>
+    <style>
+      .bg { fill: #FFFFFF; }
+      .box-root { fill: #FFFFFF; stroke: #000000; stroke-width: 2.6; }
+      .box-layer { fill: #FFFFFF; stroke: #000000; stroke-width: 2.4; }
+      .box-sub { fill: #FFFFFF; stroke: #000000; stroke-width: 2.1; }
+      .line { fill: none; stroke: #000000; stroke-width: 2.1; stroke-linecap: square; stroke-linejoin: miter; }
+      .text-root {
+        font-family: "SimSun", "NSimSun", "Songti SC", "STSong", "Noto Serif CJK SC", serif;
+        font-size: 38px;
+        font-weight: 700;
+        fill: #000000;
+        text-anchor: middle;
+        dominant-baseline: central;
+        letter-spacing: 1.5px;
+      }
+      .text-layer {
+        font-family: "SimSun", "NSimSun", "Songti SC", "STSong", "Noto Serif CJK SC", serif;
+        font-size: 27px;
+        font-weight: 700;
+        fill: #000000;
+        text-anchor: middle;
+        dominant-baseline: central;
+        letter-spacing: 1px;
+      }
+      .text-sub {
+        font-family: "Times New Roman", "SimSun", "NSimSun", "Songti SC", "STSong", serif;
+        font-size: 20px;
+        font-weight: 400;
+        fill: #000000;
+        text-anchor: middle;
+        dominant-baseline: central;
+      }
+      .text-constraint {
+        font-family: "Times New Roman", "SimSun", "NSimSun", "Songti SC", "STSong", serif;
+        font-size: 20px;
+        font-weight: 400;
+        fill: #000000;
+        text-anchor: middle;
+        dominant-baseline: central;
+        letter-spacing: 0.4px;
+      }
+      .text-caption {
+        font-family: "Times New Roman", "SimSun", "NSimSun", "Songti SC", "STSong", serif;
+        font-size: 31px;
+        font-weight: 400;
+        fill: #000000;
+        text-anchor: middle;
+        dominant-baseline: central;
+        letter-spacing: 1px;
+      }
+    </style>
+  </defs>
+
+  <!-- 白色背景 -->
+  <rect class="bg" x="0" y="0" width="1600" height="860"/>
+
+  <!-- 顶层：系统标题 -->
+  <rect class="box-root" x="470" y="54" width="660" height="94"/>
+  <text class="text-root" x="800" y="101">校招岗位聚合与就业分析系统</text>
+
+  <!-- 顶层到四层的总线连接 -->
+  <path class="line" d="M 800 148 L 800 194"/>
+  <path class="line" d="M 215 194 L 1385 194"/>
+  <path class="line" d="M 215 194 L 215 236"/>
+  <path class="line" d="M 605 194 L 605 236"/>
+  <path class="line" d="M 995 194 L 995 236"/>
+  <path class="line" d="M 1385 194 L 1385 236"/>
+
+  <!-- ==================== 第 1 列：基础设施层 (cx=215) ==================== -->
+  <rect class="box-layer" x="44" y="236" width="342" height="86"/>
+  <text class="text-layer" x="215" y="279">基础设施层</text>
+
+  <path class="line" d="M 215 322 L 215 568"/>
+  <path class="line" d="M 204 428 L 226 428"/>
+  <path class="line" d="M 204 568 L 226 568"/>
+
+  <rect class="box-sub" x="44" y="370" width="160" height="116"/>
+  <text class="text-sub" x="124" y="428">Linux 服务器</text>
+
+  <rect class="box-sub" x="226" y="370" width="160" height="116"/>
+  <text class="text-sub" x="306" y="428">Docker 容器</text>
+
+  <rect class="box-sub" x="44" y="510" width="160" height="116"/>
+  <text class="text-sub" x="124" y="568">Nginx 内网隔离</text>
+
+  <rect class="box-sub" x="226" y="510" width="160" height="116"/>
+  <text class="text-sub" x="306" y="568">MySQL / Redis</text>
+
+  <!-- ==================== 第 2 列：数据采集层 (cx=605) ==================== -->
+  <rect class="box-layer" x="434" y="236" width="342" height="86"/>
+  <text class="text-layer" x="605" y="279">数据采集层</text>
+
+  <path class="line" d="M 605 322 L 605 568"/>
+  <path class="line" d="M 594 428 L 616 428"/>
+  <path class="line" d="M 594 568 L 616 568"/>
+
+  <rect class="box-sub" x="434" y="370" width="160" height="116"/>
+  <text class="text-sub" x="514" y="413">飞书多维表</text>
+  <text class="text-sub" x="514" y="443">API 同步</text>
+
+  <rect class="box-sub" x="616" y="370" width="160" height="116"/>
+  <text class="text-sub" x="696" y="413">Python 脚本</text>
+  <text class="text-sub" x="696" y="443">与网页采集</text>
+
+  <rect class="box-sub" x="434" y="510" width="160" height="116"/>
+  <text class="text-sub" x="514" y="553">链接抽取与</text>
+  <text class="text-sub" x="514" y="583">模板批量导入</text>
+
+  <rect class="box-sub" x="616" y="510" width="160" height="116"/>
+  <text class="text-sub" x="696" y="553">字段清洗与</text>
+  <text class="text-sub" x="696" y="583">幂等去重</text>
+
+  <!-- ==================== 第 3 列：业务服务层 (cx=995) ==================== -->
+  <rect class="box-layer" x="824" y="236" width="342" height="86"/>
+  <text class="text-layer" x="995" y="279">业务服务层</text>
+
+  <path class="line" d="M 995 322 L 995 568"/>
+  <path class="line" d="M 984 428 L 1006 428"/>
+  <path class="line" d="M 984 568 L 1006 568"/>
+
+  <rect class="box-sub" x="824" y="370" width="160" height="116"/>
+  <text class="text-sub" x="904" y="413">Spring Boot 3</text>
+  <text class="text-sub" x="904" y="443">应用框架</text>
+
+  <rect class="box-sub" x="1006" y="370" width="160" height="116"/>
+  <text class="text-sub" x="1086" y="413">双模式 AI</text>
+  <text class="text-sub" x="1086" y="443">Agent 引擎</text>
+
+  <rect class="box-sub" x="824" y="510" width="160" height="116"/>
+  <text class="text-sub" x="904" y="553">统计分析与</text>
+  <text class="text-sub" x="904" y="583">地理编码缓存</text>
+
+  <rect class="box-sub" x="1006" y="510" width="160" height="116"/>
+  <text class="text-sub" x="1086" y="553">订阅匹配与</text>
+  <text class="text-sub" x="1086" y="583">安全防护</text>
+
+  <!-- ==================== 第 4 列：展示管理层 (cx=1385) ==================== -->
+  <rect class="box-layer" x="1214" y="236" width="342" height="86"/>
+  <text class="text-layer" x="1385" y="279">展示管理层</text>
+
+  <path class="line" d="M 1385 322 L 1385 568"/>
+  <path class="line" d="M 1374 428 L 1396 428"/>
+  <path class="line" d="M 1374 568 L 1396 568"/>
+
+  <rect class="box-sub" x="1214" y="370" width="160" height="116"/>
+  <text class="text-sub" x="1294" y="413">Vue 3 + ECharts</text>
+  <text class="text-sub" x="1294" y="443">前端框架</text>
+
+  <rect class="box-sub" x="1396" y="370" width="160" height="116"/>
+  <text class="text-sub" x="1476" y="413">热力地图与</text>
+  <text class="text-sub" x="1476" y="443">就业态势大屏</text>
+
+  <rect class="box-sub" x="1214" y="510" width="160" height="116"/>
+  <text class="text-sub" x="1294" y="553">求职工作台</text>
+  <text class="text-sub" x="1294" y="583">与互动社区</text>
+
+  <rect class="box-sub" x="1396" y="510" width="160" height="116"/>
+  <text class="text-sub" x="1476" y="553">五级权限与</text>
+  <text class="text-sub" x="1476" y="583">审计配置管理</text>
+
+  <!-- ==================== 底部安全约束与图注 ==================== -->
+  <text class="text-constraint" x="800" y="704">安全约束：内网隔离 · 五级 RBAC · AES-256 加密 · SSRF / 注入防护 · 全量操作审计</text>
+  <text class="text-caption" x="800" y="790">图 1  系统总体架构图</text>
+</svg>
