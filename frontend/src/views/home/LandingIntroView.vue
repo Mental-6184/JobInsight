@@ -5,6 +5,7 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
+import { copyToClipboard } from '@/utils/clipboard'
 import { getCompanyShowcaseApi, getStatsDashboardApi, getStatsOverviewApi } from '@/api/stats'
 import { detectIpGeo, type IpGeoInfo } from '@/utils/ipGeo'
 import TutorialVideoSection from '@/components/TutorialVideoSection.vue'
@@ -83,7 +84,7 @@ const demoScenes = [
     id: 'agent',
     step: '04',
     timeRange: '00:15 – 00:20',
-    title: '多专职 AI Agent 匹配与防幻觉引用',
+    title: '多专职 AI Agent 与检索增强匹配',
     subtitle: '基于授权真实数据库流式诊断契合度，附带官方直投链接与准备清单',
     durationMs: 5000
   }
@@ -104,16 +105,17 @@ const CLONE_CMD = 'git clone https://github.com/Mental-6184/JobInsight.git'
 const cloneCopied = ref(false)
 
 async function copyCloneCmd() {
-  try {
-    await navigator.clipboard.writeText(CLONE_CMD)
+  const ok = await copyToClipboard(CLONE_CMD)
+  if (ok) {
     cloneCopied.value = true
     ElMessage.success('已复制克隆命令')
     window.setTimeout(() => { cloneCopied.value = false }, 2200)
-  } catch {
+  } else {
     ElMessage.info(`请手动复制：${CLONE_CMD}`)
   }
 }
 
+const statsLoaded = ref(false)
 const animatedJobs = ref(0)
 const animatedCompanies = ref(0)
 const animatedCities = ref(0)
@@ -152,7 +154,7 @@ const defaultCitySeed: Array<{ city: string; count: number; avgSal: number; samp
 
 const orbitalCities = computed<CityDossierItem[]>(() => {
   const dash = dashboardData.value
-  const totalBase = Math.max(1, overview.value?.activeJobs || overview.value?.totalJobs || 10336)
+  const totalBase = Math.max(1, overview.value?.activeJobs || overview.value?.totalJobs || 1)
   const salaryMap = new Map<string, number>()
   for (const s of dash?.citySalaryTop || []) {
     if (s.name && s.avgSalary && Number(s.avgSalary) > 0) {
@@ -497,7 +499,7 @@ function handleResize() {
 }
 
 const timelineSteps = [
-  { num: '01', title: '多源自动聚合', desc: '飞书双表爬虫与推广员外链抓取双管齐下，每日自动清洗入库并标注真实核验日期。' },
+  { num: '01', title: '多源聚合去重', desc: '飞书双表采集与推广员外链抓取双管齐下，按业务指纹自动去重清洗并定期更新截止状态。' },
   { num: '02', title: '地理坐标雷达', desc: '为每家单位匹配省市经纬度，通过全国热力与省内城市下钻看清各区位真实供需比。' },
   { num: '03', title: '数据决策分析', desc: '对比城市岗位密度与平均薪资水位，一键筛出免笔试、国央企与高匹配核心技术岗。' },
   { num: '04', title: 'AI 诊断与追踪', desc: '多专职 Agent 评估简历匹配分并生成提升建议，配合个人看板全程追踪笔面试排期。' }
@@ -528,7 +530,7 @@ const features = [
   { tag: 'FEISHU SYNC', title: '多源飞书实时同步引擎', desc: '深度解析飞书多维表格与公众号/官网原文链接，精准同步最新校招、实习、央国企与事业编机会。', path: '/jobs', accent: '#141413' },
   { tag: 'GEO HEATMAP', title: '高德坐标与省市下钻地图', desc: '标准路网 / 暗夜 / 卫星三底图叠加暖陶土热力，平滑飞行放大至省内城市气泡与全球 IP 定位信标。', path: '/map', accent: '#2B6B56' },
   { tag: 'DECISION BI', title: '就业分析与独立态势大屏', desc: '双轴薪酬对比、行业结构环形图与暖纸全屏态势大屏（/screen），叠加终端 IP 与安全运行监控。', path: '/analysis', accent: '#C96442' },
-  { tag: 'AI AGENTS', title: '双模式 AI Agent 工作台', desc: '支持数据库智能体与自由对话，流式输出思考过程、工具轨迹 Trace 与真实岗位防幻觉引用卡片。', path: '/ai', accent: '#8C5A46' },
+  { tag: 'AI AGENTS', title: '双模式 AI Agent 工作台', desc: '支持数据库检索智能体与自由对话，流式输出推理过程、工具轨迹 Trace 与站内岗位引用卡片。', path: '/ai', accent: '#8C5A46' },
   { tag: 'OFFER & RESUME', title: 'Offer 对比器与简历工坊', desc: '最多 4 个 Offer 横向算清税后年包、生活成本与净结余；多版本简历关联真实库一键诊断技能缺口。', path: '/offers', accent: '#C96442' },
   { tag: 'INTERVIEW & DDL', title: '面经情报与宣讲 .ics 日历', desc: '企业库绑定笔面试真题与避坑指南，截止日历与宣讲双选日程支持一键导出至手机/电脑系统日历。', path: '/interviews', accent: '#575651' },
   { tag: 'WORKFLOW', title: '拖拽看板与 32 款头像工坊', desc: '5 列 Trello 式投递看板配复盘笔记、订阅自动匹配提醒与 8 大系列共 32 款个性化头像实时切换。', path: '/user', accent: '#B45309' },
@@ -572,6 +574,7 @@ onMounted(async () => {
   ]).then(([ov, showcase, dash]) => {
     if (ov) {
       overview.value = ov
+      statsLoaded.value = true
       countUp(ov.activeJobs || ov.totalJobs || 0, (v) => (animatedJobs.value = v))
       countUp(ov.totalCompanies || 0, (v) => (animatedCompanies.value = v))
       countUp(ov.totalCities || 0, (v) => (animatedCities.value = v))
@@ -697,17 +700,17 @@ onUnmounted(() => {
 
           <div class="hero-stats">
             <div class="hs-item">
-              <strong>{{ animatedJobs }}+</strong>
+              <strong>{{ statsLoaded ? `${animatedJobs.toLocaleString()}+` : '—' }}</strong>
               <span>核验在招校招岗位</span>
             </div>
             <div class="hs-div" />
             <div class="hs-item">
-              <strong>{{ animatedCompanies }}+</strong>
+              <strong>{{ statsLoaded ? `${animatedCompanies.toLocaleString()}+` : '—' }}</strong>
               <span>重点覆盖招聘单位</span>
             </div>
             <div class="hs-div" />
             <div class="hs-item">
-              <strong>{{ animatedCities }}+</strong>
+              <strong>{{ statsLoaded ? `${animatedCities.toLocaleString()}+` : '—' }}</strong>
               <span>覆盖全国核心城市</span>
             </div>
           </div>
@@ -867,10 +870,11 @@ onUnmounted(() => {
               <h3>全国省份热力与城市集群下钻</h3>
               <p>先以省级热力纵览全国机会密度，点击任意省份平滑飞入省内市级气泡分布，千级岗位不重叠。</p>
               <div class="sb-city-bars">
-                <div><span>北京</span><i><b style="width: 92%" /></i><em>2,568 岗</em></div>
-                <div><span>上海</span><i><b style="width: 68%" /></i><em>1,458 岗</em></div>
-                <div><span>深圳</span><i><b style="width: 48%" /></i><em>795 岗</em></div>
-                <div><span>杭州</span><i><b style="width: 34%" /></i><em>392 岗</em></div>
+                <div v-for="item in orbitalCities.slice(0, 4)" :key="item.city">
+                  <span>{{ item.city }}</span>
+                  <i><b :style="{ width: `${Math.min(100, Math.max(18, Math.round((item.jobCount / Math.max(1, orbitalCities[0]?.jobCount || 1)) * 100)))}%` }" /></i>
+                  <em>{{ item.jobCount.toLocaleString() }} 岗</em>
+                </div>
               </div>
             </div>
             <div class="sb-col-right">
@@ -910,7 +914,7 @@ onUnmounted(() => {
           <div v-else class="scene-box scene-ai">
             <div class="sb-col-left">
               <div class="sb-tag">STEP 04 · AI MATCH &amp; RAG AGENTS</div>
-              <h3>四维简历诊断 + 授权数据库防幻觉问答</h3>
+              <h3>四维简历诊断 + 数据库检索增强问答</h3>
               <p>逐项计算技能、学历、城市与薪资契合度，只引用真实在招库记录并直达官方网申。</p>
               <div class="ai-mock-chat">
                 <div class="amc-q">“杭州有哪些 15K 以上 Java 或大模型岗位？”</div>
@@ -965,7 +969,7 @@ onUnmounted(() => {
           <img src="/images/heatmap-showcase.jpg" alt="高德真实路网与全国校招热力地图" class="ss-photo" />
           <div class="ss-photo-caption">
             <span>高德路网 · 暗夜 · 卫星三底图切换</span>
-            <b>已落图 9,595 岗</b>
+            <b>已落图 {{ (overview?.validGeoJobs || overview?.activeJobs || 0).toLocaleString() }} 岗</b>
           </div>
         </div>
         <div class="ss-copy">
@@ -1023,7 +1027,7 @@ onUnmounted(() => {
           <p>支持岗位 RAG 检索、简历匹配诊断、企业横向对比与校招冲刺规划。管理员可在后台动态增删模型密钥，精细勾选每个 Agent 可访问的真实数据库范围。</p>
           <ul class="ss-list">
             <li>流式输出完整执行轨迹 Trace 与真实岗位引用卡片</li>
-            <li>所有推荐均来自 MySQL 真实核验库，杜绝虚构岗位</li>
+            <li>所有岗位推荐均检索自 MySQL 实时在招库，并支持一键跳转原岗位核验</li>
             <li>无外部 API Key 时自动启用本地规则引擎平稳降级</li>
           </ul>
         </div>
@@ -1218,7 +1222,7 @@ onUnmounted(() => {
           <p>30 秒完成免费注册，解锁全国省市热力地图、Offer 算账对比、简历一键诊断与 4 大专职 AI Agent。</p>
 
           <div class="cta-trust-pills">
-            <span><i>✓</i> {{ animatedJobs || '10,336' }}+ 实时在招</span>
+            <span><i>✓</i> {{ statsLoaded ? `${animatedJobs.toLocaleString()}+` : '实时同步' }} 在招岗位</span>
             <span><i>✓</i> 全屏极光开场 + 教学视频</span>
             <span><i>✓</i> 伴学白噪音 · 番茄钟 · 树洞</span>
             <span><i>✓</i> 免费开源零广告</span>

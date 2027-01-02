@@ -1,5 +1,6 @@
 export interface InterviewPost {
   id: string
+  userId?: number
   companyName: string
   role: string
   round: '笔试' | '一面' | '二面' | 'HR面' | 'OC/经验'

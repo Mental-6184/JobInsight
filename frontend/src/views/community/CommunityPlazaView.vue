@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ChatDotRound,
@@ -482,6 +482,12 @@ onMounted(() => {
   }
   fetchPosts()
   fetchFriends()
+})
+
+watch(keyword, (val, oldVal) => {
+  if (oldVal && oldVal.trim() && !val.trim()) {
+    fetchPosts()
+  }
 })
 </script>
 

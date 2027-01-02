@@ -24,29 +24,16 @@ public class StatsService {
     private final StatsMapper statsMapper;
 
     public StatsOverviewVO getOverview() {
-        long totalJobs = nullToZero(jobMapper.selectCount(new LambdaQueryWrapper<Job>()
-                .eq(Job::getAuditStatus, "APPROVED")));
-        long activeJobs = nullToZero(jobMapper.selectCount(new LambdaQueryWrapper<Job>()
-                .eq(Job::getAuditStatus, "APPROVED")
-                .eq(Job::getStatus, "ACTIVE")));
-        long totalCompanies = nullToZero(companyMapper.selectCount(null));
-        long validGeoJobs = nullToZero(jobMapper.selectCount(new LambdaQueryWrapper<Job>()
-                .eq(Job::getAuditStatus, "APPROVED")
-                .eq(Job::getGeoStatus, "SUCCESS")));
-        long parsedSalaryJobs = nullToZero(jobMapper.selectCount(new LambdaQueryWrapper<Job>()
-                .eq(Job::getAuditStatus, "APPROVED")
-                .eq(Job::getSalaryParseStatus, "PARSED")));
-        long todayNew = nullToZero(jobMapper.selectCount(new LambdaQueryWrapper<Job>()
-                .eq(Job::getAuditStatus, "APPROVED")
-                .ge(Job::getFirstSeenAt, LocalDate.now().atStartOfDay())));
-        long totalCities = jobMapper.selectObjs(new LambdaQueryWrapper<Job>()
-                .select(Job::getCity)
-                .eq(Job::getAuditStatus, "APPROVED")
-                .isNotNull(Job::getCity)
-                .groupBy(Job::getCity)).size();
+        Map<String, Object> summary = statsMapper.selectUnifiedOverview();
+        long activeJobs = toLong(summary == null ? null : summary.get("activeJobs"));
+        long totalCompanies = toLong(summary == null ? null : summary.get("activeCompanies"));
+        long totalCities = toLong(summary == null ? null : summary.get("activeCities"));
+        long validGeoJobs = toLong(summary == null ? null : summary.get("validGeoJobs"));
+        long parsedSalaryJobs = toLong(summary == null ? null : summary.get("parsedSalaryJobs"));
+        long todayNew = toLong(summary == null ? null : summary.get("todayNewJobs"));
 
         return StatsOverviewVO.builder()
-                .totalJobs(totalJobs)
+                .totalJobs(activeJobs)
                 .activeJobs(activeJobs)
                 .totalCompanies(totalCompanies)
                 .totalCities(totalCities)
@@ -54,7 +41,7 @@ public class StatsService {
                 .validGeoJobs(validGeoJobs)
                 .parsedSalaryJobs(parsedSalaryJobs)
                 .dataUpdatedAt(LocalDateTime.now())
-                .sampleNote("统计数据均实时聚合自平台数据库真实记录；日薪、面议及未标注薪资岗位单独计数，不计入月薪区间分母。")
+                .sampleNote("全站统一口径：仅统计审核通过、未过期且关联有效企业的在招岗位；薪资面议与日薪岗位不计入月薪均值分母。")
                 .build();
     }
 

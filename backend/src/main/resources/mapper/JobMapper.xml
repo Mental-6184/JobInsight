@@ -93,6 +93,9 @@
         </if>
         <if test="q.status != null and q.status != ''">
             AND j.status = #{q.status}
+            <if test="q.status == 'ACTIVE'">
+                AND (j.deadline_date IS NULL OR j.deadline_date &gt;= CURDATE())
+            </if>
         </if>
         <if test="q.auditStatus != null and q.auditStatus != ''">
             AND j.audit_status = #{q.auditStatus}
@@ -112,10 +115,10 @@
         ORDER BY
         <choose>
             <when test="q.sortBy == 'salary_desc'">
-                (j.salary_max IS NULL) ASC, j.salary_max DESC, j.last_verified_at DESC
+                (j.salary_parse_status = 'PARSED') DESC, (j.salary_max IS NULL) ASC, j.salary_max DESC, j.last_verified_at DESC
             </when>
             <when test="q.sortBy == 'salary_asc'">
-                (j.salary_min IS NULL) ASC, j.salary_min ASC, j.last_verified_at DESC
+                (j.salary_parse_status = 'PARSED') DESC, (j.salary_min IS NULL) ASC, j.salary_min ASC, j.last_verified_at DESC
             </when>
             <when test="q.sortBy == 'publish_desc'">
                 (j.publish_date IS NULL) ASC, j.publish_date DESC, j.id DESC
@@ -124,6 +127,21 @@
                 j.last_verified_at DESC, j.id DESC
             </when>
             <otherwise>
+                <if test="q.keyword != null and q.keyword != ''">
+                    (
+                        CASE
+                            WHEN LOWER(c.name) = LOWER(#{q.keyword}) THEN 100
+                            WHEN c.name LIKE CONCAT(#{q.keyword}, '%') THEN 90
+                            WHEN j.title LIKE CONCAT('%', #{q.keyword}, '%') THEN 80
+                            WHEN c.name LIKE CONCAT('%', #{q.keyword}, '%') THEN 70
+                            WHEN EXISTS (
+                                SELECT 1 FROM job_skill js3
+                                WHERE js3.job_id = j.id AND js3.skill_name LIKE CONCAT('%', #{q.keyword}, '%')
+                            ) THEN 40
+                            ELSE 10
+                        END
+                    ) DESC,
+                </if>
                 (j.publish_date IS NULL) ASC, j.publish_date DESC, j.updated_at DESC, j.id DESC
             </otherwise>
         </choose>

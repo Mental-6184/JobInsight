@@ -31,6 +31,10 @@ export function toggleInterviewLikeApi(id: number, liked: boolean) {
   return request.post<ApiResult<InterviewPostDTO>>(`/interviews/${id}/like`, { liked }).then((r) => r.data.data)
 }
 
+export function deleteInterviewApi(id: number) {
+  return request.delete<ApiResult<void>>(`/interviews/${id}`).then((r) => r.data.data)
+}
+
 export function adminListInterviewsApi(params?: { keyword?: string; status?: string }) {
   return request.get<ApiResult<InterviewPostDTO[]>>('/admin/interviews', { params }).then((r) => r.data.data)
 }

@@ -1216,18 +1216,59 @@ def main() -> None:
     target_urls = args.url if args.url else DEFAULT_FEISHU_URLS
 
     all_rows: List[Dict[str, str]] = []
+    cross_table_index: Dict[str, int] = {}
+    cross_table_dups = 0
     succeeded_tables = 0
     errors: List[str] = []
+
+    def _cross_dedup_key(r: Dict[str, str]) -> str:
+        comp = re.sub(r"[\s（）()·\-_]+", "", (r.get("企业名称") or "").strip().lower())
+        title = re.sub(r"\s+", " ", (r.get("岗位名称") or "").strip().lower())
+        city = (r.get("工作城市") or "").strip().lower()
+        batch = (r.get("校招批次") or "").strip().lower()
+        return f"{comp}|{title}|{city}|{batch}"
+
+    def _row_richness(r: Dict[str, str]) -> int:
+        score = 0
+        if r.get("薪资待遇") and r.get("薪资待遇") != "薪资面议":
+            score += 4
+        if r.get("岗位JD"):
+            score += min(len(r["岗位JD"]) // 80, 5)
+        for col in ("截止时间", "投递链接", "专业要求", "亮点标签", "内推码"):
+            if r.get(col):
+                score += 1
+        return score
+
     for idx, url in enumerate(target_urls, start=1):
         try:
             part, warnings = collect_feishu_base(url, f"T{idx}", since_date, args.max_rows)
-            all_rows.extend(part)
+            for row in part:
+                k = _cross_dedup_key(row)
+                if k in cross_table_index:
+                    cross_table_dups += 1
+                    pos = cross_table_index[k]
+                    prev = all_rows[pos]
+                    if _row_richness(row) > _row_richness(prev):
+                        # 保留字段更丰富的一条，并补充缺失字段
+                        for col in CSV_HEADERS:
+                            if not row.get(col) and prev.get(col):
+                                row[col] = prev[col]
+                        all_rows[pos] = row
+                    else:
+                        for col in CSV_HEADERS:
+                            if not prev.get(col) and row.get(col):
+                                prev[col] = row[col]
+                else:
+                    cross_table_index[k] = len(all_rows)
+                    all_rows.append(row)
             succeeded_tables += 1
             errors.extend(warnings)
         except Exception as e:
             msg = f"T{idx} 采集异常: {e}"
             errors.append(msg)
             print(f"[Feishu] {msg}", file=sys.stderr)
+    if cross_table_dups > 0:
+        print(f"[Feishu] 跨表双源去重完成：合并重复岗位 {cross_table_dups} 条，保留唯一岗位 {len(all_rows)} 条", file=sys.stderr)
 
     enrich_attempted, enrich_ok = 0, 0
     if args.enrich_links and all_rows:

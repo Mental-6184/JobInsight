@@ -124,6 +124,9 @@ class SecurityIntegrationTest {
                 @Override public StatsOverviewVO getOverview() {
                     return StatsOverviewVO.builder().activeJobs(100L).build();
                 }
+                @Override public com.jobinsight.vo.StatsDashboardVO getDashboard() {
+                    return com.jobinsight.vo.StatsDashboardVO.builder().overview(getOverview()).build();
+                }
             };
         }
         @Bean @Primary GeoService geoService() {
@@ -194,6 +197,11 @@ class SecurityIntegrationTest {
                 .andExpect(header().exists("X-Request-Id"));
 
         mockMvc.perform(get("/api/v1/stats/dashboard"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/tree-hole/notes")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"content\":\"anon\"}"))
                 .andExpect(status().isUnauthorized());
 
         mockMvc.perform(get("/api/v1/stats/security-telemetry"))

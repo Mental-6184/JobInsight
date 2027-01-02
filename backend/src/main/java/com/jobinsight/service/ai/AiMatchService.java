@@ -245,13 +245,16 @@ public class AiMatchService {
                         match.getCityScore(), match.getSalaryScore(),
                         match.getMatchedSkills(), match.getMissingSkills(),
                         job.getHighlights(), truncate(job.getJdClean(), 800));
+                boolean externalAttempted = false;
                 if (defaultExternal != null) {
+                    externalAttempted = true;
                     AiModelClient.StreamResult sr = aiModelClient.streamChatWithConfig(defaultExternal, sysPrompt, userPrompt, emitter);
                     llmOk = sr.success();
                     recordUsage(userId, "DIAGNOSE", defaultExternal.getId(), defaultExternal.getModelId(),
                             defaultExternal.getProvider(), sr.promptTokens(), sr.completionTokens(),
                             sr.totalTokens(), sr.latencyMs(), sr.success() ? "SUCCESS" : "ERROR", sr.errorMsg());
                 } else if (aiModelClient.isAvailable()) {
+                    externalAttempted = true;
                     AiModelClient.StreamResult sr = aiModelClient.streamChat(sysPrompt, userPrompt, emitter);
                     llmOk = sr.success();
                     recordUsage(userId, "DIAGNOSE", null, aiModelClient.getEnvModel(),
@@ -264,9 +267,11 @@ public class AiMatchService {
                         emitter.send(SseEmitter.event().name("chunk").data(chunk));
                         Thread.sleep(20);
                     }
-                    int latency = (int) ((System.nanoTime() - startNs) / 1_000_000L);
-                    recordUsage(userId, "DIAGNOSE", null, "rule-engine-v2", "LOCAL_RULE",
-                            0, 0, 0, latency, "FALLBACK", null);
+                    if (!externalAttempted) {
+                        int latency = (int) ((System.nanoTime() - startNs) / 1_000_000L);
+                        recordUsage(userId, "DIAGNOSE", null, "rule-engine-v2", "LOCAL_RULE",
+                                0, 0, 0, latency, "FALLBACK", null);
+                    }
                 }
                 emitter.send(SseEmitter.event().name("done").data("[DONE]"));
                 emitter.complete();
@@ -439,13 +444,16 @@ public class AiMatchService {
                         + "3. 结合用户多轮对话上下文直接回应追问，给出可执行下一步建议。";
                 String userPrompt = "用户当前问题：" + req.getQuestion() + "\n\n【后端工具实时查询的真实数据上下文】\n" + context;
 
+                boolean externalAttempted = false;
                 if (selectedModel != null && aiModelClient.isModelConfigAvailable(selectedModel)) {
+                    externalAttempted = true;
                     AiModelClient.StreamResult sr = aiModelClient.streamChatWithConfig(selectedModel, sysPrompt, history, userPrompt, emitter);
                     llmOk = sr.success();
                     recordUsage(userId, effectiveAgentCode, selectedModel.getId(), selectedModel.getModelId(),
                             selectedModel.getProvider(), sr.promptTokens(), sr.completionTokens(),
                             sr.totalTokens(), sr.latencyMs(), sr.success() ? "SUCCESS" : "ERROR", sr.errorMsg());
                 } else if (aiModelClient.isAvailable() && (selectedModel == null || !"LOCAL_RULE".equalsIgnoreCase(selectedModel.getProvider()))) {
+                    externalAttempted = true;
                     AiModelClient.StreamResult sr = aiModelClient.streamChat(sysPrompt, history, userPrompt, emitter);
                     llmOk = sr.success();
                     recordUsage(userId, effectiveAgentCode, null, aiModelClient.getEnvModel(),
@@ -460,11 +468,13 @@ public class AiMatchService {
                         emitter.send(SseEmitter.event().name("chunk").data(chunk));
                         Thread.sleep(14);
                     }
-                    int latency = (int) ((System.nanoTime() - startNs) / 1_000_000L);
-                    recordUsage(userId, effectiveAgentCode,
-                            selectedModel != null ? selectedModel.getId() : null,
-                            "rule-engine-v2", "LOCAL_RULE",
-                            0, 0, 0, latency, "FALLBACK", null);
+                    if (!externalAttempted) {
+                        int latency = (int) ((System.nanoTime() - startNs) / 1_000_000L);
+                        recordUsage(userId, effectiveAgentCode,
+                                selectedModel != null ? selectedModel.getId() : null,
+                                "rule-engine-v2", "LOCAL_RULE",
+                                0, 0, 0, latency, "FALLBACK", null);
+                    }
                 }
 
                 if (!retrieved.isEmpty()) {
@@ -553,6 +563,25 @@ public class AiMatchService {
             if (lower.contains(kw.toLowerCase(Locale.ROOT))) {
                 if (!keywords.contains(kw)) keywords.add(kw);
                 if (keywords.size() >= 3) break;
+            }
+        }
+
+        // 若技术词典未命中（如“深圳华为岗位”“字节跳动春招”），提取剩余企业名/实体关键词避免宽泛乱匹配
+        if (keywords.isEmpty() && StringUtils.hasText(q)) {
+            String residual = q;
+            for (String city : cities) {
+                residual = residual.replace(city, " ");
+            }
+            residual = residual.replaceAll(
+                    "(请帮我|帮我|请问|想问|查询|查一下|找一下|推荐|有哪些|有什么|有没有|最新的|最新|近期|目前|现在|在招的|在招|校招|秋招|春招|实习|岗位|职位|工作|机会|招聘|公司|企业|单位|薪资|待遇|要求|怎么样|如何|的|吗|呢|啊|吧|一下|给我|看看|列出|统计|[？?！!，,。.;；:：()（）\\s]+)",
+                    " "
+            ).trim();
+            for (String token : residual.split("\\s+")) {
+                String clean = token.trim();
+                if (clean.length() >= 2 && clean.length() <= 16 && !keywords.contains(clean)) {
+                    keywords.add(clean);
+                    if (keywords.size() >= 2) break;
+                }
             }
         }
 
@@ -708,6 +737,11 @@ public class AiMatchService {
             return vo;
         }, params.toArray());
 
+        // 对截止岗位同样执行跨源去重，避免重复卡片
+        List<JobVO> deduped = new ArrayList<>();
+        appendUniqueJobs(deduped, new LinkedHashSet<>(), list, 10);
+        list = deduped;
+
         // 若没有带未来明确 deadline_date 的岗位，则回退展示最新核验在招岗位
         if (list.isEmpty()) {
             JobQueryDTO q = new JobQueryDTO();
@@ -808,7 +842,27 @@ public class AiMatchService {
             if (userSkillLower.contains(js.toLowerCase(Locale.ROOT))) matched.add(js);
             else missing.add(js);
         }
-        int skillScore = jobSkills.isEmpty() ? 30 : (int) Math.round(50.0 * matched.size() / jobSkills.size());
+
+        // 职能方向一致性校验：防止研发/技术简历对销售/行政/市场等跨大类岗位打出虚高满分
+        boolean userIsTech = isTechProfile(userSkillLower);
+        String jobTrack = inferJobTrack(vo.getCategory(), vo.getTitle());
+        boolean severeTrackMismatch = userIsTech && "NON_TECH_BIZ".equals(jobTrack);
+
+        int skillScore;
+        if (jobSkills.isEmpty()) {
+            skillScore = severeTrackMismatch ? 8 : 24;
+        } else {
+            double rawRatio = (double) matched.size() / jobSkills.size();
+            // 当岗位仅解析出 1 个技能词时避免 1/1 直接拿满 50 分
+            double maxCap = jobSkills.size() == 1 ? 30.0 : (jobSkills.size() == 2 ? 42.0 : 50.0);
+            skillScore = (int) Math.round(maxCap * rawRatio);
+            if (severeTrackMismatch) {
+                skillScore = Math.min(skillScore, 12);
+            }
+        }
+        if (severeTrackMismatch && !missing.contains("岗位职能方向不匹配")) {
+            missing.add(0, "岗位职能方向不匹配");
+        }
 
         int reqRank = EDU_RANK.getOrDefault(vo.getEducationReq(), 2);
         int userRank = EDU_RANK.getOrDefault(userEdu, 2);
@@ -824,8 +878,36 @@ public class AiMatchService {
             salaryScore = vo.getSalaryMax() >= userSalaryMin ? 15 : 6;
         }
 
-        int total = Math.min(100, skillScore + eduScore + cityScore + salaryScore);
+        int rawTotal = Math.min(100, skillScore + eduScore + cityScore + salaryScore);
+        int total = severeTrackMismatch ? Math.min(rawTotal, 46) : rawTotal;
         return new RankedJob(vo, total, skillScore, eduScore, cityScore, salaryScore, matched, missing);
+    }
+
+    private boolean isTechProfile(Set<String> userSkillLower) {
+        if (userSkillLower.isEmpty()) return false;
+        Set<String> techSignals = Set.of(
+                "java", "python", "c++", "go", "golang", "rust", "spring", "spring boot",
+                "vue", "react", "typescript", "javascript", "mysql", "redis", "kafka",
+                "docker", "kubernetes", "k8s", "linux", "pytorch", "tensorflow", "llm", "算法", "后端", "前端", "嵌入式"
+        );
+        for (String s : userSkillLower) {
+            for (String sig : techSignals) {
+                if (s.contains(sig)) return true;
+            }
+        }
+        return false;
+    }
+
+    private String inferJobTrack(String category, String title) {
+        String text = ((category == null ? "" : category) + " " + (title == null ? "" : title)).toLowerCase(Locale.ROOT);
+        if (text.matches(".*(销售|客户经理|商务|bd|渠道|推广|地推|市场|营销|管培|行政|人事|hr|招聘专员|财务|会计|出纳|审计|法务|客服|教师|老师|教务|辅导员).*")
+                && !text.matches(".*(售前技术|技术支持|研发|开发|算法|架构|工程师|测试|运维|数据).*")) {
+            return "NON_TECH_BIZ";
+        }
+        if (text.matches(".*(研发|开发|算法|架构|后端|前端|全栈|测试|运维|嵌入式|芯片|硬件|数据|ai|大模型|java|python|c\\+\\+|go).*")) {
+            return "TECH";
+        }
+        return "GENERAL";
     }
 
     private Map<Long, String> loadJobJdSnippets(List<Long> jobIds) {
@@ -857,9 +939,11 @@ public class AiMatchService {
 
     private void appendUniqueJobs(List<JobVO> target, Set<String> seenKeys, List<JobVO> incoming, int maxTotal) {
         for (JobVO vo : incoming) {
-            String compKey = vo.getCompanyId() != null ? String.valueOf(vo.getCompanyId()) : String.valueOf(vo.getCompanyName());
-            String titleKey = vo.getTitle() != null ? vo.getTitle().trim().toLowerCase(Locale.ROOT) : "";
-            if (seenKeys.add(compKey + "::" + titleKey)) {
+            String rawComp = vo.getCompanyName() != null ? vo.getCompanyName() : String.valueOf(vo.getCompanyId());
+            String compKey = rawComp.replaceAll("[\\s（）()·\\-_]+", "").toLowerCase(Locale.ROOT);
+            String titleKey = vo.getTitle() != null ? vo.getTitle().trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT) : "";
+            String cityKey = vo.getCity() != null ? vo.getCity().trim().toLowerCase(Locale.ROOT) : "";
+            if (seenKeys.add(compKey + "::" + titleKey + "::" + cityKey)) {
                 target.add(vo);
                 if (target.size() >= maxTotal) return;
             }

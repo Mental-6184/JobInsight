@@ -10,11 +10,11 @@ RUN mvn -B clean package -DskipTests
 FROM eclipse-temurin:17-jre-alpine
 WORKDIR /app
 
-RUN apk add --no-cache curl tzdata \
+RUN apk add --no-cache curl tzdata python3 py3-requests py3-beautifulsoup4 \
     && cp /usr/share/zoneinfo/Asia/Shanghai /etc/localtime \
     && echo "Asia/Shanghai" > /etc/timezone \
     && addgroup -S appgroup && adduser -S appuser -G appgroup \
-    && mkdir -p /app/data/music /app/data/community /app/logs \
+    && mkdir -p /app/data/music /app/data/community /app/logs /app/collector/output \
     && chown -R appuser:appgroup /app
 
 COPY --from=builder /build/target/jobinsight-backend-*.jar /app/app.jar

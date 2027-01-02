@@ -79,10 +79,10 @@ jobinsight:
     base-url: ${AI_BASE_URL:https://open.bigmodel.cn/api/paas/v4}
     api-key: ${AI_API_KEY:}
     model: ${AI_MODEL:GLM-4-Flash-250414}
-    thinking-enabled: ${AI_THINKING_ENABLED:true}
-    reasoning-effort: ${AI_REASONING_EFFORT:high}
-    max-tokens: ${AI_MAX_TOKENS:16384}
-    temperature: ${AI_TEMPERATURE:0.60}
+    thinking-enabled: ${AI_THINKING_ENABLED:false}
+    reasoning-effort: ${AI_REASONING_EFFORT:low}
+    max-tokens: ${AI_MAX_TOKENS:2048}
+    temperature: ${AI_TEMPERATURE:0.50}
     top-p: ${AI_TOP_P:0.95}
   geo:
     amap-web-key: ${AMAP_WEB_KEY:}

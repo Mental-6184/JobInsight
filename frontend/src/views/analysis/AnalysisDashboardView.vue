@@ -31,8 +31,11 @@ const insights = computed(() => {
   const d = dashboard.value
   if (!d) return []
   const topCity = d.cityTop15?.[0]
+  const totalActive = Math.max(1, d.overview?.activeJobs || d.overview?.totalJobs || 1)
+  const parsedTotal = d.overview?.parsedSalaryJobs || 0
+  const disclosurePct = ((parsedTotal / totalActive) * 100).toFixed(1)
   const highestPayCity = [...(d.citySalaryTop || [])]
-    .filter((c) => c.avgSalary && Number(c.avgSalary) > 0)
+    .filter((c) => c.avgSalary && Number(c.avgSalary) > 0 && Number((c as any).parsedCount || 0) >= 3)
     .sort((a, b) => Number(b.avgSalary || 0) - Number(a.avgSalary || 0))[0]
   const topSkills = (d.skillWordCloud || []).slice(0, 3).map((s) => s.name).join(' / ')
   const topType = d.companyTypeDistribution?.[0]
@@ -46,9 +49,13 @@ const insights = computed(() => {
       action: topCity ? () => router.push({ path: '/jobs', query: { city: String(topCity.name) } }) : undefined
     },
     {
-      tag: '高薪密度领先',
-      value: highestPayCity ? `${highestPayCity.name} · ¥${(Number(highestPayCity.avgSalary) / 1000).toFixed(1)}K` : '—',
-      desc: '基于可解析月薪样本统计的均薪领跑城市',
+      tag: '可解析月薪样本参考',
+      value: highestPayCity
+        ? `${highestPayCity.name} · ¥${(Number(highestPayCity.avgSalary) / 1000).toFixed(1)}K`
+        : `有效月薪样本 ${parsedTotal} 条`,
+      desc: highestPayCity
+        ? `仅统计明确标薪岗位（该城 n=${(highestPayCity as any).parsedCount || 0}，全库标薪率 ${disclosurePct}%，仅供参考）`
+        : `校招岗位普遍为薪资面议（全库明确月薪披露率 ${disclosurePct}%），不强行外推城市均薪`,
       action: highestPayCity ? () => router.push({ path: '/jobs', query: { city: String(highestPayCity.name) } }) : undefined
     },
     {
@@ -88,7 +95,23 @@ onMounted(async () => {
     await nextTick()
 
     const d = dashboard.value
-    const cityRows = (d.citySalaryTop && d.citySalaryTop.length ? d.citySalaryTop : d.cityTop15.map((c) => ({ name: c.name, jobCount: c.value, avgSalary: null }))).slice(0, 12)
+    const salaryByCity = new Map<string, { avgSalary: number | null; parsedCount: number }>()
+    for (const s of d.citySalaryTop || []) {
+      salaryByCity.set(String(s.name), {
+        avgSalary: s.avgSalary ? Number(s.avgSalary) : null,
+        parsedCount: Number((s as any).parsedCount || 0)
+      })
+    }
+    const cityRows = (d.cityTop15 || []).slice(0, 12).map((c) => {
+      const sal = salaryByCity.get(String(c.name))
+      return {
+        name: c.name,
+        jobCount: c.value,
+        avgSalary: sal && sal.parsedCount >= 3 ? sal.avgSalary : null,
+        parsedCount: sal ? sal.parsedCount : 0
+      }
+    })
+    const hasEnoughSalarySamples = cityRows.some((r) => r.avgSalary !== null)
 
     const maxJobCount = Math.max(100, ...cityRows.map((i) => Number(i.jobCount || 0)))
     const maxAvgSalK = Math.max(15, ...cityRows.map((i) => (i.avgSalary ? Number(i.avgSalary) / 1000 : 0)))
@@ -97,7 +120,20 @@ onMounted(async () => {
     initChart(
       citySalaryRef.value,
       {
-        tooltip: { ...warmTooltip('axis'), axisPointer: { type: 'shadow' } },
+        tooltip: {
+          ...warmTooltip('axis'),
+          axisPointer: { type: 'shadow' },
+          formatter: (params: any) => {
+            const list = Array.isArray(params) ? params : [params]
+            const idx = list[0]?.dataIndex ?? 0
+            const row = cityRows[idx]
+            if (!row) return ''
+            const salLine = row.avgSalary
+              ? `参考月薪：<b>¥${(row.avgSalary / 1000).toFixed(1)}K</b>（有效样本 n=${row.parsedCount}）`
+              : `参考月薪：样本不足（n=${row.parsedCount} &lt; 3，不参与均薪估算）`
+            return `<div style="line-height:1.6"><strong>${row.name}</strong><br/>在招岗位：<b>${row.jobCount}</b> 岗<br/>${salLine}</div>`
+          }
+        },
         legend: { top: 0, right: 10, textStyle: { color: '#575651', fontSize: 12.5 } },
         grid: { left: 56, right: 56, top: 48, bottom: 42 },
         xAxis: { type: 'category', data: cityRows.map((i) => i.name), axisLabel: warmAxisLabel({ rotate: 18 }) },
@@ -131,11 +167,11 @@ onMounted(async () => {
             }
           },
           {
-            name: '参考月薪(K)',
+            name: hasEnoughSalarySamples ? '参考月薪(K · n≥3)' : '样本不足(n<3)',
             type: 'line',
             yAxisIndex: 1,
             smooth: true,
-            connectNulls: true,
+            connectNulls: false,
             symbolSize: 8,
             data: cityRows.map((i) => (i.avgSalary ? Number((Number(i.avgSalary) / 1000).toFixed(1)) : null)),
             itemStyle: { color: '#c96442' },
@@ -371,10 +407,13 @@ onUnmounted(() => {
         <div class="chart-card span-2">
           <div class="cc-head">
             <div>
-              <h3>城市机会密度 vs 参考平均月薪</h3>
-              <small>柱状为城市在招岗位数，折线为参考平均月薪 · 点击城市直达岗位列表</small>
+              <h3>城市机会密度与标薪参考（仅展示 n≥3 样本城市均薪）</h3>
+              <small>
+                柱状为在招岗位数；全库明确标薪 {{ dashboard.overview.parsedSalaryJobs }} 岗（占比
+                {{ ((dashboard.overview.parsedSalaryJobs / Math.max(1, dashboard.overview.activeJobs || 1)) * 100).toFixed(1) }}%），样本不足 3 条的城市不强行绘制均薪
+              </small>
             </div>
-            <span class="cc-badge">联动筛选</span>
+            <span class="cc-badge">样本透明</span>
           </div>
           <div ref="citySalaryRef" class="chart-box tall" />
         </div>

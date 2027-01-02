@@ -114,6 +114,18 @@ public class InterviewService {
         return mapper.selectById(id);
     }
 
+    public void deleteByUser(Long id, Long currentUserId, boolean privileged) {
+        InterviewPost existing = mapper.selectById(id);
+        if (existing == null) {
+            throw new BusinessException(404, "面经记录不存在");
+        }
+        boolean isOwner = existing.getUserId() != null && existing.getUserId().equals(currentUserId);
+        if (!isOwner && !privileged) {
+            throw new BusinessException(403, "仅可删除本人发布的面经记录");
+        }
+        mapper.deleteById(id);
+    }
+
     public void deleteAdmin(Long id) {
         mapper.deleteById(id);
     }

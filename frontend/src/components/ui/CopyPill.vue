@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onUnmounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import { copyToClipboard } from '@/utils/clipboard'
 
 const props = withDefaults(
   defineProps<{
@@ -21,10 +22,10 @@ let timer: ReturnType<typeof setTimeout> | null = null
 
 async function handleCopy() {
   if (!props.text) return
-  try {
-    await navigator.clipboard?.writeText(props.text)
-  } catch {
-    // fallback ignored
+  const ok = await copyToClipboard(props.text)
+  if (!ok) {
+    ElMessage.warning('当前环境不支持自动复制，请手动选择文本复制')
+    return
   }
   copied.value = true
   if (timer) clearTimeout(timer)

@@ -300,6 +300,20 @@ function addOffer() {
   })
 }
 
+function validateBaseMonthly(offer: OfferItem, val: number | undefined) {
+  if (val === undefined || val === null || Number.isNaN(val) || val <= 0) {
+    ElMessage.warning('月薪 Base 必须大于 0 元，请填写有效的正数月薪（已恢复为 3000 元保底值）')
+    offer.baseMonthly = 3000
+    return
+  }
+  if (val < 1000) {
+    ElMessage.warning('输入的月薪低于 1000 元，请核对是否误填（单位为元/月）')
+  } else if (val > 200000) {
+    ElMessage.warning('月薪上限为 200,000 元/月，已自动调整')
+    offer.baseMonthly = 200000
+  }
+}
+
 function removeOffer(id: string) {
   if (offers.value.length <= 1) {
     ElMessage.warning('至少保留 1 个 Offer')
@@ -549,7 +563,14 @@ onUnmounted(() => {
         <div class="field-row">
           <div class="field-group">
             <label>月薪 Base (元)</label>
-            <el-input-number v-model="row.offer.baseMonthly" :min="3000" :max="120000" :step="1000" controls-position="right" style="width: 100%" />
+            <el-input-number
+              v-model="row.offer.baseMonthly"
+              :max="200000"
+              :step="1000"
+              controls-position="right"
+              style="width: 100%"
+              @change="(val: number | undefined) => validateBaseMonthly(row.offer, val)"
+            />
           </div>
           <div class="field-group">
             <label>年薪月数</label>

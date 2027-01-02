@@ -120,9 +120,7 @@ const currentSectionLabel = computed(() => {
       <main class="admin-main" :class="{ 'fit-viewport': Boolean(route.meta.fitViewport) }">
         <div class="admin-main-inner" :class="{ 'fit-viewport': Boolean(route.meta.fitViewport) }">
           <router-view v-slot="{ Component }">
-            <transition name="ji-page" mode="out-in">
-              <component :is="Component" />
-            </transition>
+            <component :is="Component" :key="route.fullPath" />
           </router-view>
         </div>
       </main>

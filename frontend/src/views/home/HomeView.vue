@@ -1097,7 +1097,7 @@ onUnmounted(() => {
               class="talk-mini-row"
               @click="router.push('/calendar')"
             >
-              <span class="tmr-date">{{ tk.date.slice(5) }}</span>
+              <span class="tmr-date">{{ tk.date }}</span>
               <div class="tmr-main">
                 <strong>{{ tk.title }}</strong>
                 <small>{{ tk.mode }} · {{ tk.startTime }} · {{ tk.location }}</small>

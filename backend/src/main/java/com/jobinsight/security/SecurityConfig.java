@@ -85,14 +85,15 @@ public class SecurityConfig {
                             "/api/v1/music/tracks/*/play",
                             "/api/v1/music/ranking",
                             "/api/v1/music/files/**",
-                            "/api/v1/community/files/**",
-                            "/api/v1/tree-hole/**"
+                            "/api/v1/community/files/**"
                     ).permitAll();
+                    auth.requestMatchers(HttpMethod.GET, "/api/v1/tree-hole/**").permitAll();
+                    auth.requestMatchers(HttpMethod.POST, "/api/v1/tree-hole/notes/*/react").permitAll();
                     if (swaggerEnabled) {
                         auth.requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll();
                     }
                     auth.requestMatchers("/actuator/**").hasAnyRole("SUPER_ADMIN", "ADMIN")
-                            .requestMatchers(HttpMethod.GET, "/api/v1/stats/overview", "/api/v1/stats/company-showcase", "/api/v1/stats/ip-info").permitAll()
+                            .requestMatchers(HttpMethod.GET, "/api/v1/stats/overview", "/api/v1/stats/dashboard", "/api/v1/stats/company-showcase", "/api/v1/stats/ip-info").permitAll()
                             .requestMatchers(HttpMethod.POST, "/api/v1/stats/visit").permitAll()
                             .requestMatchers("/api/v1/admin/users/**", "/api/v1/admin/audit-logs/**", "/api/v1/admin/configs/**", "/api/v1/admin/ai/**", "/api/v1/admin/monitor/**")
                             .hasAnyRole("SUPER_ADMIN", "ADMIN")

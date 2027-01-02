@@ -527,66 +527,69 @@ defineExpose({ drillDownProvince, backToNational, highlightProvince, flyToUserIp
     @wheel.passive="onShellWheel"
   >
     <!-- 左上角简洁导航控件 -->
-    <div class="heatmap-hud-left">
-      <div class="breadcrumb-bar">
-        <button type="button" class="crumb-btn" :class="{ active: !currentProvince }" @click="backToNational">
-          全国路网
+    <!-- 顶部自适应 Flex HUD 栏（防重叠、防裁切） -->
+    <div class="heatmap-hud-bar">
+      <div class="heatmap-hud-left">
+        <div class="breadcrumb-bar">
+          <button type="button" class="crumb-btn" :class="{ active: !currentProvince }" @click="backToNational">
+            全国路网
+          </button>
+          <template v-if="currentProvince">
+            <span class="crumb-sep">/</span>
+            <span class="crumb-current">{{ currentProvince }}</span>
+            <span v-if="currentProvinceStat" class="crumb-count">{{ currentProvinceStat.jobCount }} 岗</span>
+          </template>
+        </div>
+
+        <el-select
+          v-if="!currentProvince"
+          :model-value="currentProvince"
+          placeholder="跳转省份"
+          filterable
+          clearable
+          size="small"
+          style="width: 118px"
+          class="prov-jump-select"
+          @change="(v: string) => v && drillDownProvince(v)"
+        >
+          <el-option v-for="p in provinceStats" :key="p.province" :label="`${p.shortName || p.province} (${p.jobCount})`" :value="p.province" />
+        </el-select>
+
+        <button v-if="currentProvince" type="button" class="back-btn" @click="backToNational">
+          ← 返回全国
         </button>
-        <template v-if="currentProvince">
-          <span class="crumb-sep">/</span>
-          <span class="crumb-current">{{ currentProvince }}</span>
-          <span v-if="currentProvinceStat" class="crumb-count">{{ currentProvinceStat.jobCount }} 岗</span>
-        </template>
       </div>
 
-      <el-select
-        v-if="!currentProvince"
-        :model-value="currentProvince"
-        placeholder="跳转省份"
-        filterable
-        clearable
-        size="small"
-        style="width: 130px"
-        class="prov-jump-select"
-        @change="(v: string) => v && drillDownProvince(v)"
-      >
-        <el-option v-for="p in provinceStats" :key="p.province" :label="`${p.shortName || p.province} (${p.jobCount})`" :value="p.province" />
-      </el-select>
-
-      <button v-if="currentProvince" type="button" class="back-btn" @click="backToNational">
-        ← 返回全国
-      </button>
-    </div>
-
-    <!-- 右上角底图样式与热力蒙层开关 -->
-    <div class="heatmap-hud-right">
-      <button v-if="userLocation && userLocation.lng && userLocation.lat" type="button" class="hud-btn ip-fly-btn" @click="flyToUserIp">
-        <el-icon><Aim /></el-icon>
-        <span>定位 IP</span>
-      </button>
-      <button type="button" class="hud-btn" :class="{ active: showHeatmapTint }" @click="toggleHeatmapTint">
-        热力着色
-      </button>
-      <a :href="externalGoogleMapUrl" target="_blank" rel="noopener noreferrer" class="hud-btn ext-map-link">
-        Google ↗
-      </a>
-      <a :href="externalAmapUrl" target="_blank" rel="noopener noreferrer" class="hud-btn ext-map-link">
-        高德 ↗
-      </a>
-      <button type="button" class="hud-btn" :class="{ active: wheelUnlocked }" @click="toggleWheelLock">
-        <el-icon><Unlock v-if="wheelUnlocked" /><Lock v-else /></el-icon>
-        <span>{{ wheelUnlocked ? '滚轮开启' : '防误触' }}</span>
-      </button>
-      <div class="theme-group">
-        <button type="button" class="theme-btn" :class="{ active: baseStyle === 'road' }" @click="setStyleMode('road')">
-          标准路网
+      <!-- 右上角底图样式与热力蒙层开关 -->
+      <div class="heatmap-hud-right">
+        <button v-if="userLocation && userLocation.lng && userLocation.lat" type="button" class="hud-btn ip-fly-btn" @click="flyToUserIp">
+          <el-icon><Aim /></el-icon>
+          <span>定位 IP</span>
         </button>
-        <button type="button" class="theme-btn" :class="{ active: baseStyle === 'dark' }" @click="setStyleMode('dark')">
-          暗夜
+        <button type="button" class="hud-btn" :class="{ active: showHeatmapTint }" @click="toggleHeatmapTint">
+          热力着色
         </button>
-        <button type="button" class="theme-btn" :class="{ active: baseStyle === 'satellite' }" @click="setStyleMode('satellite')">
-          卫星
+        <button type="button" class="hud-btn" :class="{ active: wheelUnlocked }" @click="toggleWheelLock">
+          <el-icon><Unlock v-if="wheelUnlocked" /><Lock v-else /></el-icon>
+          <span>{{ wheelUnlocked ? '滚轮开' : '防误触' }}</span>
         </button>
+        <div class="theme-group">
+          <button type="button" class="theme-btn" :class="{ active: baseStyle === 'road' }" @click="setStyleMode('road')">
+            路网
+          </button>
+          <button type="button" class="theme-btn" :class="{ active: baseStyle === 'dark' }" @click="setStyleMode('dark')">
+            暗夜
+          </button>
+          <button type="button" class="theme-btn" :class="{ active: baseStyle === 'satellite' }" @click="setStyleMode('satellite')">
+            卫星
+          </button>
+        </div>
+        <a :href="externalAmapUrl" target="_blank" rel="noopener noreferrer" class="hud-btn ext-map-link" title="在高德地图打开">
+          高德 ↗
+        </a>
+        <a :href="externalGoogleMapUrl" target="_blank" rel="noopener noreferrer" class="hud-btn ext-map-link" title="在 Google 地图打开">
+          Google ↗
+        </a>
       </div>
     </div>
 
@@ -636,15 +639,27 @@ defineExpose({ drillDownProvince, backToNational, highlightProvince, flyToUserIp
   z-index: 1;
 }
 
-.heatmap-hud-left {
+.heatmap-hud-bar {
   position: absolute;
-  top: 14px;
-  left: 14px;
+  top: 12px;
+  left: 12px;
+  right: 12px;
   z-index: 500;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
+  justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
+  pointer-events: none;
+}
+
+.heatmap-hud-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  pointer-events: auto;
+  max-width: 100%;
 }
 .breadcrumb-bar {
   display: inline-flex;
@@ -681,29 +696,29 @@ defineExpose({ drillDownProvince, backToNational, highlightProvince, flyToUserIp
 }
 
 .heatmap-hud-right {
-  position: absolute;
-  top: 14px;
-  right: 14px;
-  z-index: 500;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
   flex-wrap: wrap;
+  pointer-events: auto;
+  max-width: 100%;
 }
 .hud-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 34px;
-  padding: 0 11px;
+  gap: 4px;
+  height: 32px;
+  padding: 0 9px;
   border-radius: 6px;
   border: 1px solid rgba(20, 20, 19, 0.12);
   background: rgba(250, 249, 245, 0.96);
   backdrop-filter: blur(10px);
   color: #575651;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
   cursor: pointer;
+  white-space: nowrap;
   text-decoration: none;
   transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 }

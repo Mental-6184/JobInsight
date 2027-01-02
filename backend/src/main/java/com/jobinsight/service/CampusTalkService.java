@@ -8,6 +8,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 
 @Service
@@ -36,7 +38,7 @@ public class CampusTalkService {
         CampusTalk talk = new CampusTalk();
         talk.setTitle(req.getTitle().trim());
         talk.setOrganizer(req.getOrganizer().trim());
-        talk.setEventDate(req.getEventDate().trim());
+        talk.setEventDate(normalizeEventDate(req.getEventDate()));
         talk.setStartTime(StringUtils.hasText(req.getStartTime()) ? req.getStartTime().trim() : "19:00");
         talk.setEndTime(StringUtils.hasText(req.getEndTime()) ? req.getEndTime().trim() : "20:30");
         talk.setMode(StringUtils.hasText(req.getMode()) ? req.getMode().trim() : "线上宣讲");
@@ -56,7 +58,7 @@ public class CampusTalkService {
         }
         if (StringUtils.hasText(req.getTitle())) existing.setTitle(req.getTitle().trim());
         if (StringUtils.hasText(req.getOrganizer())) existing.setOrganizer(req.getOrganizer().trim());
-        if (StringUtils.hasText(req.getEventDate())) existing.setEventDate(req.getEventDate().trim());
+        if (StringUtils.hasText(req.getEventDate())) existing.setEventDate(normalizeEventDate(req.getEventDate()));
         if (StringUtils.hasText(req.getStartTime())) existing.setStartTime(req.getStartTime().trim());
         if (StringUtils.hasText(req.getEndTime())) existing.setEndTime(req.getEndTime().trim());
         if (StringUtils.hasText(req.getMode())) existing.setMode(req.getMode().trim());
@@ -69,5 +71,14 @@ public class CampusTalkService {
 
     public void delete(Long id) {
         mapper.deleteById(id);
+    }
+
+    private String normalizeEventDate(String raw) {
+        String trimmed = raw == null ? "" : raw.trim().replace("/", "-");
+        try {
+            return LocalDate.parse(trimmed).toString();
+        } catch (DateTimeParseException e) {
+            throw new BusinessException("宣讲日期格式需为 YYYY-MM-DD");
+        }
     }
 }

@@ -10,7 +10,7 @@ const request = axios.create({
 })
 
 request.interceptors.request.use((config: InternalAxiosRequestConfig) => {
-  const token = sessionStorage.getItem('ji_token')
+  const token = sessionStorage.getItem('ji_token') || localStorage.getItem('ji_token')
   if (token && config.headers) {
     config.headers.Authorization = `Bearer ${token}`
   }
@@ -38,15 +38,19 @@ request.interceptors.response.use(
     const status = error.response?.status
     const msg = error.response?.data?.message
     if (status === 401) {
-      try {
-        useAuthStore().clearAuth()
-      } catch {
-        sessionStorage.removeItem('ji_token')
-        sessionStorage.removeItem('ji_user')
-        localStorage.removeItem('ji_token')
-        localStorage.removeItem('ji_user')
+      const hadAuthHeader = Boolean(error.config?.headers?.Authorization)
+      const hadStoredToken = Boolean(sessionStorage.getItem('ji_token') || localStorage.getItem('ji_token'))
+      if (hadAuthHeader || hadStoredToken) {
+        try {
+          useAuthStore().clearAuth()
+        } catch {
+          sessionStorage.removeItem('ji_token')
+          sessionStorage.removeItem('ji_user')
+          localStorage.removeItem('ji_token')
+          localStorage.removeItem('ji_user')
+        }
+        ElMessage.warning({ message: msg || '登录状态已失效，请重新登录', grouping: true })
       }
-      ElMessage.warning({ message: msg || '登录状态已失效，请重新登录', grouping: true })
     } else if (status === 403) {
       ElMessage.error({ message: msg || '权限不足，禁止访问该资源', grouping: true })
     } else if (status === 429) {

@@ -688,14 +688,19 @@ public final class JobCleanUtil {
     public static String buildIdempotentKey(String sourceType, String sourceJobId,
                                             String normalizedCompany, String title,
                                             String city, String batch) {
+        // 统一使用业务指纹去重，避免同一岗位在双飞书表或其他多数据源中因 sourceJobId 不同而重复入库
+        String normTitle = title == null ? "" : title.trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+        String raw = String.join("|",
+                safeLower(normalizedCompany),
+                normTitle,
+                safeLower(city),
+                safeLower(batch));
+        if (StringUtils.hasText(normalizedCompany) && StringUtils.hasText(normTitle)) {
+            return md5Hex(raw);
+        }
         if (StringUtils.hasText(sourceType) && StringUtils.hasText(sourceJobId)) {
             return md5Hex(sourceType.trim() + "::" + sourceJobId.trim());
         }
-        String raw = String.join("|",
-                safeLower(normalizedCompany),
-                safeLower(title),
-                safeLower(city),
-                safeLower(batch));
         return md5Hex(raw);
     }
 

@@ -217,16 +217,22 @@ public class AdminAiService {
 
         long totalReq = toLong(overall.get("totalRequests"));
         long successReq = toLong(overall.get("successRequests"));
-        double successRate = totalReq == 0 ? 100.0 : Math.round(successReq * 1000.0 / totalReq) / 10.0;
+        long errorReq = toLong(overall.get("errorRequests"));
+        long fallbackReq = toLong(overall.get("fallbackRequests"));
+        // 主模型直出成功率 = SUCCESS / (SUCCESS + ERROR)，避免降级兜底记录与 ERROR 双计导致成功率被人为折半
+        long llmAttempts = successReq + errorReq;
+        double successRate = llmAttempts == 0 ? 100.0 : Math.round(successReq * 1000.0 / llmAttempts) / 10.0;
+        double availabilityRate = totalReq == 0 ? 100.0 : Math.round((successReq + fallbackReq) * 1000.0 / totalReq) / 10.0;
 
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("days", safeDays);
         summary.put("totalRequests", totalReq);
         summary.put("todayRequests", toLong(today.get("todayRequests")));
         summary.put("successRequests", successReq);
-        summary.put("errorRequests", toLong(overall.get("errorRequests")));
-        summary.put("fallbackRequests", toLong(overall.get("fallbackRequests")));
+        summary.put("errorRequests", errorReq);
+        summary.put("fallbackRequests", fallbackReq);
         summary.put("successRate", successRate);
+        summary.put("availabilityRate", availabilityRate);
         summary.put("totalPromptTokens", toLong(overall.get("totalPromptTokens")));
         summary.put("totalCompletionTokens", toLong(overall.get("totalCompletionTokens")));
         summary.put("totalTokens", toLong(overall.get("totalTokens")));

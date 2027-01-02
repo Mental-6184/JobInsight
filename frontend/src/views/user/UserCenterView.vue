@@ -798,7 +798,12 @@ async function addSub() {
   subForm.targetCities = ''
   subForm.keywords = ''
   subForm.minSalary = undefined
-  ElMessage.success('订阅规则已创建')
+  ElMessage.success('订阅规则已创建，正在同步匹配通知')
+  try {
+    notifications.value = await listNotificationsApi()
+  } catch {
+    // ignore
+  }
 }
 
 async function toggleSubEnabled(sub: SubscriptionRule) {
@@ -843,6 +848,16 @@ async function readAll() {
 onMounted(() => {
   loadAll()
   runIpCheck(false)
+})
+
+watch(activeTab, async (tab) => {
+  if (tab === 'subscriptions') {
+    try {
+      notifications.value = await listNotificationsApi()
+    } catch {
+      // ignore
+    }
+  }
 })
 </script>
 

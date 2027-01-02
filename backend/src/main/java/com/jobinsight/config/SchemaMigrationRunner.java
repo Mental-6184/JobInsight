@@ -52,13 +52,13 @@ public class SchemaMigrationRunner implements CommandLineRunner {
     @Value("${jobinsight.ai.model:GLM-4-Flash-250414}")
     private String aiModel;
 
-    @Value("${jobinsight.ai.thinking-enabled:true}")
+    @Value("${jobinsight.ai.thinking-enabled:false}")
     private boolean aiThinkingEnabled;
 
-    @Value("${jobinsight.ai.reasoning-effort:high}")
+    @Value("${jobinsight.ai.reasoning-effort:low}")
     private String aiReasoningEffort;
 
-    @Value("${jobinsight.ai.max-tokens:16384}")
+    @Value("${jobinsight.ai.max-tokens:2048}")
     private int aiMaxTokens;
 
     @Value("${jobinsight.ai.temperature:0.60}")
@@ -97,10 +97,130 @@ public class SchemaMigrationRunner implements CommandLineRunner {
         migrateJobFeedbackTable();
         migrateTrafficTable();
         cleanupStaleSyncLogs();
+        expireOverdueJobs();
+        deduplicateCrossSourceJobs();
+        cleanupDefaultCompanyScaleAndEmptyCompanies();
+        cleanupUnwantedNoticesAndSeedSensitiveWords();
+        tuneSlowAiModelDefaults();
         reclassifyCompanies();
         fixAnnualSalaryOutliers();
         reparseUnparsedSalaries();
         backfillProvinceAndCoords();
+    }
+
+    private void expireOverdueJobs() {
+        try {
+            int updated = jdbcTemplate.update(
+                    "UPDATE job SET status = 'EXPIRED', updated_at = NOW() " +
+                            "WHERE deleted = 0 AND status = 'ACTIVE' AND deadline_date IS NOT NULL AND deadline_date < CURDATE()");
+            if (updated > 0) {
+                log.info("Expired {} overdue jobs (deadline_date < CURDATE())", updated);
+            }
+        } catch (Exception e) {
+            log.warn("expireOverdueJobs skipped: {}", e.getMessage());
+        }
+    }
+
+    private void deduplicateCrossSourceJobs() {
+        try {
+            // 按业务指纹 (company_id, title, city, recruit_batch) 软删除跨源重复岗位，优先保留已解析薪资与最新更新时间的一条
+            int removed = jdbcTemplate.update(
+                    "UPDATE job j INNER JOIN (" +
+                            "  SELECT id FROM (" +
+                            "    SELECT id, ROW_NUMBER() OVER (" +
+                            "      PARTITION BY company_id, LOWER(TRIM(title)), COALESCE(TRIM(city), ''), COALESCE(TRIM(recruit_batch), '') " +
+                            "      ORDER BY (CASE WHEN salary_parse_status = 'PARSED' THEN 0 ELSE 1 END), updated_at DESC, id DESC" +
+                            "    ) AS rn " +
+                            "    FROM job WHERE deleted = 0" +
+                            "  ) t WHERE t.rn > 1" +
+                            ") dup ON j.id = dup.id " +
+                            "SET j.deleted = 1, j.updated_at = NOW()");
+            if (removed > 0) {
+                log.info("Deduplicated {} cross-source duplicate jobs", removed);
+            }
+        } catch (Exception e) {
+            log.warn("deduplicateCrossSourceJobs skipped: {}", e.getMessage());
+        }
+    }
+
+    private void cleanupDefaultCompanyScaleAndEmptyCompanies() {
+        try {
+            // 1. 将批量导入时默认写入的“1000人以上”清洗为“未披露”（大型知名/央国企保留合理规模标记）
+            int resetScale = jdbcTemplate.update(
+                    "UPDATE company SET scale = '未披露', updated_at = NOW() " +
+                            "WHERE deleted = 0 AND scale = '1000人以上' " +
+                            "AND (company_type IS NULL OR company_type NOT IN ('国企', '央企', '国有企业', '事业单位')) " +
+                            "AND name NOT REGEXP '华为|腾讯|阿里|字节|百度|美团|京东|网易|小米|拼多多|比亚迪|宁德时代|中兴|海康|大疆|中国移动|中国联通|中国电信|国家电网|工商银行|建设银行|农业银行|中国银行|招商银行'");
+            if (resetScale > 0) {
+                log.info("Normalized {} default '1000人以上' company scales to '未披露'", resetScale);
+            }
+            // 2. 清理无任何非删除岗位关联的残留空企业（如测试录入后删除岗位残留的空壳企业）
+            int removedEmpty = jdbcTemplate.update(
+                    "UPDATE company c SET c.deleted = 1, c.updated_at = NOW() " +
+                            "WHERE c.deleted = 0 AND NOT EXISTS (" +
+                            "  SELECT 1 FROM job j WHERE j.company_id = c.id AND j.deleted = 0" +
+                            ")");
+            if (removedEmpty > 0) {
+                log.info("Soft-deleted {} empty residual companies with 0 jobs", removedEmpty);
+            }
+        } catch (Exception e) {
+            log.warn("cleanupDefaultCompanyScaleAndEmptyCompanies skipped: {}", e.getMessage());
+        }
+    }
+
+    private void cleanupUnwantedNoticesAndSeedSensitiveWords() {
+        try {
+            // 1. 清理测试/异常混入的无关游戏陪玩公告
+            int cleanedNotices = jdbcTemplate.update(
+                    "UPDATE system_notice SET deleted = 1, updated_at = NOW() " +
+                            "WHERE deleted = 0 AND (title LIKE '%三角洲%' OR content LIKE '%三角洲%' OR title LIKE '%陪玩%' OR title LIKE '%打手%' OR title LIKE '%护航%')");
+            if (cleanedNotices > 0) {
+                log.info("Removed {} unwanted/off-topic notices", cleanedNotices);
+            }
+            // 2. 扩充基础风控敏感词库（幂等插入）
+            Integer wordCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM sensitive_word", Integer.class);
+            if (wordCount == null || wordCount < 15) {
+                String[][] seeds = {
+                        {"代考", "违规作弊", "3"}, {"枪手", "违规作弊", "3"}, {"包过", "虚假宣传", "2"},
+                        {"代写简历保offer", "虚假宣传", "2"}, {"内推收费", "求职诈骗", "3"}, {"付费内推", "求职诈骗", "3"},
+                        {"刷单", "求职诈骗", "3"}, {"兼职日结高薪", "求职诈骗", "2"}, {"培训贷", "求职诈骗", "3"},
+                        {"押金", "求职诈骗", "2"}, {"打手", "无关广告", "2"}, {"护航", "无关广告", "2"},
+                        {"游戏陪玩", "无关广告", "2"}, {"三角洲", "无关广告", "2"}, {"加微信领资料", "引流广告", "2"},
+                        {"扫码进群", "引流广告", "1"}, {"赌博", "违法违规", "3"}, {"博彩", "违法违规", "3"},
+                        {"色情", "违法违规", "3"}, {"裸聊", "违法违规", "3"}, {"发票代开", "违法违规", "3"},
+                        {"办证", "违法违规", "3"}, {"黑产", "违法违规", "3"}, {"辱骂", "不友善内容", "1"}
+                };
+                int inserted = 0;
+                for (String[] s : seeds) {
+                    Integer exists = jdbcTemplate.queryForObject(
+                            "SELECT COUNT(*) FROM sensitive_word WHERE word = ?", Integer.class, s[0]);
+                    if (exists == null || exists == 0) {
+                        jdbcTemplate.update(
+                                "INSERT INTO sensitive_word (word, category, level, enabled, created_at, updated_at) VALUES (?, ?, ?, 1, NOW(), NOW())",
+                                s[0], s[1], Integer.parseInt(s[2]));
+                        inserted++;
+                    }
+                }
+                if (inserted > 0) {
+                    log.info("Seeded {} governance sensitive words", inserted);
+                }
+            }
+        } catch (Exception e) {
+            log.warn("cleanupUnwantedNoticesAndSeedSensitiveWords skipped: {}", e.getMessage());
+        }
+    }
+
+    private void tuneSlowAiModelDefaults() {
+        try {
+            int tuned = jdbcTemplate.update(
+                    "UPDATE ai_model_config SET thinking_enabled = 0, reasoning_effort = 'low', max_tokens = 2048, updated_at = NOW() " +
+                            "WHERE thinking_enabled = 1 AND max_tokens >= 16384");
+            if (tuned > 0) {
+                log.info("Tuned {} slow AI model configs (disabled deep thinking & capped max_tokens=2048)", tuned);
+            }
+        } catch (Exception e) {
+            log.warn("tuneSlowAiModelDefaults skipped: {}", e.getMessage());
+        }
     }
 
     private void migrateSuperAdminRole() {
@@ -138,6 +258,7 @@ public class SchemaMigrationRunner implements CommandLineRunner {
                 .eq(Job::getSalaryParseStatus, "PARSED"));
         List<Job> candidates = jobMapper.selectList(new LambdaQueryWrapper<Job>()
                 .and(w -> w.eq(Job::getSalaryParseStatus, "UNKNOWN")
+                        .or().eq(Job::getSalaryParseStatus, "NEGOTIABLE")
                         .or().isNull(Job::getSalaryParseStatus)
                         .or(w2 -> w2.eq(Job::getSalaryParseStatus, "PARSED").isNull(Job::getSalaryMin)))
                 .last("LIMIT 12000"));
@@ -153,6 +274,15 @@ public class SchemaMigrationRunner implements CommandLineRunner {
                 job.setSalaryPeriod(sr.period());
                 job.setSalaryMonths(sr.months());
                 job.setSalaryParseStatus(sr.parseStatus());
+                if ("PARSED".equals(sr.parseStatus()) && sr.minMonthly() != null && sr.maxMonthly() != null
+                        && (!StringUtils.hasText(job.getSalaryRaw())
+                        || "薪资面议".equals(job.getSalaryRaw().trim())
+                        || "面议".equals(job.getSalaryRaw().trim()))) {
+                    String formatted = sr.minMonthly().equals(sr.maxMonthly())
+                            ? String.format("%.1fK/月", sr.minMonthly() / 1000.0).replace(".0K", "K")
+                            : String.format("%.1fK-%.1fK/月", sr.minMonthly() / 1000.0, sr.maxMonthly() / 1000.0).replace(".0K", "K");
+                    job.setSalaryRaw(formatted);
+                }
                 jobMapper.updateById(job);
                 updated++;
             }

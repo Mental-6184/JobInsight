@@ -11,6 +11,7 @@ import com.jobinsight.service.AdminService;
 import com.jobinsight.service.SubscriptionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -30,6 +31,17 @@ public class SyncScheduler {
     private final CampusTalkMapper campusTalkMapper;
     private final SysUserMapper userMapper;
     private final NotificationMapper notificationMapper;
+    private final JdbcTemplate jdbcTemplate;
+
+    @Scheduled(cron = "0 5 0 * * ?")
+    public void dailyExpireOverdueJobs() {
+        int updated = jdbcTemplate.update(
+                "UPDATE job SET status = 'EXPIRED', updated_at = NOW() " +
+                        "WHERE deleted = 0 AND status = 'ACTIVE' AND deadline_date IS NOT NULL AND deadline_date < CURDATE()");
+        if (updated > 0) {
+            log.info("Daily overdue job expiration completed: marked {} jobs as EXPIRED", updated);
+        }
+    }
 
     @Scheduled(cron = "0 0 3 * * ?")
     public void dailyIncrementalSync() {

@@ -51,8 +51,6 @@ async function bootstrap() {
 
   const authStore = useAuthStore(pinia)
   // 未登录访客访问公开页时不阻塞首屏挂载，后台异步同步 bootId
-  const path = window.location.pathname
-  const isPublic = path === '/' || path === '/login' || path === '/register'
   if (authStore.isAuthenticated) {
     await syncBackendBootState(authStore)
   } else {
@@ -62,9 +60,7 @@ async function bootstrap() {
   app.use(router)
   app.use(ElementPlus, { locale: zhCn })
 
-  if (!authStore.isAuthenticated && !isPublic) {
-    await router.replace('/')
-  }
+  // 深链鉴权与 redirect 回跳统一由 router.beforeEach 接管，避免覆盖为首页
   await router.isReady()
 
   app.mount('#app')

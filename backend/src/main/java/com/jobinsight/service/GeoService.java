@@ -145,7 +145,8 @@ public class GeoService {
                                                   String companyType, String recruitBatch, String keyword) {
         LambdaQueryWrapper<Job> wrapper = new LambdaQueryWrapper<Job>()
                 .eq(Job::getAuditStatus, "APPROVED")
-                .eq(Job::getStatus, "ACTIVE");
+                .eq(Job::getStatus, "ACTIVE")
+                .and(w -> w.isNull(Job::getDeadlineDate).or().ge(Job::getDeadlineDate, java.time.LocalDate.now()));
 
         String normProvFilter = JobCleanUtil.normalizeProvince(province);
         if (StringUtils.hasText(normProvFilter)) {
@@ -181,6 +182,9 @@ public class GeoService {
             }
         }
 
+        // 与全站口径对齐：过滤关联企业已被逻辑删除的岗位
+        jobs = jobs.stream().filter(j -> companyMap.containsKey(j.getCompanyId())).toList();
+
         // 若按企业性质过滤
         if (StringUtils.hasText(companyType)) {
             String ct = companyType.trim();
@@ -207,9 +211,8 @@ public class GeoService {
 
             String prov = JobCleanUtil.normalizeProvince(job.getProvince());
             String ct = StringUtils.hasText(job.getCity()) ? job.getCity().trim() : "全国";
-            if (!StringUtils.hasText(prov)) {
-                JobCleanUtil.LocationResult loc = JobCleanUtil.normalizeLocation(
-                        StringUtils.hasText(job.getRawLocation()) ? job.getRawLocation() : ct);
+            if (!StringUtils.hasText(prov) && !"全国".equals(ct)) {
+                JobCleanUtil.LocationResult loc = JobCleanUtil.normalizeLocation(ct);
                 prov = loc.province();
             }
 

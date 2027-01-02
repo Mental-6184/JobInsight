@@ -12,7 +12,7 @@ const routes: RouteRecordRaw[] = [
         path: '',
         name: 'LandingIntro',
         component: () => import('@/views/home/LandingIntroView.vue'),
-        meta: { title: '关于我们 - JobInsight（职析）校招数据与就业分析平台' }
+        meta: { title: 'JobInsight（职析）— 校招岗位信息聚合与就业分析平台' }
       },
       {
         path: 'explore',

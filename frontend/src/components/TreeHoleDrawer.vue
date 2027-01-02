@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { RefreshRight, Close, Delete, EditPen } from '@element-plus/icons-vue'
 import {
   adminDeleteTreeHoleNoteApi,
@@ -16,6 +17,17 @@ const props = defineProps<{ modelValue: boolean }>()
 const emit = defineEmits<{ (e: 'update:modelValue', v: boolean): void }>()
 
 const authStore = useAuthStore()
+const router = useRouter()
+
+function toggleComposer() {
+  if (!authStore.isAuthenticated) {
+    ElMessage.info('请先登录后投递树洞便签（展示仍支持匿名昵称）')
+    emit('update:modelValue', false)
+    router.push({ path: '/login', query: { redirect: router.currentRoute.value.fullPath } })
+    return
+  }
+  showComposer.value = !showComposer.value
+}
 
 const moods: Array<'ALL' | TreeHoleMood> = ['ALL', '暖心', '迷茫', '疲惫', '开心', '晚安']
 const composerMoods: TreeHoleMood[] = ['暖心', '迷茫', '疲惫', '开心', '晚安']
@@ -275,7 +287,7 @@ watch(
         <button
           type="button"
           class="th-write-btn"
-          @click="showComposer = !showComposer"
+          @click="toggleComposer"
         >
           <el-icon><EditPen /></el-icon>
           <span>{{ showComposer ? '收起' : '写一张' }}</span>

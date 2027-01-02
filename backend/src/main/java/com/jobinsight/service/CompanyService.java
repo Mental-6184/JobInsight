@@ -68,11 +68,11 @@ public class CompanyService {
         if (StringUtils.hasText(ct)) {
             String likePattern = "%" + ct + "%";
             wrapper.and(w -> w.like(Company::getCity, ct)
-                    .or().apply("id IN (SELECT DISTINCT company_id FROM job WHERE deleted = 0 AND audit_status = 'APPROVED' AND status = 'ACTIVE' AND city LIKE {0})", likePattern));
+                    .or().apply("id IN (SELECT DISTINCT company_id FROM job WHERE deleted = 0 AND audit_status = 'APPROVED' AND status = 'ACTIVE' AND (deadline_date IS NULL OR deadline_date >= CURDATE()) AND city LIKE {0})", likePattern));
         }
-        // 与地图颗粒度对齐：优先展示有在招岗位的活跃企业
+        // 与全站有效在招口径对齐：仅展示有有效在招岗位的活跃企业
         wrapper.inSql(Company::getId,
-                "SELECT DISTINCT company_id FROM job WHERE deleted = 0 AND audit_status = 'APPROVED' AND status = 'ACTIVE'");
+                "SELECT DISTINCT company_id FROM job WHERE deleted = 0 AND audit_status = 'APPROVED' AND status = 'ACTIVE' AND (deadline_date IS NULL OR deadline_date >= CURDATE())");
         wrapper.orderByDesc(Company::getUpdatedAt).orderByDesc(Company::getId);
 
         Page<Company> p = companyMapper.selectPage(new Page<>(safePage, safeSize), wrapper);
@@ -106,8 +106,10 @@ public class CompanyService {
             return cached;
         }
         List<Map<String, Object>> stats = jdbcTemplate.queryForList(
-                "SELECT COALESCE(NULLIF(industry, ''), '咨询/服务/综合') AS industry, COUNT(*) AS count " +
-                        "FROM company WHERE deleted = 0 GROUP BY COALESCE(NULLIF(industry, ''), '咨询/服务/综合') ORDER BY count DESC"
+                "SELECT COALESCE(NULLIF(c.industry, ''), '咨询/服务/综合') AS industry, COUNT(*) AS count " +
+                        "FROM company c WHERE c.deleted = 0 " +
+                        "AND c.id IN (SELECT DISTINCT company_id FROM job WHERE deleted = 0 AND audit_status = 'APPROVED' AND status = 'ACTIVE' AND (deadline_date IS NULL OR deadline_date >= CURDATE())) " +
+                        "GROUP BY COALESCE(NULLIF(c.industry, ''), '咨询/服务/综合') ORDER BY count DESC"
         );
         writeCache(CACHE_CATEGORIES_KEY, stats, CATEGORIES_TTL_SECONDS);
         return stats;

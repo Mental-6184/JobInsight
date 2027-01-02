@@ -2,7 +2,8 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Plus, Search } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { useAuthStore } from '@/stores/auth'
 import SegmentedControl from '@/components/ui/SegmentedControl.vue'
 import SpringLikeButton from '@/components/ui/SpringLikeButton.vue'
 import SpringAccordion from '@/components/ui/SpringAccordion.vue'
@@ -19,6 +20,7 @@ import { listCompaniesApi } from '@/api/job'
 import {
   listInterviewsApi,
   createInterviewApi,
+  deleteInterviewApi,
   toggleInterviewLikeApi,
   type InterviewPostDTO
 } from '@/api/content'
@@ -27,6 +29,7 @@ import SectionSubTabs from '@/components/SectionSubTabs.vue'
 import { loadInterviewPosts, saveInterviewPosts, type InterviewPost } from '@/utils/interviewStore'
 
 const router = useRouter()
+const authStore = useAuthStore()
 
 const companyTabs = [
   { label: '企业名录', to: '/companies' },
@@ -45,6 +48,7 @@ function mapDto(dto: InterviewPostDTO): InterviewPost {
   const id = String(dto.id)
   return {
     id,
+    userId: dto.userId,
     companyName: dto.companyName,
     role: dto.role,
     round: dto.round,
@@ -149,9 +153,30 @@ function forwardToPlaza(p: InterviewPost) {
   router.push({ path: '/community', query: { shareInterviewId: p.id } })
 }
 
-function deletePost(id: string) {
-  posts.value = posts.value.filter((p) => p.id !== id)
-  ElMessage.success('已移除记录')
+function canDeletePost(p: InterviewPost & { userId?: number }) {
+  if (p.isSample) return false
+  if (authStore.isAdmin) return true
+  const currentId = authStore.user?.userId
+  return Boolean(currentId && p.userId && Number(p.userId) === Number(currentId))
+}
+
+async function deletePost(id: string) {
+  const numId = Number(id)
+  try {
+    await ElMessageBox.confirm('确认永久删除这条面经记录吗？删除后后台与前台将同步移除。', '删除面经', {
+      type: 'warning',
+      confirmButtonText: '确认删除',
+      cancelButtonText: '取消'
+    })
+    if (Number.isFinite(numId) && numId > 0) {
+      await deleteInterviewApi(numId)
+    }
+    posts.value = posts.value.filter((p) => p.id !== id)
+    saveInterviewPosts(posts.value)
+    ElMessage.success('已从云端面经库永久删除')
+  } catch {
+    // 取消或接口报错
+  }
 }
 
 onMounted(async () => {
@@ -251,7 +276,7 @@ onMounted(async () => {
             <button type="button" class="like-btn" @click="forwardToPlaza(p)">
               转发到广场
             </button>
-            <button v-if="!p.isSample" type="button" class="del-btn" @click="deletePost(p.id)">删除</button>
+            <button v-if="canDeletePost(p)" type="button" class="del-btn" @click="deletePost(p.id)">删除</button>
           </div>
         </div>
       </article>

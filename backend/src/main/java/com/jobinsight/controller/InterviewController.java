@@ -48,6 +48,16 @@ public class InterviewController {
         return Result.success(interviewService.toggleLike(id, liked));
     }
 
+    @Operation(summary = "用户删除自己发布的面经（管理员/运营可删任意）")
+    @DeleteMapping("/api/v1/interviews/{id}")
+    public Result<Void> deleteOwn(@PathVariable Long id) {
+        var user = SecurityUtils.getCurrentUser();
+        boolean privileged = user.getRoles() != null && user.getRoles().stream()
+                .anyMatch(r -> "ROLE_ADMIN".equals(r) || "ROLE_SUPER_ADMIN".equals(r) || "ROLE_OPERATOR".equals(r));
+        interviewService.deleteByUser(id, user.getUserId(), privileged);
+        return Result.success();
+    }
+
     @Operation(summary = "后台面经管理列表")
     @GetMapping("/api/v1/admin/interviews")
     public Result<List<InterviewPost>> listAdmin(

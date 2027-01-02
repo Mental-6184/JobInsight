@@ -356,7 +356,16 @@ public class JobImportService {
         String srcName = StringUtils.hasText(row.getSourceName()) ? row.getSourceName().trim() : defaultSourceName;
 
         JobCleanUtil.LocationResult loc = JobCleanUtil.normalizeLocation(row.getLocation());
-        JobCleanUtil.SalaryResult sal = JobCleanUtil.parseSalary(row.getSalaryRaw());
+        String jdClean = JobCleanUtil.cleanText(row.getJdRaw());
+        String highlights = StringUtils.hasText(row.getHighlights())
+                ? row.getHighlights().trim()
+                : JobCleanUtil.extractHighlights(jdClean + " " + row.getTitle());
+        JobCleanUtil.SalaryResult sal = JobCleanUtil.parseSalaryFromFallback(row.getSalaryRaw(), jdClean, highlights);
+        String salaryRawText = StringUtils.hasText(row.getSalaryRaw()) ? row.getSalaryRaw().trim() : "薪资面议";
+        if ("PARSED".equals(sal.parseStatus()) && sal.minMonthly() != null && sal.maxMonthly() != null
+                && ("薪资面议".equals(salaryRawText) || "面议".equals(salaryRawText))) {
+            salaryRawText = formatParsedSalaryRaw(sal.minMonthly(), sal.maxMonthly());
+        }
         String normalizedCompany = JobCleanUtil.normalizeCompanyName(row.getCompanyName());
         String batch = StringUtils.hasText(row.getRecruitBatch()) ? row.getRecruitBatch().trim() : "27届秋招";
 
@@ -364,14 +373,11 @@ public class JobImportService {
 
         String idempotentKey = JobCleanUtil.buildIdempotentKey(
                 srcType, row.getSourceJobId(), normalizedCompany, row.getTitle(), loc.city(), batch);
-        String jdClean = JobCleanUtil.cleanText(row.getJdRaw());
-        String contentHash = JobCleanUtil.md5Hex(row.getTitle() + "|" + loc.city() + "|" + row.getSalaryRaw() + "|" + jdClean);
+        String contentHash = JobCleanUtil.md5Hex(row.getTitle() + "|" + loc.city() + "|" + salaryRawText + "|" + jdClean);
 
         LocalDate pubDate = JobCleanUtil.parseFlexibleDate(row.getPublishDate());
         LocalDate dlDate = JobCleanUtil.parseFlexibleDate(row.getDeadlineRaw());
-        String highlights = StringUtils.hasText(row.getHighlights())
-                ? row.getHighlights().trim()
-                : JobCleanUtil.extractHighlights(jdClean + " " + row.getTitle());
+        String computedStatus = (dlDate != null && dlDate.isBefore(LocalDate.now())) ? "EXPIRED" : "ACTIVE";
 
         Job existing = jobMapper.selectOne(new LambdaQueryWrapper<Job>().eq(Job::getIdempotentKey, idempotentKey));
         LocalDateTime now = LocalDateTime.now();
@@ -387,7 +393,7 @@ public class JobImportService {
             job.setProvince(loc.province());
             job.setCity(loc.city());
             job.setRawLocation(loc.rawLocation());
-            job.setSalaryRaw(StringUtils.hasText(row.getSalaryRaw()) ? row.getSalaryRaw().trim() : "薪资面议");
+            job.setSalaryRaw(salaryRawText);
             job.setSalaryMin(sal.minMonthly());
             job.setSalaryMax(sal.maxMonthly());
             job.setSalaryCurrency("CNY");
@@ -409,7 +415,7 @@ public class JobImportService {
             job.setJdRaw(row.getJdRaw());
             job.setJdClean(jdClean);
             job.setApplyUrl(row.getApplyUrl());
-            job.setStatus("ACTIVE");
+            job.setStatus(computedStatus);
             job.setAuditStatus("APPROVED");
 
             BigDecimal[] coords = JobCleanUtil.resolveCityCoords(loc.city(), loc.province(), idempotentKey);
@@ -433,7 +439,8 @@ public class JobImportService {
             return 1;
         } else {
             existing.setLastVerifiedAt(now);
-            existing.setStatus("ACTIVE");
+            LocalDate effectiveDl = dlDate != null ? dlDate : existing.getDeadlineDate();
+            existing.setStatus((effectiveDl != null && effectiveDl.isBefore(LocalDate.now())) ? "EXPIRED" : "ACTIVE");
             if (StringUtils.hasText(loc.province())) existing.setProvince(loc.province());
             if (pubDate != null) existing.setPublishDate(pubDate);
             if (StringUtils.hasText(row.getDeadlineRaw())) {
@@ -453,7 +460,7 @@ public class JobImportService {
                     .eq(JobSource::getJobId, existing.getId()).last("LIMIT 1"));
             boolean changed = source == null || !contentHash.equals(source.getContentHash());
             if (changed) {
-                existing.setSalaryRaw(StringUtils.hasText(row.getSalaryRaw()) ? row.getSalaryRaw().trim() : existing.getSalaryRaw());
+                existing.setSalaryRaw(StringUtils.hasText(salaryRawText) ? salaryRawText : existing.getSalaryRaw());
                 existing.setSalaryMin(sal.minMonthly());
                 existing.setSalaryMax(sal.maxMonthly());
                 existing.setSalaryPeriod(sal.period());
@@ -490,7 +497,7 @@ public class JobImportService {
             company.setNormalizedName(normalizedName);
             company.setIndustry(StringUtils.hasText(dto.getIndustry()) ? dto.getIndustry().trim() : "互联网/科技");
             company.setCompanyType(StringUtils.hasText(dto.getCompanyType()) ? dto.getCompanyType().trim() : "民营企业");
-            company.setScale(StringUtils.hasText(dto.getCompanyScale()) ? dto.getCompanyScale().trim() : "1000人以上");
+            company.setScale(StringUtils.hasText(dto.getCompanyScale()) ? dto.getCompanyScale().trim() : "未披露");
             company.setWebsite(dto.getCompanyWebsite());
             company.setCity(city);
             companyMapper.insert(company);
@@ -514,11 +521,19 @@ public class JobImportService {
             company.setNormalizedName(normalizedName);
             company.setIndustry(StringUtils.hasText(row.getIndustry()) ? row.getIndustry().trim() : "互联网/科技");
             company.setCompanyType(StringUtils.hasText(row.getCompanyType()) ? row.getCompanyType().trim() : "民营企业");
-            company.setScale(StringUtils.hasText(row.getCompanyScale()) ? row.getCompanyScale().trim() : "1000人以上");
+            company.setScale(StringUtils.hasText(row.getCompanyScale()) ? row.getCompanyScale().trim() : "未披露");
             company.setCity(city);
             companyMapper.insert(company);
         }
         return company;
+    }
+
+    private String formatParsedSalaryRaw(Integer minMonthly, Integer maxMonthly) {
+        if (minMonthly == null || maxMonthly == null) return "薪资面议";
+        if (minMonthly.equals(maxMonthly)) {
+            return String.format("%.1fK/月", minMonthly / 1000.0).replace(".0K", "K");
+        }
+        return (String.format("%.1fK-%.1fK/月", minMonthly / 1000.0, maxMonthly / 1000.0)).replace(".0K", "K");
     }
 
     private void saveJobSource(Long jobId, String srcType, String srcName, String srcJobId,

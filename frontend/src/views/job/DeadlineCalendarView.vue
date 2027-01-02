@@ -26,7 +26,17 @@ const deadlineJobs = ref<JobVO[]>([])
 const hotCompanies = ref<CompanyVO[]>([])
 
 const campusTalks = ref<CampusTalkEvent[]>(loadCampusTalks())
-const visibleTalks = computed(() => campusTalks.value.filter((t) => (t.status || 'PUBLISHED') === 'PUBLISHED'))
+const visibleTalks = computed(() =>
+  campusTalks.value
+    .filter((t) => (t.status || 'PUBLISHED') === 'PUBLISHED' && Boolean(t.date))
+    .slice()
+    .sort((a, b) => {
+      const aExpired = a.date < todayStr ? 1 : 0
+      const bExpired = b.date < todayStr ? 1 : 0
+      if (aExpired !== bExpired) return aExpired - bExpired
+      return a.date.localeCompare(b.date) || (a.startTime || '').localeCompare(b.startTime || '')
+    })
+)
 
 function exportSingleJobIcs(job: JobVO) {
   const date = parseDeadlineDate(job)
@@ -125,7 +135,10 @@ function parseDeadlineDate(job: JobVO): string | null {
   const mFull = raw.match(/(20\d{2})[-/年.](\d{1,2})[-/月.](\d{1,2})/)
   if (mFull) return `${mFull[1]}-${pad(Number(mFull[2]))}-${pad(Number(mFull[3]))}`
   const mShort = raw.match(/(\d{1,2})[-/月.](\d{1,2})/)
-  if (mShort) return `${viewYear.value}-${pad(Number(mShort[1]))}-${pad(Number(mShort[2]))}`
+  if (mShort) {
+    const baseYear = job.publishDate ? Number(job.publishDate.slice(0, 4)) || now.getFullYear() : now.getFullYear()
+    return `${baseYear}-${pad(Number(mShort[1]))}-${pad(Number(mShort[2]))}`
+  }
   return null
 }
 
@@ -165,7 +178,12 @@ const activeDayJobs = computed(() => {
   if (selectedDateStr.value) {
     return jobsByDate.value.get(selectedDateStr.value) || []
   }
-  return deadlineJobs.value.filter((j) => Boolean(parseDeadlineDate(j))).slice(0, 12)
+  return deadlineJobs.value
+    .map((j) => ({ job: j, dl: parseDeadlineDate(j) }))
+    .filter((item): item is { job: JobVO; dl: string } => typeof item.dl === 'string' && item.dl >= todayStr)
+    .sort((a, b) => a.dl.localeCompare(b.dl))
+    .slice(0, 12)
+    .map((item) => item.job)
 })
 
 const referralJobs = computed(() => deadlineJobs.value.filter((j) => Boolean(j.referralCode)))
@@ -330,14 +348,15 @@ onMounted(async () => {
 
         <el-empty v-if="!visibleTalks.length" description="暂无已发布的宣讲会或双选会日程" :image-size="60" />
         <div v-else class="talks-list">
-          <article v-for="t in visibleTalks" :key="t.id" class="talk-item">
+          <article v-for="t in visibleTalks" :key="t.id" class="talk-item" :class="{ 'is-expired': t.date < todayStr }">
             <div class="tk-date-box">
-              <strong>{{ t.date.slice(5) }}</strong>
+              <strong>{{ t.date }}</strong>
               <span>{{ t.startTime }}</span>
             </div>
             <div class="tk-main">
               <div class="tk-tags">
                 <span class="tk-mode" :class="{ fair: t.mode === '双选会' }">{{ t.mode }}</span>
+                <span v-if="t.date < todayStr" class="tk-sample">已结束</span>
                 <span v-if="t.isOfficial" class="tk-sample official">官方核验</span>
                 <span v-else-if="t.isSample" class="tk-sample">示例日程</span>
                 <strong class="tk-org">{{ t.organizer }}</strong>

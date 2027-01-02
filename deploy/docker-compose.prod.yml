@@ -85,6 +85,8 @@ services:
       FEISHU_APP_ID: ${FEISHU_APP_ID:-}
       FEISHU_APP_SECRET: ${FEISHU_APP_SECRET:-}
       FEISHU_WEBHOOK_URL: ${FEISHU_WEBHOOK_URL:-}
+      FEISHU_COLLECTOR_SCRIPT: /app/collector/feishu_collector.py
+      PYTHON_BIN: python3
       MAIL_ENABLED: ${MAIL_ENABLED:-false}
       MAIL_HOST: ${MAIL_HOST:-}
       MAIL_PORT: ${MAIL_PORT:-465}
@@ -94,6 +96,7 @@ services:
       MAIL_SSL: ${MAIL_SSL:-true}
       LOG_PATH: /app/logs
     volumes:
+      - ../collector:/app/collector
       - ../data/music:/app/data/music
       - ../data/community:/app/data/community
       - ../logs/backend:/app/logs

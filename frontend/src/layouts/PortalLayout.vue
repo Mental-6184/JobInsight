@@ -1100,9 +1100,7 @@ async function handleLogout() {
 
     <main class="portal-main">
       <router-view v-slot="{ Component }">
-        <transition name="ji-page" mode="out-in">
-          <component :is="Component" />
-        </transition>
+        <component :is="Component" :key="route.fullPath" />
       </router-view>
     </main>
 
@@ -1944,9 +1942,34 @@ async function handleLogout() {
   margin: 8px 0;
 }
 
+@media (max-width: 1260px) {
+  .brand-sep,
+  .brand-cn {
+    display: none;
+  }
+  .nav-links {
+    gap: 4px;
+  }
+  .nav-item {
+    padding: 0 8px;
+    font-size: 13px;
+  }
+}
 @media (max-width: 1180px) {
   .cmd-label {
     display: none;
+  }
+  .nav-links {
+    gap: 2px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .nav-links::-webkit-scrollbar {
+    display: none;
+  }
+  .nav-item {
+    padding: 0 7px;
+    font-size: 12.5px;
   }
 }
 @media (max-width: 900px) {
