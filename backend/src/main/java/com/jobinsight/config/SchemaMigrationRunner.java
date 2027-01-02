@@ -251,50 +251,59 @@ public class SchemaMigrationRunner implements CommandLineRunner {
     }
 
     private void reparseUnparsedSalaries() {
-        long totalApproved = jobMapper.selectCount(new LambdaQueryWrapper<Job>()
-                .eq(Job::getAuditStatus, "APPROVED"));
-        long parsedBefore = jobMapper.selectCount(new LambdaQueryWrapper<Job>()
-                .eq(Job::getAuditStatus, "APPROVED")
-                .eq(Job::getSalaryParseStatus, "PARSED"));
-        List<Job> candidates = jobMapper.selectList(new LambdaQueryWrapper<Job>()
-                .and(w -> w.eq(Job::getSalaryParseStatus, "UNKNOWN")
-                        .or().eq(Job::getSalaryParseStatus, "NEGOTIABLE")
-                        .or().isNull(Job::getSalaryParseStatus)
-                        .or(w2 -> w2.eq(Job::getSalaryParseStatus, "PARSED").isNull(Job::getSalaryMin)))
-                .last("LIMIT 12000"));
-        int updated = 0;
-        for (Job job : candidates) {
-            JobCleanUtil.SalaryResult sr = JobCleanUtil.parseSalaryFromFallback(
-                    job.getSalaryRaw(), job.getJdClean(), job.getHighlights());
-            String oldStatus = job.getSalaryParseStatus() == null ? "UNKNOWN" : job.getSalaryParseStatus();
-            if (!sr.parseStatus().equals(oldStatus)
-                    || ("PARSED".equals(sr.parseStatus()) && !java.util.Objects.equals(sr.minMonthly(), job.getSalaryMin()))) {
-                job.setSalaryMin(sr.minMonthly());
-                job.setSalaryMax(sr.maxMonthly());
-                job.setSalaryPeriod(sr.period());
-                job.setSalaryMonths(sr.months());
-                job.setSalaryParseStatus(sr.parseStatus());
-                if ("PARSED".equals(sr.parseStatus()) && sr.minMonthly() != null && sr.maxMonthly() != null
-                        && (!StringUtils.hasText(job.getSalaryRaw())
-                        || "薪资面议".equals(job.getSalaryRaw().trim())
-                        || "面议".equals(job.getSalaryRaw().trim()))) {
-                    String formatted = sr.minMonthly().equals(sr.maxMonthly())
-                            ? String.format("%.1fK/月", sr.minMonthly() / 1000.0).replace(".0K", "K")
-                            : String.format("%.1fK-%.1fK/月", sr.minMonthly() / 1000.0, sr.maxMonthly() / 1000.0).replace(".0K", "K");
-                    job.setSalaryRaw(formatted);
-                }
-                jobMapper.updateById(job);
-                updated++;
-            }
-        }
-        if (updated > 0 && totalApproved > 0) {
-            long parsedAfter = jobMapper.selectCount(new LambdaQueryWrapper<Job>()
+        try {
+            long totalApproved = jobMapper.selectCount(new LambdaQueryWrapper<Job>()
+                    .eq(Job::getAuditStatus, "APPROVED"));
+            long parsedBefore = jobMapper.selectCount(new LambdaQueryWrapper<Job>()
                     .eq(Job::getAuditStatus, "APPROVED")
                     .eq(Job::getSalaryParseStatus, "PARSED"));
-            double beforePct = Math.round(parsedBefore * 1000.0 / totalApproved) / 10.0;
-            double afterPct = Math.round(parsedAfter * 1000.0 / totalApproved) / 10.0;
-            log.info("Re-parsed {} jobs; salary coverage rose from {}% ({}) to {}% ({})",
-                    updated, beforePct, parsedBefore, afterPct, parsedAfter);
+            // 仅投影必要字段并由 SQL 预筛含数字的候选记录，避免低内存容器加载全表大文本引发 OOM
+            List<Map<String, Object>> candidates = jdbcTemplate.queryForList(
+                    "SELECT id, salary_raw, LEFT(COALESCE(jd_clean, ''), 800) AS jd_clean, " +
+                            "COALESCE(highlights, '') AS highlights, salary_parse_status, salary_min " +
+                            "FROM job WHERE deleted = 0 " +
+                            "AND (salary_parse_status IS NULL OR salary_parse_status IN ('UNKNOWN', 'NEGOTIABLE') " +
+                            "     OR (salary_parse_status = 'PARSED' AND salary_min IS NULL)) " +
+                            "AND (salary_raw REGEXP '[0-9]' OR jd_clean REGEXP '[0-9]+[kKwW万千]' OR highlights REGEXP '[0-9]+[kKwW万千]') " +
+                            "LIMIT 2000");
+            int updated = 0;
+            for (Map<String, Object> row : candidates) {
+                Long id = ((Number) row.get("id")).longValue();
+                String salaryRaw = row.get("salary_raw") == null ? null : String.valueOf(row.get("salary_raw"));
+                String jdClean = row.get("jd_clean") == null ? null : String.valueOf(row.get("jd_clean"));
+                String highlights = row.get("highlights") == null ? null : String.valueOf(row.get("highlights"));
+                String oldStatus = row.get("salary_parse_status") == null ? "UNKNOWN" : String.valueOf(row.get("salary_parse_status"));
+                Integer oldMin = row.get("salary_min") == null ? null : ((Number) row.get("salary_min")).intValue();
+
+                JobCleanUtil.SalaryResult sr = JobCleanUtil.parseSalaryFromFallback(salaryRaw, jdClean, highlights);
+                if (!sr.parseStatus().equals(oldStatus)
+                        || ("PARSED".equals(sr.parseStatus()) && !java.util.Objects.equals(sr.minMonthly(), oldMin))) {
+                    String nextRaw = salaryRaw;
+                    if ("PARSED".equals(sr.parseStatus()) && sr.minMonthly() != null && sr.maxMonthly() != null
+                            && (!StringUtils.hasText(salaryRaw)
+                            || "薪资面议".equals(salaryRaw.trim())
+                            || "面议".equals(salaryRaw.trim()))) {
+                        nextRaw = sr.minMonthly().equals(sr.maxMonthly())
+                                ? String.format("%.1fK/月", sr.minMonthly() / 1000.0).replace(".0K", "K")
+                                : String.format("%.1fK-%.1fK/月", sr.minMonthly() / 1000.0, sr.maxMonthly() / 1000.0).replace(".0K", "K");
+                    }
+                    jdbcTemplate.update(
+                            "UPDATE job SET salary_raw = ?, salary_min = ?, salary_max = ?, salary_period = ?, salary_months = ?, salary_parse_status = ? WHERE id = ?",
+                            nextRaw, sr.minMonthly(), sr.maxMonthly(), sr.period(), sr.months(), sr.parseStatus(), id);
+                    updated++;
+                }
+            }
+            if (updated > 0 && totalApproved > 0) {
+                long parsedAfter = jobMapper.selectCount(new LambdaQueryWrapper<Job>()
+                        .eq(Job::getAuditStatus, "APPROVED")
+                        .eq(Job::getSalaryParseStatus, "PARSED"));
+                double beforePct = Math.round(parsedBefore * 1000.0 / totalApproved) / 10.0;
+                double afterPct = Math.round(parsedAfter * 1000.0 / totalApproved) / 10.0;
+                log.info("Re-parsed {} jobs; salary coverage rose from {}% ({}) to {}% ({})",
+                        updated, beforePct, parsedBefore, afterPct, parsedAfter);
+            }
+        } catch (Exception e) {
+            log.warn("reparseUnparsedSalaries skipped: {}", e.getMessage());
         }
     }
 
