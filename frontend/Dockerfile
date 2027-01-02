@@ -3,7 +3,7 @@ FROM node:20-alpine AS builder
 WORKDIR /build
 
 COPY package.json package-lock.json ./
-RUN npm ci --no-audit --no-fund
+RUN npm config set registry https://registry.npmmirror.com && npm ci --no-audit --no-fund
 
 COPY . .
 ARG VITE_AMAP_KEY=""
@@ -15,7 +15,8 @@ RUN npm run build
 
 # Stage 2: Nginx static + reverse proxy
 FROM nginx:1.27-alpine
-RUN apk add --no-cache tzdata curl \
+RUN sed -i 's/dl-cdn.alpinelinux.org/mirrors.aliyun.com/g' /etc/apk/repositories \
+    && apk add --no-cache tzdata curl \
     && cp /usr/share/zoneinfo/Asia/Shanghai /etc/localtime \
     && echo "Asia/Shanghai" > /etc/timezone
 
